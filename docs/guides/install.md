@@ -164,6 +164,13 @@ the script with the new wheel. Your folders are kept. The installer stops every 
 because Windows can't replace files that are open, and starts the same ones again afterwards. Then
 check each system: `bounded-agent check <system>`.
 
+What an upgrade keeps (RUN-2): every attached system, its settings and tokens, the local lock's pins and its key,
+`records.key`, and each instance's runtime folder with its journals and their chains. The first time an instance
+starts on the new version, its store is copied beside itself (`agent.sqlite3.schema-8.bak`, the newest three kept)
+and then migrated forward; if the copy can't be made, the store is left as it was and the instance says why.
+`bounded-agent list` shows the version each instance last ran. Going back to an older version leaves a store the
+newer one wrote as it is: `start` refuses it and names the version that wrote it.
+
 To upgrade with uv or pipx by hand, stop the instances yourself first (`bounded-agent stop --all`)
 and start them again afterwards (`bounded-agent start --again`).
 

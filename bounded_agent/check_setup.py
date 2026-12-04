@@ -277,8 +277,9 @@ def check_store(path: Path | None = None, connector: str | None = None) -> Resul
         return Result("WARN", "Store", f"{path.name} doesn't open ({type(error).__name__})",
                       f"Stop the dashboard and move {path.name} aside; a new one is created at the next start.")
     if version > agent_store.SCHEMA_VERSION:
-        return Result("FAIL", "Store", f"{path.name} is from a newer build (schema {version})",
-                      "Run the build that created it, or move the file aside.")
+        found = agent_store.inspect(path) or {}
+        return Result("FAIL", "Store", f"{path.name} is from a newer version (schema {version})",
+                      agent_store.newer_words(found.get("version"), version))
     try:
         owner = json.loads(row[0]) if row else None
     except ValueError:

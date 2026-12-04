@@ -24,10 +24,10 @@ from typing import Callable
 
 from bounded_agent import systems
 from bounded_agent.systems import Attached
-from product import integration_settings, localhost, paths, storage
+from product import agent_store, integration_settings, localhost, paths, storage
 
 PORTS = range(8001, 8100)
-STATE, LOG, STOP = "agent.json", "agent.log", "stop"
+STATE, LOG, STOP, STORE = "agent.json", "agent.log", "stop", "agent.sqlite3"
 
 
 @dataclass(frozen=True)
@@ -112,8 +112,11 @@ def start(record: Attached, *, port: int | None = None, wait: float = 30.0,
     current = status(record)
     if current.running:
         return current
-    port = free_port(record.system, port or record.port)
     folder = runtime(record.system)
+    found = agent_store.inspect(folder / STORE)
+    if found is not None and found["newer"]:  # RUN-2: refused calmly, before anything starts
+        return Status(False, None, agent_store.newer_words(found["version"], found["schema"]))
+    port = free_port(record.system, port or record.port)
     folder.mkdir(parents=True, exist_ok=True)
     (folder / STOP).unlink(missing_ok=True)
     env = environment(record)

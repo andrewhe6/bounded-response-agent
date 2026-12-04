@@ -107,6 +107,8 @@ class State:
         # Durable state (M1c). Without a usable database the app still runs, with nothing persisted.
         # A runtime folder serves one connector's instance (O2b): another connector's refuses to start.
         self.store = deps.open_store()
+        if getattr(self.store, "newer", False):  # RUN-2: a newer version's store is left as it is, and said why
+            raise ValueError(self.store.problem)
         if not self.store.bind_connector(served_system(connector)):
             raise ValueError(self.store.problem)
         self.store.limits = deps.storage_settings()  # RUN-1: what it keeps, pruned now and as records are saved

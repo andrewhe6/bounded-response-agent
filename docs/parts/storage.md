@@ -26,7 +26,10 @@ flowchart LR
 ## How it works, step by step
 
 1. **Open.** The store is SQLite, with migrations. A runtime folder belongs to one connector and one system;
-   another one refuses to start on it. A store newer than the build is refused.
+   another one refuses to start on it. Before a migration the store is copied beside itself
+   (`agent.sqlite3.schema-<n>.bak`, the newest three kept), and a copy that fails leaves it as it was (RUN-2). The
+   store records which version last wrote it: a store from a newer version is refused calmly, naming that version,
+   and left as it is.
 2. **Write.** Incidents, the cursor, the ledgers and the operations are written as they happen. A control is
    recorded before it is sent.
 3. **Recover.** At start, unsettled operations are reconciled ([execution](execution.md#after-a-crash)), the

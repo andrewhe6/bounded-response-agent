@@ -34,11 +34,12 @@ import json
 import sqlite3
 import threading
 import zlib
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from product import chain, decision_history, paths
+from product import __version__, chain, decision_history, paths
 from product.integration_settings import StorageSettings
 # The tables and a row's values, the operations journal with what the watch keeps, and the decision history's chain
 # are each in a module of their own (CODE-4); the store is all of them.
@@ -68,6 +69,79 @@ SETTLED_REQUEST_STATES = ("denied", "recommendation", "rejected", "expired", "ap
 
 
 
+PROGRAM = "program"  # RUN-2: the settings key naming the version that last wrote the store
+MAX_BACKUPS = 3        # RUN-2: the newest backups an upgrade made, kept beside the store
+
+
+class UpgradeProblem(ValueError):
+    """RUN-2: a store this version can't open as it is: one a newer version wrote, or one whose backup failed."""
+
+    def __init__(self, words: str, *, newer: bool = False) -> None:
+        super().__init__(words)
+        self.newer = newer
+
+
+def written_by(db: sqlite3.Connection) -> str | None:
+    """The version that last wrote this store, when it recorded one (5.1.0 and later)."""
+    try:
+        row = db.execute("SELECT value FROM settings WHERE key = ?", (PROGRAM,)).fetchone()
+    except sqlite3.Error:
+        return None
+    found = _load(row[0], {}) if row else {}
+    version = found.get("version") if type(found) is dict else None
+    return version if type(version) is str and len(version) <= 40 else None
+
+
+def newer_words(version: str | None, schema: int) -> str:
+    """What `start`, `list`, `check` and the instance say of a store a newer version wrote."""
+    writer = f"Bounded Response {version}" if version else "a newer Bounded Response"
+    return (f"This runtime folder's store was written by {writer} (schema {schema}); this is {__version__} (schema "
+            f"{SCHEMA_VERSION}), which can't read it, so it is left as it is. Install {version or 'that version'} or "
+            "later again, or give this instance a new runtime folder.")
+
+
+def backup(db: sqlite3.Connection, path: Path, schema: int) -> Path:
+    """RUN-2: the store as it is, copied beside it before an upgrade migrates it (`agent.sqlite3.schema-7.bak`); only
+    the newest MAX_BACKUPS stay. A backup that fails stops the upgrade, and the store is left as it was."""
+    target = path.with_name(f"{path.name}.schema-{schema}.bak")
+    try:
+        with closing(sqlite3.connect(target)) as copy:
+            db.backup(copy)
+    except (sqlite3.Error, OSError) as error:
+        try:
+            target.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise UpgradeProblem(f"The store couldn't be backed up before its upgrade to schema {SCHEMA_VERSION} "
+                             f"({type(error).__name__}), so it is left as it was: free some space or check the runtime "
+                             "folder, then start the instance again.") from None
+    def number(each: Path) -> int:
+        middle = each.name[len(path.name) + len(".schema-"):-len(".bak")]
+        return int(middle) if middle.isdigit() else -1
+    kept = sorted(path.parent.glob(f"{path.name}.schema-*.bak"), key=number)
+    for older in kept[:-MAX_BACKUPS]:
+        try:
+            older.unlink()
+        except OSError:
+            pass
+    return target
+
+
+def inspect(path: Path | str) -> dict[str, Any] | None:
+    """RUN-2: a store's schema and the version that last wrote it, read without changing it; None when there is no
+    store. `newer` when this version can't read it."""
+    path = Path(path)
+    if not path.is_file():
+        return None
+    try:
+        with closing(sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True, timeout=2)) as db:
+            schema = int(db.execute("PRAGMA user_version").fetchone()[0])
+            version = written_by(db)
+    except sqlite3.Error:
+        return {"schema": None, "version": None, "newer": False, "readable": False}
+    return {"schema": schema, "version": version, "newer": schema > SCHEMA_VERSION, "readable": True}
+
+
 class AgentStore(StoreOperations, StoreChain):
     """One SQLite database, opened once; every method is safe to call from any thread."""
 
@@ -82,19 +156,26 @@ class AgentStore(StoreOperations, StoreChain):
         if self.path is None:
             self.problem = "Persistence is off for this server."
             return
+        self.newer = False  # RUN-2: a store a newer version wrote, left as it is
+        db = None
         try:
             if self.path != ":memory:":
                 Path(self.path).parent.mkdir(parents=True, exist_ok=True)
             db = sqlite3.connect(self.path, timeout=5, check_same_thread=False, isolation_level=None)
-            if self.path != ":memory:":
-                db.execute("PRAGMA journal_mode=WAL")
+            self._migrate(db, None if self.path == ":memory:" else Path(self.path))
             db.execute("PRAGMA foreign_keys=ON")
-            self._migrate(db)
             db.execute("BEGIN IMMEDIATE")  # fails on a read-only database: no persistence then
             db.execute("ROLLBACK")
+            self._stamp(db)
             self._db = db
+        except UpgradeProblem as error:
+            self.problem, self.newer = str(error), error.newer
+            if db is not None:
+                db.close()
         except (sqlite3.Error, OSError, ValueError) as error:
             self.problem = f"Bounded Response's database is unavailable ({type(error).__name__}); state won't survive a restart."
+            if db is not None:
+                db.close()
 
     @classmethod
     def in_memory(cls) -> "AgentStore":
@@ -118,10 +199,23 @@ class AgentStore(StoreOperations, StoreChain):
     # ----- plumbing -----
 
     @staticmethod
-    def _migrate(db: sqlite3.Connection) -> None:
+    def _stamp(db: sqlite3.Connection) -> None:
+        """RUN-2: which version of Bounded Response last opened the store for writing, and its schema."""
+        value = _dump({"version": __version__, "schema": SCHEMA_VERSION})
+        row = db.execute("SELECT value FROM settings WHERE key = ?", (PROGRAM,)).fetchone()
+        if row is None or row[0] != value:
+            db.execute("INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET "
+                       "value = excluded.value, updated_at = excluded.updated_at", (PROGRAM, value, _now()))
+
+    @staticmethod
+    def _migrate(db: sqlite3.Connection, path: Path | None = None) -> None:
         version = db.execute("PRAGMA user_version").fetchone()[0]
         if version > SCHEMA_VERSION:
-            raise ValueError("The store is newer than this build.")
+            raise UpgradeProblem(newer_words(written_by(db), version), newer=True)  # left as it is: nothing written
+        if path is not None:
+            db.execute("PRAGMA journal_mode=WAL")
+        if 0 < version < SCHEMA_VERSION and path is not None:
+            backup(db, path, version)
         for target in range(version + 1, SCHEMA_VERSION + 1):
             db.execute("BEGIN")
             try:
