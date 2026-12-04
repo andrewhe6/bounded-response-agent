@@ -25,7 +25,8 @@ from integrations.contract.catalog import Catalog
 from integrations.contract.client import ContractClient, Transport, http_transport
 from integrations.contract.detection import Detection, describe_series
 from integrations.contract.evidence import (ANALYSIS_TOOLS, ContractEvidence, ContractResponseEvidence,
-                                            ReplayedEvidence, ReplayedResponseEvidence, history_complete, state_of)
+                                            ReplayedEvidence, ReplayedResponseEvidence, controls_agree, history_complete,
+                                            state_of)
 from integrations.contract.manifest import MONITORING, Manifest, load, load_map, load_options
 from integrations.contract.runtime import RuntimeReader
 from integrations.contract.settings import ContractSettings, load_contract_settings
@@ -457,6 +458,7 @@ class ContractConnector:
                     and report["window_start"] == proposal["window_start"]
                     and report["window_minutes"] == evidence.minutes
                     and history_complete(captured, {"health": health}, {})
+                    and controls_agree(captured, evidence.controls)  # RUN-4
                     and catalog.get("status") == policy.get("status") == "ok"
                     and report["reference_sha256"] == proposal["policy_sha256"] == catalog["sha256"]
                     == policy["sha256"] and proposal["policy_version"] == catalog["version"]

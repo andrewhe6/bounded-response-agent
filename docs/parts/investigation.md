@@ -55,7 +55,7 @@ decides what may follow:
 | --- | --- |
 | The whole run, or the whole window of a longer one | Everything the policy allows |
 | Part of the window: the system no longer holds its oldest events | A proposal that says so, and only with your approval |
-| Too little to say: a gap, an event the system couldn't record, unhealthy telemetry | No control. The analysis says the evidence is incomplete |
+| Too little to say: a gap, an event the system couldn't record, unhealthy telemetry, or a `/controls` that names a change the events don't show (RUN-4) | No control. The analysis says the evidence is incomplete |
 
 An analysis that compared less than the window you set never acts by itself. A busy system whose log holds
 less than an hour can act on a shorter window, which the card, `status` and the hub then name.
