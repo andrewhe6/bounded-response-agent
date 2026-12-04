@@ -34,8 +34,11 @@ flowchart LR
    recorded before it is sent.
 3. **Recover.** At start, unsettled operations are reconciled ([execution](execution.md#after-a-crash)), the
    cursor continues, and its verified controls count again only once the system confirms them.
-4. **Fail safe.** If the store can't be opened or written, the instance runs without persistence, says so,
-   and sends nothing.
+4. **Fail safe.** If the store can't be opened or written (a full disk, a read-only runtime folder), the instance
+   runs without persistence, says so, and sends nothing. A store another program holds (a database browser, a
+   backup or sync tool) refuses only the call that met it, past a five-second wait: what it was writing isn't
+   kept, nothing that needed it is sent, the instance says so, and the next write tries again (RUN-5). A journal
+   that can't be written stops the analysis or the control that needed it, before anything is offered or sent.
 
 ## What it reads and what it produces
 

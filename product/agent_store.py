@@ -69,6 +69,18 @@ SETTLED_REQUEST_STATES = ("denied", "recommendation", "rejected", "expired", "ap
 
 
 
+LOCK_WAIT = 5.0  # RUN-5: seconds a call waits for a database another program holds, before it is refused
+HELD = ("Another program holds Bounded Response's database, so what it was writing wasn't kept and nothing that "
+        "needed it was sent; it is tried again at the next write. Close what holds agent.sqlite3 (a database browser, "
+        "a backup or sync tool).")
+
+
+def held_elsewhere(error: sqlite3.OperationalError) -> bool:
+    """RUN-5: the database is locked or busy because another connection holds it, which passes."""
+    return getattr(error, "sqlite_errorcode", None) in {5, 6} or any(
+        words in str(error).lower() for words in ("database is locked", "database table is locked", "busy"))
+
+
 PROGRAM = "program"  # RUN-2: the settings key naming the version that last wrote the store
 MAX_BACKUPS = 3        # RUN-2: the newest backups an upgrade made, kept beside the store
 
@@ -161,7 +173,7 @@ class AgentStore(StoreOperations, StoreChain):
         try:
             if self.path != ":memory:":
                 Path(self.path).parent.mkdir(parents=True, exist_ok=True)
-            db = sqlite3.connect(self.path, timeout=5, check_same_thread=False, isolation_level=None)
+            db = sqlite3.connect(self.path, timeout=LOCK_WAIT, check_same_thread=False, isolation_level=None)
             self._migrate(db, None if self.path == ":memory:" else Path(self.path))
             db.execute("PRAGMA foreign_keys=ON")
             db.execute("BEGIN IMMEDIATE")  # fails on a read-only database: no persistence then
@@ -200,12 +212,12 @@ class AgentStore(StoreOperations, StoreChain):
 
     @staticmethod
     def _stamp(db: sqlite3.Connection) -> None:
-        """RUN-2: which version of Bounded Response last opened the store for writing, and its schema."""
+        """RUN-2: which version of Bounded Response last opened the store for writing, and its schema. Written at
+        every start, so a store that can't be written (a read-only runtime folder, RUN-5) is found here, not at
+        the first record it can't keep."""
         value = _dump({"version": __version__, "schema": SCHEMA_VERSION})
-        row = db.execute("SELECT value FROM settings WHERE key = ?", (PROGRAM,)).fetchone()
-        if row is None or row[0] != value:
-            db.execute("INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET "
-                       "value = excluded.value, updated_at = excluded.updated_at", (PROGRAM, value, _now()))
+        db.execute("INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET "
+                   "value = excluded.value, updated_at = excluded.updated_at", (PROGRAM, value, _now()))
 
     @staticmethod
     def _migrate(db: sqlite3.Connection, path: Path | None = None) -> None:
@@ -231,7 +243,8 @@ class AgentStore(StoreOperations, StoreChain):
         """Run `work(db)` in one transaction.
 
         A value that can't be stored (too large, not JSON) is refused and nothing changes. A
-        database failure disables the store for the rest of this server's life, and says so.
+        database another program holds past the wait refuses this one call, and says so (RUN-5); any
+        other database failure disables the store for the rest of this server's life, and says so.
         """
         with self._lock:
             if self._db is None:
@@ -241,13 +254,21 @@ class AgentStore(StoreOperations, StoreChain):
                 try:
                     result = work(self._db)
                     self._db.execute("COMMIT")
-                    return result
                 except BaseException:
-                    self._db.execute("ROLLBACK")
+                    if self._db.in_transaction:
+                        self._db.execute("ROLLBACK")
                     raise
+                if self.problem == HELD:
+                    self.problem = None  # the other program let go
+                return result
             except (ValueError, TypeError):
                 return default
             except sqlite3.Error as error:
+                if isinstance(error, sqlite3.OperationalError) and held_elsewhere(error):
+                    # nothing of this call is kept (a control's journal entry, and so the control, with it), and the
+                    # next call tries again
+                    self.problem = HELD
+                    return default
                 self.problem = (f"Bounded Response's database failed ({type(error).__name__}); state won't survive "
                                 "a restart.")
                 try:

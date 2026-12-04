@@ -94,6 +94,10 @@ under `tests/`. The results are in [the scorecard](../evaluation/scorecard.md).
 | Captures | The newest 50 decisions', 256 KiB each, compressed |
 | Reasons for the Response agent | 3, of 120 characters each |
 
+The caution is counted by the computer's clock (RUN-5). A clock set back only makes it last longer: a record from
+"the future" still counts. A clock set forward past the caution's length ends it early, which no record can tell;
+keep the computer's clock synchronized.
+
 ## What it never does
 
 - It never makes a check pass, an option eligible, or a limit wider. A success changes nothing.

@@ -19,6 +19,7 @@ import secrets
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from threading import Lock
+from time import monotonic
 from typing import Any, Callable
 
 from product import autonomy
@@ -62,6 +63,13 @@ class GrantAuthority:
         except Exception:
             return False
 
+    @staticmethod
+    def _unexpired(grant: dict[str, Any]) -> bool:
+        """RUN-5: a grant holds while the wall clock is before its expiry and, whatever the wall clock does (a clock
+        set back, a computer that slept), no longer than its lifetime by the monotonic clock since it was issued."""
+        return (datetime.now(timezone.utc) < timestamp(grant["expires_at"])
+                and 0 <= monotonic() - grant["issued"] < GRANT_LIFETIME.total_seconds())
+
     def clear(self) -> None:
         with self._lock:
             self._grants.clear()
@@ -89,7 +97,7 @@ class GrantAuthority:
         with self._lock:
             self._grants.clear()
             self._grants[grant_id] = {"proposal": deepcopy(proposal), "report": deepcopy(report),
-                                      "expires_at": expires.isoformat(), "kind": kind}
+                                      "expires_at": expires.isoformat(), "kind": kind, "issued": monotonic()}
         return grant_id
 
     def kind(self, grant_id: str) -> str | None:
@@ -104,11 +112,11 @@ class GrantAuthority:
         if grant is None:
             return False
         try:
-            return (datetime.now(timezone.utc) < timestamp(grant["expires_at"])
+            return (self._unexpired(grant)
                     and grant["kind"] in GRANT_KINDS
                     and grant["proposal"] == proposal and grant["report"] == report
                     and await self._current(proposal, report, evidence)
-                    and datetime.now(timezone.utc) < timestamp(grant["expires_at"])
+                    and self._unexpired(grant)
                     # The mode and the mode check, last: the Execution agent dispatches the control right after.
                     and self._writable()
                     and (grant["kind"] == "human" or self._policy_grantable(proposal, evidence)))
@@ -133,7 +141,7 @@ class GrantAuthority:
         with self._lock:
             self._grants.clear()
             self._grants[grant_id] = {"rollback": deepcopy(rollback), "references": references,
-                                      "expires_at": expires.isoformat()}
+                                      "expires_at": expires.isoformat(), "issued": monotonic()}
         return grant_id
 
     async def consume_rollback(self, grant_id: str, rollback: dict[str, Any]) -> bool:
@@ -142,7 +150,7 @@ class GrantAuthority:
         if grant is None or "rollback" not in grant:
             return False
         try:
-            return (datetime.now(timezone.utc) < timestamp(grant["expires_at"])
+            return (self._unexpired(grant)
                     and grant["rollback"] == rollback
                     and self._rollback_current(rollback, grant["references"]) and self._writable())
         except (KeyError, TypeError, ValueError):
@@ -165,7 +173,7 @@ class GrantAuthority:
         with self._lock:
             self._grants.clear()
             self._grants[grant_id] = {"repair": deepcopy(repair), "references": references,
-                                      "expires_at": expires.isoformat()}
+                                      "expires_at": expires.isoformat(), "issued": monotonic()}
         return grant_id
 
     async def consume_repair(self, grant_id: str, repair: dict[str, Any]) -> bool:
@@ -174,7 +182,7 @@ class GrantAuthority:
         if grant is None or "repair" not in grant:
             return False
         try:
-            return (datetime.now(timezone.utc) < timestamp(grant["expires_at"])
+            return (self._unexpired(grant)
                     and grant["repair"] == repair
                     and self._repair_current(repair, grant["references"]) and self._writable())
         except (KeyError, TypeError, ValueError):
@@ -190,7 +198,6 @@ class GrantAuthority:
             valid = (grant["proposal"] == proposal and grant["report"] == report
                      and await self._current(proposal, report, evidence))
             with self._lock:
-                return (valid and self._grants.get(grant_id) is grant
-                        and datetime.now(timezone.utc) < timestamp(grant["expires_at"]))
+                return (valid and self._grants.get(grant_id) is grant and self._unexpired(grant))
         except (KeyError, TypeError, ValueError):
             return False

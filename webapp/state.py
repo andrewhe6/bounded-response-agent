@@ -11,7 +11,7 @@ import secrets
 from collections import deque
 from contextlib import contextmanager
 from contextvars import ContextVar
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from time import monotonic
 from typing import TYPE_CHECKING, Any, Iterator
 
@@ -33,6 +33,11 @@ if TYPE_CHECKING:
 # What a saved execution record holds (State.persist_controls).
 ANSWERED_SETTING = "answered"  # the store's setting that keeps them (Z5f)
 EXECUTION_KEYS = ("proposal_id", "run_id", "action", "target", "reversal", "control_event_id")
+
+
+def wall_now() -> datetime:
+    """The wall clock, which a request's lifetime is counted in (a test may stand in for it)."""
+    return datetime.now(timezone.utc)
 
 
 class Slot:
@@ -283,11 +288,14 @@ class State:
         if not incident_id or incident_id in self.deciding:
             yield
             return
-        self.deciding[incident_id] = {"what": what, "since": monotonic()}
+        self.deciding[incident_id] = {"what": what, "since": monotonic(), "wall": wall_now()}
         try:
             yield
         finally:
-            held = monotonic() - self.deciding.pop(incident_id)["since"]
+            began = self.deciding.pop(incident_id)
+            # RUN-5: a lifetime is wall-clock time, and a computer that slept while the Response agent decided may
+            # count none of it on the monotonic clock: the request gets back the longer of the two, never less
+            held = max(monotonic() - began["since"], (wall_now() - began["wall"]).total_seconds(), 0.0)
             for proposal in self.proposals_of(incident_id):
                 try:
                     proposal["expires_at"] = (datetime.fromisoformat(proposal["expires_at"])
