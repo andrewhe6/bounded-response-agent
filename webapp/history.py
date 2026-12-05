@@ -89,7 +89,9 @@ class DecisionHistory(Stage):
             now = datetime.now(timezone.utc)
             record = decision_history.record(
                 proposal, system=served_system(self.connector), report=self.investigation_state.get("report"),
-                incident_id=self.incidents.current_id(), flags=flags, anomalies=anomalies,
+                # the incident its analysis answers, as its request names it (D69); continued monitoring has none
+                incident_id=(proposal.get("incident_id") or getattr(self, "analysis_incident", None)
+                             or self.incidents.current_id()), flags=flags, anomalies=anomalies,
                 techniques=self.techniques_in(flags, anomalies), now=now)
             record["timing"] = self.incidents.timing_of(record["incident_id"]) if record["incident_id"] else None
             monitoring = proposal.get("action") == self.connector.catalog.MONITORING

@@ -31,6 +31,7 @@ def test_the_page_downloads_the_report_as_markdown_or_json(s):
     (decided,) = [item for item in data["decisions"] if item["answer"]]
     assert decided["chosen"]["action"] == "disable_account" and decided["answer"]["source"] == "terminal"
     assert data["flagged"]["events"] and data["in_effect"] == []
+    assert data["investigation"] and data["investigation"][0]["assessment"]  # USE-4's live check: it read none
     assert s.browser.get(f"/api/incidents/{incident}/report?format=pdf").status_code == 400
     assert s.browser.get("/api/incidents/INC-NOTTHERE/report").status_code == 404
     assert s.browser.get(f"/api/incidents/{incident}/report", headers={"X-Dashboard-Token": "wrong"}).status_code == 403

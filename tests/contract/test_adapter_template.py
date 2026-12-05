@@ -320,3 +320,35 @@ def test_the_system_check_passes_an_adapter_with_a_targeted_control(wiki, tmp_pa
     failed = {name: check.detail for name, check in checks.items() if check.status == "FAIL"}
     assert failed == {}
     assert "1 targeted, 1 temporary" in checks["Actions"].detail
+
+
+def test_a_health_url_that_answers_a_page_is_up():
+    """USE-4's live check: nginx's health URL answers its default page, not JSON. The adapter keeps the status, so the
+    service is up; an answer it can't parse never turns a 200 into "unreachable"."""
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    class Pages(BaseHTTPRequestHandler):
+        def do_GET(self):
+            status, kind, body = {"/": (200, "text/html", b"<!doctype html><title>Welcome</title>"),
+                                  "/healthz": (200, "application/json", b'{"status": "pass"}'),
+                                  "/down": (503, "text/html", b"<p>down</p>")}[self.path]
+            self.send_response(status)
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Pages)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        base = f"http://127.0.0.1:{server.server_address[1]}"
+        assert adapter_module.http_json("GET", base + "/", None) == (200, None)
+        assert adapter_module.http_json("GET", base + "/healthz", None) == (200, {"status": "pass"})
+        assert adapter_module.http_json("GET", base + "/down", None) == (503, None)
+    finally:
+        server.shutdown()
+        server.server_close()

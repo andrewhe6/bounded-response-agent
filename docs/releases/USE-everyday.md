@@ -101,3 +101,79 @@ and mostly-expected rules; the terminal's lines; a budget tells its spender each
 nothing), `tests/webapp/test_daily_trends.py` (the sign-in app in process: a flag, model calls and a rejected request
 counted, the route, the terminal and the hub alike; pruning the records leaves the counts), and the view's model in
 `tests/js/dashboard.test.mjs`.
+
+## Recipes for well-known apps (USE-4, 2026-12-04)
+
+**What was missing.** Attaching a well-known app meant answering what attach couldn't guess: how to read each
+service's lines, which rules fit, which health URL to poll and what never to act on. Every person attaching nginx or
+Gitea answered the same questions, and could answer them differently.
+
+**What changed.** Decision D76 first ([0011](../decisions/0011-everyday-use.md)). Five reviewed recipes ship in the
+wheel ([recipes/](../../recipes/README.md)): nginx, Apache httpd, Gitea, Keycloak and WordPress. Each names the images
+it matches (a repository, without a registry or a tag), how the adapter reads the app's output, its health URL, the
+standard rules its events feed, its own rules and the targets to protect (its health checker's loopback address, an
+admin account). Each file's SHA-256 is pinned in `bounded_agent/recipes.py`, and a recipe whose bytes changed isn't
+used. Attach uses one for a service whose image it matches and says so: a Compose label wins, then a person's answers,
+then a recipe, then attach's guess from the service's own lines. It doesn't use one whose format reads none of the
+service's last lines, with at least five (threat-model T43, new). The draft gets the recipe's rules and protected
+targets, and the review names each recipe it used. A recipe adds no action, no automatic action and no pin, and offers
+no admin call: the app is observed until its `adapter.json` names one (FIX-4).
+
+**Checks.** `tests/program/test_recipes.py` (each recipe pinned, and a changed one not used; images matched by their
+repository; a malformed recipe refused; each recipe reads its app's synthetic sample lines and its rules flag the
+attack; attach uses the recipe its image matches and says so; a label or an answer wins; a recipe that reads none of
+the lines isn't used; the recipes ship in the wheel; the draft gets the rules and protected targets), the review's
+line in `tests/program/test_review.py`, and the live check below.
+
+## Live checks (2026-12-04)
+
+Run on the `use` branch from the clone (`python -m bounded_agent`, the clone installed in its own `.venv`), with the
+model the private settings name, within a cap of 60 model calls Person A set. Two well-known apps from their official
+images, nginx 1.27 and Gitea 1.22, ran from [dev/recipe_apps/](../../dev/recipe_apps/README.md) with no data of their
+own and their ports on loopback, and each was attached with `bounded-agent attach <project> --yes`. Neither was pinned,
+and neither offers a control, so nothing could be sent; no request was raised, so none waited for a person. The traffic
+came from this computer only. Both projects were taken down and detached after.
+
+### Model use
+
+| Where | Calls | Tokens | What for |
+| --- | --- | --- | --- |
+| nginx, `recipe-nginx` (its second attach, below) | 2 | 11,298 | One analysis of the recipe's own rule's flag |
+| Gitea, `recipe-gitea` | 4 | 41,338 | Two analyses of S1's flags, the second after the fixes below |
+| The Mapper agent, asked by each attach | 0 | 0 | The drafts have no comparison model, so there were no flows to name |
+| **In all** | **6 of 60** | | |
+
+### The checks
+
+| Check | Outcome |
+| --- | --- |
+| Attach names the recipe | nginx: "Recipe for web: recipe nginx (nginx): its log format and health URL, rules R3, protected client 127.0.0.1, ::1". Gitea: "Recipe for gitea: recipe gitea (Gitea): its log format and health URL, protected client 127.0.0.1, ::1; account admin, gitea_admin". The system check passed for both, each "Actions: none: Bounded Response observes this system only" |
+| nginx: requests for files a site never serves | Six requests for `/.env`, `/.git/config` and `/.aws/credentials`, each a 404, were read as six `http_request` events, and the recipe's own rule (R3 in the draft) flagged the third, tagged T1595.003. The analysis (2 calls) assessed it `needs_review` and proposed continued monitoring, the only option an observed app has |
+| Gitea: failed sign-ins | Twelve failed sign-ins as users that don't exist were read from Gitea's own lines as `login` events, denied, and S1 flagged them, tagged T1110. The analysis (2 calls) assessed them as consistent with password spraying (`needs_review`, medium confidence) and proposed continued monitoring. Eight more, after the fixes, gave a second incident (2 calls) |
+| The review names the recipe | `bounded-agent review recipe_nginx`, answered no: "Recipe: web is read as the reviewed nginx recipe says; its rules and protected targets are in the draft, and it offers no admin call." Nothing was pinned |
+| The report (USE-3) and trends (USE-6) | After the fixes, `bounded-agent report recipe_gitea` gave the second incident's flags, the Investigation agent's finding with its observations and hypotheses, and its decision; `bounded-agent trends` counted each instance's flags by rule and its model calls and tokens |
+
+Not checked live: Apache httpd, Keycloak and WordPress (their checks are the offline suite's, on synthetic sample
+lines), and T43 (a recipe on the wrong app), which the offline suite checks.
+
+### What the checks found
+
+- **nginx's health page read as "unavailable"** (fixed here). The adapter parsed every answer as JSON, so nginx's
+  default page at the recipe's health URL, a 200, became status 0: the service was "down", the mission unmet, and the
+  watch held the flag until the system recovered, which it never did. The adapter template now keeps a 200 whose body
+  isn't JSON (`tests/contract/test_adapter_template.py`); nginx was detached and attached again with it, and its flag
+  was analyzed within two seconds of settling. Gitea's health URL answers JSON, so it was never affected.
+- **Nothing said why the flag waited** (fixed here). `status`, `check` and the System tab listed the unpinned manifest
+  and the missing control, but not the unmet mission that held the flag. The readiness list (USE-2) now has that reason,
+  "reports its mission unmet: flagged activity waits until it recovers" (`tests/core/test_readiness.py`).
+- **The report left out the Investigation agent's finding** (fixed here). The instance read the reports journal with a
+  limit above the journal's largest read, which refused it, so every report said "No Investigation report". It reads
+  the most a journal read returns now (`tests/program/test_report_command.py`).
+- **A decision to keep monitoring had no incident** (fixed here). It was recorded with the open incident, which a
+  monitoring decision's analysis no longer had, so its report said "No decision". A decision now records the incident
+  its analysis answers, as its request already did (`tests/webapp/test_history.py`). The first Gitea incident's
+  record, written before the fix, still has none.
+- **The review's `--details` hint printed once a recipe** (fixed here, found by the offline suite): the line moved into
+  the recipes' loop, so a review with no recipe lost it.
+- Both apps see this computer as the Docker gateway (`172.20.0.1`, `172.21.0.1`), not a client of its own, as GRADE-4
+  expects; a control on a client would have named the gateway.

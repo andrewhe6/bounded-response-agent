@@ -70,3 +70,11 @@ def test_a_manifest_that_ships_is_pinned_by_a_pull_request_and_one_without_contr
     assert shipped.key == "unpinned" and "pull request" in shipped.fix
     (bare,) = readiness.blockers({"no_actions": True, "control_token": False}, "shop")
     assert bare.key == "no_actions" and "recommends" in bare.words
+
+
+def test_a_system_whose_mission_is_unmet_holds_its_flags():
+    """USE-4's live check: nginx answered, but its mission was unmet, and the flag waited with no reason shown."""
+    (unhealthy,) = readiness.blockers({"unhealthy": True}, "shop")
+    assert (unhealthy.key, unhealthy.stops) == ("unhealthy", "analyzing")
+    assert "waits until it recovers" in unhealthy.words and unhealthy.fix.endswith("bounded-agent verify-system shop")
+    assert keys({"unhealthy": False}) == []

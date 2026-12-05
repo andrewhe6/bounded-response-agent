@@ -71,7 +71,8 @@ def read_secret(path: str) -> str:
 
 
 def http_json(method: str, url: str, token: str | None, body: Any = None, timeout: float = 5) -> tuple[int, Any]:
-    """One call to the app on the project's internal network: (status, parsed JSON or None)."""
+    """One call to the app on the project's internal network: (status, parsed JSON or None). An answer that isn't
+    JSON, such as a web server's page at its health URL, keeps its status with None (USE-4's live check)."""
     data = None if body is None else json.dumps(body).encode()
     headers = {"Content-Type": "application/json", **({"Authorization": f"Bearer {token}"} if token else {})}
     request = urllib.request.Request(url, data=data, method=method, headers=headers)
@@ -79,7 +80,10 @@ def http_json(method: str, url: str, token: str | None, body: Any = None, timeou
     try:
         with opener.open(request, timeout=timeout) as response:
             raw = response.read(256 * 1024)
-            return response.status, json.loads(raw) if raw else None
+            try:
+                return response.status, json.loads(raw) if raw else None
+            except ValueError:
+                return response.status, None
     except urllib.error.HTTPError as error:
         return error.code, None
     except (OSError, ValueError):

@@ -163,6 +163,7 @@ class Overview(Stage):
         facts: dict[str, Any] = {
             "disabled": bool(getattr(self, "paused", False)), "watch_on": watch.enabled is not False,
             "problem": watch.problem, "model": deps.model_configured(),
+            "unhealthy": not watch.problem and (watch.last_scan or {}).get("healthy") is False,
             "calls_used": used, "calls_cap": watch.settings.model_calls_per_hour, "calls_free_at": frees,
             "mode": autonomy_now.get("mode"), "write_block": autonomy_now.get("write_block"),
             "chain_broken": list(records.get("broken") or [])}
@@ -384,7 +385,7 @@ class Overview(Stage):
             return None
         decisions = [item for item in self.store.decisions() or [] if item.get("incident_id") == incident["incident_id"]]
         try:
-            kept = deps.RuntimeJournal().tail("reports", 500)
+            kept = deps.RuntimeJournal().tail("reports", 100)  # the most a journal read returns
         except (OSError, ValueError):
             kept = []
         wanted = set((incident.get("refs") or {}).get("reports") or [])

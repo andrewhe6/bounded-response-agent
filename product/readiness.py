@@ -56,6 +56,7 @@ def blockers(facts: Mapping[str, Any], system: str, *, start: str | None = None)
       disabled       True when it is disabled in place (D40)
       watch_on       False when its watch is switched off (D71)
       problem        the watch's last read failure, by kind (`unreachable`, `unauthorized`, ...)
+      unhealthy      True when the system's last read said its mission isn't met: flags wait until it recovers
       pin_problem    why its manifest isn't pinned (unpinned, or edited since its review); None when pinned
       shipped        True when the manifest ships with this build (its pin is a reviewed pull request)
       control_token  False when no control token is set, so no control can be sent
@@ -85,6 +86,9 @@ def blockers(facts: Mapping[str, Any], system: str, *, start: str | None = None)
         blocker = _system_problem(problem, system, start)
         if blocker is not None:
             found.append(blocker)
+    if facts.get("unhealthy"):
+        add("unhealthy", ANALYZING, f"{system} reports its mission unmet: flagged activity waits until it recovers",
+            f"recover it with the system's own tools, then: bounded-agent verify-system {system}")
     if facts.get("model") is False:
         add("no_model", ANALYZING, "no model is set up: it watches and flags, but analyzes nothing", "bounded-agent setup")
     used, cap = facts.get("calls_used"), facts.get("calls_cap")
