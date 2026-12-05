@@ -26,7 +26,7 @@ from typing import Any, Mapping
 
 from integrations.contract.client import ContractClient, ContractProblem, unrecorded
 from integrations.contract.manifest import Manifest
-from product.carried import frozen
+from product.carried import activity, frozen, own
 from product.comparison import INCOMPLETE, PART_WINDOW, WHOLE_RUN, WHOLE_WINDOW
 from product.investigation import INVESTIGATION_TOOL_NAMES
 from product.reference_store import ReferenceStore
@@ -52,6 +52,9 @@ def frozen_anomalies(anomalies: Any, run_id: str) -> list[dict[str, Any]]:
 
 
 # What a capture froze, besides its window's end and the digests of the manifest and the reference.
+# FIX-15: what the model is told of Bounded Response's own events in a listing.
+OWN_EVENTS = ("The events in made_by_bounded_response are Bounded Response's own controls and the Execution agent's "
+              "probes: they are not activity, and no rule's flag on them is.")
 CAPTURED = ("run_id", "data", "minutes", "anomalies", "carried", "health", "controls")
 ANALYSIS_TOOLS = ("analyze_mission_impact", "simulate_response")
 
@@ -301,12 +304,16 @@ class ContractEvidence:
                 if len(matching) > limit:
                     limitations.append(f"Only the newest {limit} of the window's {len(matching)} events are listed; "
                                        "the capture holds them all.")
+                mine = sorted(own(self.carried) & {event["event_id"] for event in matching[-limit:]})
+                if mine:
+                    limitations.append(OWN_EVENTS)
                 result = {"status": "ok", "mode": self.mode, "run_id": self.run_id, "window_minutes": minutes,
                           "window_start": start.isoformat(), "window_end": self.end.isoformat(),
                           "events": matching[-limit:], "returned": min(limit, len(matching)),
                           "total_matching": len(matching), "latest_sequence": self.data["latest_sequence"],
                           "dropped_events": self.data["dropped_events"],
-                          "truncated": self.data["truncated"] or len(matching) > limit, "limitations": limitations}
+                          "truncated": self.data["truncated"] or len(matching) > limit, "limitations": limitations,
+                          **({"made_by_bounded_response": mine} if mine else {})}
         elif name == "get_it_environment":
             result = {"status": "ok", "mode": self.mode, "system": self.manifest.system, "run_id": self.run_id,
                       "captured_at": self.end.isoformat(), "mission": self.manifest.data["mission"],
@@ -359,7 +366,8 @@ class ContractResponseEvidence(ContractEvidence):
             raise ValueError("Unknown analysis tool.")
         state = state_of(self.controls, self.health)
         if name == "simulate_response":
-            units = self.model.units(self.window_events(), self.profile.baseline(self.references), self.anomalies)
+            units = self.model.units(activity(self.window_events(), self.carried), self.profile.baseline(self.references),
+                                     self.anomalies)
             return self.model.simulate(action, state, units)
         return self.model.impact(action, state, dependencies(self.references),
                                  getattr(self.profile, "reviewed_map", None))

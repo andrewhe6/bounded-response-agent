@@ -33,6 +33,7 @@ from integrations.contract.settings import ContractSettings, load_contract_setti
 from integrations.contract.executor import ContractExecutor, ContractGrantChecks, derived
 from integrations.contract.tools import ContractMcpClient, captures, register_control_tools, register_tools
 from product import techniques
+from product.carried import activity
 from product.comparison import ANSWERED, HISTORY_LIMITS, INCOMPLETE, Model, history_of
 from product.comparison import matches as scanning_matches
 from product.detection.rules import lookup
@@ -355,7 +356,7 @@ class ContractConnector:
                                       *HISTORY_LIMITS.get(held, ())]}
         carried = context.get("carried") or {}
         checked = self.model.compare(events, baseline, {
-            "answered": carried.get("answered"), "earlier": carried.get("run"),
+            "answered": carried.get("answered"), "earlier": carried.get("run"), "own": carried.get("own"),
             "state": state_of(context.get("controls"), context.get("health")), "run_id": context["run_id"],
             "latest_sequence": context["latest_sequence"], "history": held,
             "dependencies": context.get("mission_dependencies") or [],
@@ -375,7 +376,7 @@ class ContractConnector:
         (Z5f) and so left out: flagged events that name a target which a verified control stopped after the
         last of them, and whose follow-up found it contained."""
         flagged = []
-        for event in events:
+        for event in activity(events, context.get("carried")):  # FIX-15: never Bounded Response's own
             match = self.detection.classify(event, baseline)
             if match is not None and match[1] == "alert":
                 flagged.append(event)
@@ -491,7 +492,8 @@ class ContractConnector:
         if not proposal or evidence is None or proposal.get("mode") != self.id or self.model is None:
             return None
         try:
-            units = self.model.units(evidence.window_events(), self.reviewed_baseline(), evidence.anomalies)
+            units = self.model.units(activity(evidence.window_events(), evidence.carried), self.reviewed_baseline(),
+                                     evidence.anomalies)
             predicted = self.model.simulate(proposal["action"], state_of(evidence.controls, evidence.health), units)
             if predicted.get("status") != "ok":
                 return None

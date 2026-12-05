@@ -327,6 +327,11 @@ class WarehouseMcpClient:
     def run_id(self) -> str:
         return self.evidence.run_id
 
+    @property
+    def carried(self) -> Any:
+        """What the capture carried over (D48), its own events included (FIX-15): trusted code reads it, never a tool."""
+        return getattr(self.evidence, "carried", None)
+
     def digest(self) -> str:
         return self.evidence.digest()
 

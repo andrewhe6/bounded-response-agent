@@ -94,7 +94,9 @@ def test_after_an_approved_execution_the_probes_are_not_alerts(lab, watched):
                for text in log(browser, "alert"))
     assert not any("stopped" in text for text in log(browser, "agent"))
     assert any(text.startswith("executor: verified") for text in log(browser, "agent"))
-    assert any("probe events were not scanned" in text for text in log(browser, "info"))
+    # FIX-15: the warehouse's executor names its own control and probe events, so only they are left out
+    assert any("Bounded Response's own" in text and "control and probe event(s) are left out" in text
+               for text in log(browser, "info"))
     # The operator's next attack is flagged, but Bounded Response's own verified restriction stopped it:
     # the process start and the denied upload need no model call.
     lab.orders.operator("/operator/step", {"run_id": lab.run, "activity": "helper"})
@@ -229,7 +231,7 @@ def test_an_undos_probe_is_not_the_activity_going_on(lab, watched, monkeypatch):
     """Found in the demo's rehearsal: the warehouse's undo checks the helper's path open by running its upload
     once; the undo's follow-up read that upload as the activity continuing, and the restriction was applied again
     automatically, a minute after the person approved its undo."""
-    browser, app, caps, _ = watched
+    browser, app, caps, choices = watched
     dashboard = app.state.dashboard
     tick(browser, app)
     tick(browser, app)
@@ -284,6 +286,9 @@ def test_an_undos_probe_is_not_the_activity_going_on(lab, watched, monkeypatch):
     tick(browser, app)
     assert browser.get("/api/watch").json()["last_scan"]["controls"]["flow"]["restricted"] is False
     # Nor does the decision history say the activity came back, when the next analysis's capture holds the probe.
+    # FIX-15: the helper's flow was answered (its follow-up found it contained) and only the undo's own probe came
+    # after the control, so restricting it again has no support; the stager's upload is answered by blocking it.
+    choices.append("block_one_destination")
     lab.orders.operator("/operator/step", {"run_id": lab.run, "activity": "stager"})
     tick(browser, app)
     tick(browser, app)
@@ -294,6 +299,39 @@ def test_an_undos_probe_is_not_the_activity_going_on(lab, watched, monkeypatch):
     assert latest["decision_id"] != restriction["decision_id"]
     # Its capture holds the restriction's and the undo's own control events: neither is "a control changed outside".
     assert not any(flag["rule"] == "R5" for flag in latest["flags"]), latest["flags"]
+
+
+def test_its_own_control_events_are_no_activity_to_the_next_analysis(lab, watched):
+    """FIX-15: found in the demo's rehearsals, the proposal cards' "consistent with" techniques and the analyses' own
+    inputs counted Bounded Response's own control events as R5 (T1685), a control changed outside it, and its probes
+    as activity. The capture now carries the events the executor named as its own: the techniques and the comparison
+    leave them out, and the model's listing names them."""
+    browser, app, caps, choices = watched
+    dashboard = app.state.dashboard
+    tick(browser, app)
+    tick(browser, app)
+    proposal = browser.get("/api/response").json()["proposal"]
+    assert browser.post("/api/response/review", json={**exact(proposal), "choice": "approve",
+                                                      "execute": True}).status_code == 200
+    browser.portal.call(lambda: app.state.executor_task)
+    tick(browser, app)  # past the Execution agent's own events: only they are left out
+    events = lab.transport.reader("/events?limit=100&after=0")["events"]
+    control = [event["event_id"] for event in events if event["event_type"] == "control_changed"][-1]
+    assert control in app.state.watch.named_own
+    choices.append("block_one_destination")
+    lab.orders.operator("/operator/step", {"run_id": lab.run, "activity": "stager"})
+    tick(browser, app)
+    tick(browser, app)
+    assert [name for name, *_ in caps].count("investigation") == 2
+    evidence = dashboard.analysis_evidence
+    assert control in evidence.carried["own"]
+    report = browser.get("/api/investigation").json()["report"]
+    assert "T1685" not in report["techniques_seen"]  # R5 matches the control's event, which is its own
+    listing = browser.portal.call(evidence.call_tool, "get_it_recent_events",
+                                  {"minutes": evidence.minutes, "limit": 100}).structured_content
+    assert control in listing["made_by_bounded_response"]
+    assert any("made_by_bounded_response" in line for line in listing["limitations"])
+    assert set(listing["made_by_bounded_response"]) <= set(evidence.carried["own"])
 
 
 def test_a_failed_capture_keeps_the_flags_and_retries(lab, watched, monkeypatch):

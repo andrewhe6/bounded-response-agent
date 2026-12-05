@@ -21,6 +21,7 @@ from integrations.warehouse.executor import needed_by
 from integrations.warehouse.impact import BaselineView, anomalous_flows, simulate_response, suspicious_flows
 from integrations.warehouse.watch import _sequence as sequence
 from integrations.warehouse.settings import SUPPORTED_CONTRACT, load_warehouse_settings
+from product.carried import activity
 from product.techniques import limit_tags
 
 
@@ -207,7 +208,8 @@ class WarehouseConnector:
         if not proposal or evidence is None or proposal.get("mode") != self.id:
             return None
         try:
-            flows = suspicious_flows(evidence.window_events(), reviewed_baseline(evidence.references),
+            flows = suspicious_flows(activity(evidence.window_events(), getattr(evidence, "carried", None)),
+                                     reviewed_baseline(evidence.references),
                                      flagged=anomalous_flows(getattr(evidence, "anomalies", None)))
             predicted = simulate_response(proposal["action"], {
                 "controls": evidence.controls,

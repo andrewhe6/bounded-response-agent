@@ -80,3 +80,35 @@ flagged, analyzed and approved on another account; it opens its own incident, th
 approval closes its own incident as restored while the activity's stays open; which waiting undo a new control
 keeps. `tests/webapp/test_dashboard_watch.py`: on the warehouse, an undo of the flow restriction is withdrawn once
 `disable_account` runs, because the connector says the new control needs it or hides it.
+
+## Its own control events read as activity (FIX-15, 2026-12-04)
+
+**What was wrong.** Found in the demo's rehearsals: the watch left Bounded Response's own control events and the
+Execution agent's probes out of its scan (FIX-2), but the next analysis's capture held them like any event. So the
+proposal cards' "consistent with" techniques counted its own `control_changed` events as R5, a control changed
+outside Bounded Response (T1685), the comparison made units of its probes (an undo's probe ran the helper's upload
+once, and restricting the helper's flow again looked supported by it), and the agents read them as activity. And the
+warehouse connector's executor named no events, so after each of its writes the watch left the whole window out.
+
+**What changed.**
+
+- A capture carries the events of this run that the executor named as its own (`carried.own`, product/carried.py),
+  frozen and bound by its digest like what else it carries; only the named ones, never a window a write nobody named
+  left out. A capture without them binds the digest it always did.
+- The techniques the Investigation and Response agents are given, and the cards show, leave them out; so do the
+  comparison's units and flagged targets (the declarative engine, the contract connector's targeted options and the
+  warehouse's flows), and the grant checks compute the same comparison from what the capture froze. The system's own
+  counts of requests and receipts are as before.
+- The agents' listing of events names them (`made_by_bounded_response`), with a limitation that says they are no
+  activity.
+- The warehouse connector's executor now names the events of each write and probe from the `event_sequence` the lab
+  answers with, as the contract connector's does: after its writes the watch leaves only those out and reads the
+  rest. A write whose events can't be named leaves the window out, as before.
+
+A system that names someone else's event as Bounded Response's own is threat-model T60.
+
+**Checks.** `tests/webapp/test_dashboard_watch.py::test_its_own_control_events_are_no_activity_to_the_next_analysis`
+(on the warehouse: the restriction's control event is carried, T1685 isn't among the techniques seen, and the
+listing names it) and the undo-probe test, whose next analysis no longer finds the restriction supported by the
+undo's own probe; `tests/contract/test_carried.py` (what is frozen and bound, the engine's units without its own
+events, and the sign-in app's next capture naming its own control event to the model).

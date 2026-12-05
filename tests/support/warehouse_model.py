@@ -113,7 +113,7 @@ def generic_comparison(events: list, baseline: Mapping[str, Any], context: Mappi
     return MODEL.compare(events, baseline, {
         "state": state(context), "run_id": context["run_id"], "latest_sequence": context["latest_sequence"],
         "dependencies": context.get("mission_dependencies") or [], "anomalies": context.get("anomalies"),
-        "controls": context.get("controls")})
+        "controls": context.get("controls"), "own": (context.get("carried") or {}).get("own")})  # FIX-15
 
 
 CANDIDATE_FIELDS = ("action", "target", "disruption_rank", "exact_target_observed", "supporting_event_ids",

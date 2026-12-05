@@ -60,7 +60,7 @@ In the order the request sends them (SPEED-3b): what doesn't change between call
 | --- | --- |
 | `task` | One sentence: assess the capture |
 | `run_id` | The system's run |
-| `events` | The capture's events in the window (up to 100 a page): each event's ID, time, type, source, outcome and detail, which holds what the system reports, such as client addresses, account names, hosts, processes, destinations, file and document names |
+| `events` | The capture's events in the window (up to 100 a page): each event's ID, time, type, source, outcome and detail, which holds what the system reports, such as client addresses, account names, hosts, processes, destinations, file and document names; and `made_by_bounded_response`, the IDs among them of Bounded Response's own controls' events and the Execution agent's probes, with a limitation that says they are no activity (FIX-15) |
 | `reference_catalog` | The reviewed reference's record IDs and digest |
 | `reference_records` | Every reviewed reference record: assets, baselines (the approved flows, processes, accounts and their ordinary use), behavior guides, response policies |
 | `environment` | The system's name, mission, health, controls in effect, the counters' anomalies, what the capture covers of its window, and the business functions' dependencies |

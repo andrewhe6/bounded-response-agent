@@ -46,8 +46,10 @@ def watched(lab, monkeypatch):
     async def fake_response(client, report, digest, progress):
         effective = investigation.capped(replace(settings(), max_api_rounds=8))
         caps.append(("response", effective.max_api_rounds, None))
+        own = set((getattr(client, "carried", None) or {}).get("own") or ())  # FIX-15: never its own probes
         helper = [e["event_id"] for e in client.data["events"] if e["source_asset"] == "gateway"
-                  and e["detail"].get("process") == "warehouse-helper" and e["outcome"] == "observed"]
+                  and e["detail"].get("process") in ("warehouse-helper", "archive-sync") and e["outcome"] == "observed"
+                  and e["event_id"] not in own]
         action = choices.pop(0) if choices else "restrict_network_flow"
         model = FakeModel(final(selection(action, event_ids=helper[-1:] or ["evt-000001"])))
         return await ResponseRunner(model, client, effective, progress).run(report=report, evidence_digest=digest)

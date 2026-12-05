@@ -58,8 +58,11 @@ class Analysis(Stage):
 
     def carried(self) -> dict[str, Any]:
         """What a capture freezes of earlier in the run (D48): the controls whose follow-up found their unit
-        contained (Z5f), and the watch's own record of the run (Z5c)."""
-        return {"answered": deepcopy(self.answered), "run": deepcopy(self.watch.run_notes)}
+        contained (Z5f), the watch's own record of the run (Z5c), and the events Bounded Response's own controls
+        and probes made, as the executor named them (FIX-15)."""
+        own = sorted(self.watch.named_own)
+        return {"answered": deepcopy(self.answered), "run": deepcopy(self.watch.run_notes),
+                **({"own": {"run_id": self.watch.scanner.run_id, "events": own}} if own else {})}
 
     def takes_carried(self, capture: Any) -> dict[str, Any]:
         """The keyword, for a connector whose capture takes it."""
