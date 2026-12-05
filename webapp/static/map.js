@@ -37,22 +37,51 @@ function anchor(model, item) {
   return [...point(model, item.from, item.sides[0]), ...point(model, item.to, item.sides[1])];
 }
 
+// A path's label in the edge text's size (10.5px, bold when limited) takes at most this much width
+// per character, so a line of it is cut at a word to fit beside its path (FIX-18).
+const CHAR_WIDTH = 6.2;
+const LINE_HEIGHT = 12;
+const SIDE_ROOM = 150;  // beside a vertical or slanted path: about a node's width
+
+// Pure: a label's words in lines, each at most `room` wide; a word longer than that keeps a line of its own.
+export function labelLines(label, room) {
+  const most = Math.max(6, Math.floor(room / CHAR_WIDTH));
+  const lines = [];
+  for (const word of String(label || '').split(/\s+/).filter(Boolean)) {
+    const last = lines.length ? `${lines[lines.length - 1]} ${word}` : null;
+    if (last !== null && last.length <= most) lines[lines.length - 1] = last;
+    else lines.push(word);
+  }
+  return lines;
+}
+
+// Pure: where a path's label goes and its lines. It sits beside its path: right of a vertical one,
+// above a level one (within the gap between its nodes, its lines stacked upward so none reaches
+// them), and above the open side of a slanted one.
+export function labelPlace([x1, y1, x2, y2], label) {
+  const [mx, my] = [(x1 + x2) / 2, (y1 + y2) / 2];
+  if (y1 === y2 && x1 !== x2) {
+    const lines = labelLines(label, Math.abs(x2 - x1) - 12);
+    return { x: mx, y: my - 7 - (lines.length - 1) * LINE_HEIGHT, anchor: 'middle', lines };
+  }
+  const lines = labelLines(label, SIDE_ROOM);
+  if (x1 === x2) return { x: mx + 8, y: my + 4, anchor: 'start', lines };
+  const up = (lines.length - 1) * LINE_HEIGHT;
+  return (x2 - x1) * (y2 - y1) > 0 ? { x: mx + 8, y: my - 4 - up, anchor: 'start', lines }
+    : { x: mx - 8, y: my - 4 - up, anchor: 'end', lines };
+}
+
 export function renderMap(overview, showEffect) {
   const model = mapModel(overview, { effect: showEffect });
   const [w, hgt] = model.size;
   const svg = s('svg', { viewBox: model.viewBox, role: 'presentation', focusable: 'false' });
   for (const item of model.edges) {
     const [x1, y1, x2, y2] = anchor(model, item);
-    const [mx, my] = [(x1 + x2) / 2, (y1 + y2) / 2];
-    // A label sits beside its path: right of a vertical one, above a level one, and above the
-    // open side of a slanted one.
-    const place = x1 === x2 ? { x: mx + 8, y: my + 4, 'text-anchor': 'start' }
-      : y1 === y2 ? { x: mx, y: my - 7, 'text-anchor': 'middle' }
-        : (x2 - x1) * (y2 - y1) > 0 ? { x: mx + 8, y: my - 4, 'text-anchor': 'start' }
-          : { x: mx - 8, y: my - 4, 'text-anchor': 'end' };
+    const place = item.label ? labelPlace([x1, y1, x2, y2], item.label) : null;
     svg.append(s('g', { class: ['edge', ...item.classes] },
       s('line', { x1, y1, x2, y2 }),
-      item.label ? s('text', place, item.label) : null));
+      place ? s('text', { x: place.x, y: place.y, 'text-anchor': place.anchor },
+        place.lines.map((line, index) => s('tspan', { x: place.x, dy: index ? LINE_HEIGHT : null }, line))) : null));
   }
   for (const node of Object.values(model.nodes)) {
     const group = s('g', { class: ['node', ...node.classes] },

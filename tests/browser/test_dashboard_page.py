@@ -288,3 +288,30 @@ def test_the_sidebar_folds_to_a_rail_and_stays_folded(dash, page):
     page.locator("#side-toggle").click()
     expect(page.locator(".side-nav a[data-view=\"history\"]")).to_be_visible()
     assert page.problems == []
+
+
+def test_a_long_path_label_stays_clear_of_the_map_nodes(dash, page):
+    """FIX-18: the warehouse's restricted flow is labelled across a gap narrower than its words; the label is cut at
+    words and stacked above its path, so no line of it overlaps a node."""
+    page.goto(dash.url)
+    expect(page.locator("#system-health")).not_to_have_text("Connecting…")
+    overlaps = page.evaluate("""async () => {
+      const { renderMap } = await import('/static/map.js');
+      const node = (label, x, y) => ({ label, x, y, external: false });
+      const topology = { title: 'Warehouse map', view_box: '0 0 960 400', node_size: [152, 66], legend: [],
+        nodes: { ws: node('Workstation 07', 280, 165), gw: node('Gateway', 540, 165), os: node('Order service', 280, 20) },
+        edges: [{ id: 'uploads', from: 'ws', to: 'gw', label: 'uploads', sides: 'rl' },
+                { id: 'lane-a', from: 'ws', to: 'os', label: 'lane A', sides: 'tb' }] };
+      const now = { nodes: {}, summary: '', edges: { uploads: { classes: ['limited'],
+        label: "helper's archive flow restricted" } } };
+      document.getElementById('map-panel').hidden = false;  // the sign-in app draws no map of its own
+      renderMap({ map: { topology, now, after: null } }, false);
+      const boxes = [...document.querySelectorAll('#map .node rect')].map((rect) => rect.getBoundingClientRect());
+      if (!boxes.every((box) => box.width > 0)) return ['not measured: the map is hidden'];
+      const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+      return [...document.querySelectorAll('#map .edge text')].flatMap((text) =>
+        boxes.filter((box) => hit(text.getBoundingClientRect(), box)).map(() => text.textContent));
+    }""")
+    assert overlaps == []
+    assert page.locator("#map .edge.limited tspan").count() == 3
+    assert page.problems == []

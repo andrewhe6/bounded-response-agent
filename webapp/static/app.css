@@ -287,7 +287,8 @@ body.explaining .explain { display: block; }
 .map .edge.limited line { stroke: var(--warn); stroke-dasharray: 9 4; stroke-width: 2.5; opacity: 1; }
 .map .edge.limited text { fill: var(--warn); font-weight: 600; }
 .map .edge.preview line { stroke: var(--preview); stroke-dasharray: 7 5; stroke-width: 3; opacity: 1; }
-.map .edge text { fill: var(--muted); font-size: 10.5px; font-family: var(--sans); }
+.map .edge text { fill: var(--muted); font-size: 10.5px; font-family: var(--sans);
+  paint-order: stroke; stroke: var(--panel); stroke-width: 3px; stroke-linejoin: round; }
 .map .edge.stopped text { fill: var(--bad); font-weight: 600; }
 .map .edge.preview text { fill: var(--preview); font-weight: 600; }
 .map .caption { fill: var(--preview); font-size: 12px; font-weight: 600; font-family: var(--sans); }
