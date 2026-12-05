@@ -5,7 +5,9 @@ until someone wrote one by hand. The draft now proposes one, all of it from the 
 
 - **Units** from the fields its activity carries: each control's exact target, split at `/`, `>`, commas and
   spaces, names values; the event fields that hold those values in the recent allowed events (`source_asset` as
-  `asset`, `detail.<name>` as `<name>`) are the units' fields, and the event types that carry them their sources.
+  `asset`, `detail.<name>` as `<name>`) are the units' first fields, and the event types that carry them their
+  sources. The flow-like ones come first: those whose events show the most parts of the controls' targets, a control
+  the draft can't place included. The other fields they share follow, the most flow-like type's first.
 - **What each control stops**, from its exact target: the unit whose fields hold every part of it. A control whose
   target the recent events don't show, or show in more than one field, stops nothing listed, and says why; so does a
   kind whose target isn't the activity it stops (`degrade`, `failover`, `repair`).
@@ -62,18 +64,19 @@ def _values(event: dict[str, Any]) -> list[tuple[str, str]]:
 
 
 def event_kinds(allowed: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    """For each event type: how many allowed events, every path any of them carries, and the paths every one of
-    them carries, each with the values seen there."""
+    """For each event type: how many allowed events, every path any of them carries, the paths every one of them
+    carries, each with the values seen there, and every value seen."""
     kinds: dict[str, dict[str, Any]] = {}
     for event in allowed:
         values = dict(_values(event))
         kind = kinds.get(event["event_type"])
         if kind is None:
-            kinds[event["event_type"]] = {"count": 1, "any": set(values),
+            kinds[event["event_type"]] = {"count": 1, "any": set(values), "values": set(values.values()),
                                           "every": {path: {value} for path, value in values.items()}}
             continue
         kind["count"] += 1
         kind["any"].update(values)
+        kind["values"].update(values.values())
         kind["every"] = {path: seen | {values[path]} for path, seen in kind["every"].items() if path in values}
     return kinds
 
@@ -128,10 +131,15 @@ def drafted(actions: list[dict[str, Any]], events: list[dict[str, Any]], *, func
         return result
     kinds = event_kinds(allowed)
     targeted = {paths[field] for field in fields}
-    ranked = sorted(((len(targeted & kind["any"]), kind["count"], name) for name, kind in kinds.items()), reverse=True)
-    chosen = [name for shared, _, name in ranked if shared][:MAX_SOURCES]
-    # The other fields the chosen event types share, so a unit tells new activity from approved activity: those
-    # more of them carry first, then the richest type's; never one that tells nearly every event apart (an ID).
+    # How flow-like each type is: how many parts of the activity controls' targets its events show.
+    parts_of = [part for action in fixed if action["kind"] in ACTIVITY_KINDS
+                for part in PARTS.split(action["target"]) if part]
+    flowing = {name: sum(part in kind["values"] for part in parts_of) for name, kind in kinds.items()}
+    ranked = sorted(((flowing[name], kind["count"], name) for name, kind in kinds.items()
+                     if targeted & kind["any"]), reverse=True)
+    chosen = [name for _, _, name in ranked][:MAX_SOURCES]
+    # The other fields the chosen event types share, so a unit tells new activity from approved activity: the most
+    # flow-like type's first, then those more types carry; never one that tells nearly every event apart (an ID).
     extra: dict[str, tuple[int, int, str]] = {}
     for name in chosen:
         kind = kinds[name]
@@ -140,7 +148,7 @@ def drafted(actions: list[dict[str, Any]], events: list[dict[str, Any]], *, func
             if path in targeted or paths.get(field, path) != path or len(seen) > max(8, kind["count"] // 2):
                 continue
             carrying = sum(path in kinds[other]["every"] for other in chosen)
-            extra[field] = min(extra.get(field, (0, 0, "")), (-carrying, -len(kind["every"]), field))
+            extra[field] = min(extra.get(field, (0, 0, "")), (-flowing[name], -carrying, field))
             paths[field] = path
     fields += sorted(extra, key=extra.__getitem__)[:MAX_FIELDS - len(fields)]
     sources = [{"match": {"event_type": name, "outcome": "allowed"},

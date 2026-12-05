@@ -81,6 +81,32 @@ def test_the_draft_proposes_a_comparison_from_what_the_system_declares(tmp_path)
     assert draft_comparison.FILE in (tmp_path / "out" / "TODO.md").read_text(encoding="utf-8")
 
 
+def test_the_most_flow_like_events_give_the_units_their_fields_first():
+    """Found live on the portal: busier sign-in-like events filled the six fields first and `process` was dropped, so
+    an unknown helper's uploads looked like the approved sync. The type whose events show the most parts of the
+    controls' targets (a control the draft can't place included) now gives its fields first."""
+    def action(name, kind, target, rank):
+        return {"name": name, "kind": kind, "target": target, "disruption": rank, "executable": True,
+                "could_stop": "x", "mission_disruption": "y"}
+    actions = [action("restrict_helper_flow", "restrict_flow", "worker/helper>partner.test", 1),
+               action("revoke_report_key", "revoke_credential", "key-r", 2),
+               action("block_partner", "block_destination", "partner.test", 3)]
+    reads = [{"event_type": "document_access", "outcome": "allowed", "source_asset": "api",
+              "detail": {"key": key, "account": key[4:], "folder": "docs", "client": f"ws-{key[4:]}", "operation": "read"}}
+             for key in ("key-a", "key-r", "key-c") for _ in range(3)]
+    syncs = [{"event_type": "sync_upload", "outcome": "allowed", "source_asset": "worker",
+              "detail": {"process": "sync-agent", "account": "svc", "destination": "partner.test", "folder": "shared"}}
+             for _ in range(3)]
+    found = draft_comparison.drafted(actions, reads + syncs, functions=[], counters=[], policy_id="POL-X")
+    units = found["comparison"]["units"]
+    assert units["from"][0]["match"]["event_type"] == "sync_upload"
+    assert units["fields"] == ["key", "destination", "account", "asset", "folder", "process"]
+    assert found["not_drafted"]["restrict_helper_flow"] == "no recent event carries helper"
+    # So the helper's upload is a unit of its own, which the destination block stops.
+    proposed = {item["unit"]: item["proposed"] for item in found["preview"]}
+    assert proposed["- / partner.test / svc / worker / shared / sync-agent"] == "block_partner"
+
+
 def test_with_no_recent_activity_nothing_is_drafted_and_a_stale_draft_goes(tmp_path):
     env = connected(tmp_path)
     found: dict = {}

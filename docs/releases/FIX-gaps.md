@@ -188,8 +188,10 @@ revocation, a destination block) was never proposed until someone wrote the comp
 - The draft proposes one from what the system declares (`bounded_agent/draft_comparison.py`), using the recent
   events it already reads. Each control's exact target, split at `/`, `>`, commas and spaces, names values; the
   event fields that hold them in the recent allowed events are the units' first fields, and the event types that
-  carry them their sources (at most four). The other fields those event types share follow, the ones more of them
-  carry first, never one that tells nearly every event apart (at most six fields in all). A control stops the unit
+  carry them their sources (at most four), the most flow-like first: the type whose events show the most parts of
+  the controls' targets, a control the draft can't place included. The other fields those event types share
+  follow, the most flow-like type's first, never one that tells nearly every event apart (at most six fields in
+  all). A control stops the unit
   whose fields hold every part of its target; one whose target the events don't show, show in two fields, or whose
   kind acts on a service rather than on activity (`degrade`, `failover`, `repair`) stops nothing listed, and the
   draft says why. The mission is the system healthy, each function the capabilities list works while it is, and a
@@ -208,3 +210,51 @@ control stops and why the others stop nothing, the mission, the functions, the a
 what it would have proposed; with no activity nothing is drafted and a stale draft goes; once applied and pinned, a
 helper the recent events never showed is suspicious and the destination's block is the one control that stops it;
 the review shows it and adds it only when confirmed, and pins it with the manifest.
+
+## Live checks (2026-12-04)
+
+Run on the `fix-gaps` branch from the clone (`python -m bounded_agent`, the clone installed in its own `.venv`), with
+the model the private settings name, within a cap of 60 model calls Person A set. Every request these checks raised
+was left for a person: none was approved or rejected here, and each expired or was taken down with its lab. The labs
+ran from `bounded-response-docker` at `main` (62ff785) and were taken down after.
+
+### Model use
+
+| Where | Calls | What for |
+| --- | --- | --- |
+| The sign-in app, its ambient sign-ins off, its instance in Approval only for the check | 8 | FIX-13 |
+| The warehouse demo (`dev/demo.py up --fresh`) | 6 | FIX-15, FIX-16, FIX-18 |
+| The portal, drafted from its live events | 0 | FIX-3 (the draft and the comparison call no model) |
+| **In all** | **14 of 60** | |
+
+### The checks
+
+| Check | Outcome |
+| --- | --- |
+| FIX-13: the same client at another account while its request waits | Eight failed sign-ins as dana from `198.51.100.7` gave `block_client -> 198.51.100.7`, waiting (2 calls). Eight more as erin from the same client **joined** it with no model call; `bounded-agent requests` listed "1 flagged event(s) joined it since, by S1, on 198.51.100.7, erin" and said a rejection or an expiry analyzes them again |
+| FIX-13: a rule the waiting analysis didn't cover | One failed sign-in as dana from each of five clients raised S2, which the analysis hadn't covered, so it was analyzed (2 calls), as D75 says |
+| FIX-13: the request expires | At its expiry the incident said "the 1 flagged event(s) that joined block_client -> 198.51.100.7 are analyzed again together: it was not answered in time", and one analysis ran. Its first Response call hung about nine minutes and ended `model_unavailable`; the flag was kept and tried again 30 s later, and that analysis ended with trusted code's `rate_limit_logins -> 198.51.100.7` (4 calls) |
+| FIX-15: its own control events | After the automatic `restrict_network_flow`, the watch said "Bounded Response's own 14 control and probe event(s) are left out". The next analysis's listing named those 14 events in `made_by_bounded_response`, and its proposal's techniques were the flags' own (T1036.005, T1078, T1041, T1048, T1567, T1005, T1119, T1030): no T1685 from its own `control_changed` |
+| FIX-16: activity while an undo waits | `exfil`'s restriction ran automatically and was verified, its follow-up found it contained, and its undo was offered after 72 quiet seconds. `stager`, sent while that undo waited, opened an incident of its own beside the restore incident, under its own title, and the undo stayed offered until it expired unanswered |
+| FIX-18: the map's labels | On the live dashboard, "helper's archive flow restricted" sat in three lines between Workstation 07 and the Gateway, clear of both |
+| FIX-3: the portal, drafted from its live events | The drafted comparison put `block_partner_destination` and `revoke_reporting_key` on the same event fields as the shipped manifest (`detail.destination`, `detail.key`). `restrict_helper_flow` stopped nothing listed, because no recent event showed `share-helper`, and `set_read_only` stopped nothing, because it is a `degrade`. Applied and pinned in a scratch lock, it found nothing suspicious in the routine work; after `attack rogue-upload`, the helper's uploads were the one suspicious unit and the destination block was the one control that stopped them |
+
+Not checked live: FIX-4 (no app was attached through an adapter in this round; its checks are the offline suite's and
+the system check's), FIX-14, FIX-17 and FIX-13's rejection path, which need a person's rejection or approval.
+
+### What the checks found
+
+- **The draft dropped the field that told a flow apart** (FIX-3, fixed here). On the portal, the units' six fields
+  were filled from the sign-in-like `document_access` events first, so `sync_upload`'s `process` was left out, and
+  the helper's rogue uploads would have looked like the approved sync. The draft now ranks the event types by how
+  many parts of the controls' targets their events show (a control it can't place included) and takes the most
+  flow-like type's shared fields first; the units then carried `process`, and the check above passed.
+- **A drafted comparison is heavier than a written one where the draft can't place a target.** The shipped portal
+  manifest would restrict the helper's flow (rank 1); the drafted one, which never saw `share-helper`, proposed the
+  destination block (rank 3). The review shows which controls stop nothing listed and why, so a reviewer can add the
+  rest.
+- The Response agent's reply was refused twice for its shape (more than eight open questions on the warehouse; a
+  plan step's target that the evidence doesn't name on the sign-in app), and trusted code proposed instead (D46).
+  This is the model's output, not a FIX regression.
+- The clone's old `runtime/` folder still fails its records' seal check (`dev/check_setup.py`), as the demo's
+  rehearsals found; `dev/demo.py up --fresh` avoided it.
