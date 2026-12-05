@@ -346,9 +346,19 @@ def test_a_health_url_that_answers_a_page_is_up():
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         base = f"http://127.0.0.1:{server.server_address[1]}"
-        assert adapter_module.http_json("GET", base + "/", None) == (200, None)
+        assert adapter_module.http_json("GET", base + "/", None) == (200, adapter_module.NOT_JSON)
         assert adapter_module.http_json("GET", base + "/healthz", None) == (200, {"status": "pass"})
         assert adapter_module.http_json("GET", base + "/down", None) == (503, None)
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_an_admin_answer_that_isnt_json_is_no_answer(wiki):
+    """A page from a proxy or an error handler at a control's URLs never reads as a control applied, lifted or in
+    place: only a health poll accepts an answer that isn't JSON."""
+    adapter, *_ = wiki
+    adapter.call = lambda **_: (200, adapter_module.NOT_JSON)
+    assert adapter._app(method="GET", url="http://app/state", token=None, body=None) == (0, None)
+    adapter.poll_health()
+    assert all(adapter.health_status.values())

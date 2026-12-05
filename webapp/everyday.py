@@ -145,6 +145,10 @@ class Everyday(Stage):
             return JSONResponse({"error": f"{data['event_id']} isn't a flag in the run's evidence within the analysis "
                                           "window: only one there can be marked."}, status_code=409)
         event, rule = found
+        if any(item.get("event_id") == data["event_id"] and item.get("rule") == rule
+               and item.get("fields") == expected.fields_of(event) for item in self.store.marks() or []):
+            return JSONResponse({"error": f"{data['event_id']} is already marked expected: a flag counts once."},
+                                status_code=409)
         incident = next((item["incident_id"] for item in self.incidents.list(50)
                          if data["event_id"] in ((item.get("refs") or {}).get("events") or [])), None)
         record = expected.mark(event, rule, reason=reason, source=self.source_of(request), incident_id=incident,

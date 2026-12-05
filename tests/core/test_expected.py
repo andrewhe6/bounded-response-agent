@@ -9,6 +9,7 @@ import pytest
 
 from product import agent_store, expected
 from product.detection.rules import RulePack
+from product.reference_store import _detection_rules
 
 NOW = datetime(2026, 12, 4, 12, 0, tzinfo=timezone.utc)
 RULE = {"id": "R4", "kind": "alert", "title": "an export", "match": {"event_type": "http_request"},
@@ -49,6 +50,13 @@ def test_a_standard_rule_may_carry_its_exceptions_and_they_never_count_toward_it
 def test_a_malformed_exception_is_refused(bad):
     with pytest.raises(ValueError):
         pack({**RULE, "except": bad})
+    assert not _detection_rules([{**RULE, "except": bad}])
+
+
+def test_a_reviewed_baseline_with_an_exception_loads():
+    """The change a suggestion names is one the reviewed reference accepts, on a rule or a standard rule's entry."""
+    assert _detection_rules([{**RULE, "except": [{"event_type": "http_request", "detail.user": "reporter"}]}])
+    assert _detection_rules([{"standard": "repeated_failed_logins", "except": [{"detail.address": "192.0.2.10"}]}])
 
 
 def test_a_mark_keeps_the_fields_that_name_its_flow_and_never_a_secret_or_a_label():
@@ -98,3 +106,15 @@ def test_marks_are_on_the_decision_historys_chain(tmp_path):
     assert store.marks() is None and store.history_check()["status"] == "broken"
     assert agent_store.history_verdict(path).broken
     assert store.reseal_history()["status"] == "intact" and store.marks()[0]["reason"] == "edited"
+
+
+def test_a_suggestion_is_refused_rather_than_cut_and_lists_the_newest_marks_first():
+    many = {**event(1), "detail": {"user": "reporter", "path": "/export", "address": "10.0.0.5", "host": "h1",
+                                   "process": "p", "destination": "d", "document": "doc", "table": "t", "method": "GET"}}
+    (wide,) = expected.suggestions(marked(many), [], protected={}, window_minutes=60)
+    assert wide["refused"].startswith("its flags share 11 fields") and wide["change"] is None
+    marks = [expected.mark(event(n), "R4", reason=f"reason {n}", source="dashboard", incident_id=None, now=NOW)
+             for n in range(12, 0, -1)]  # newest first, as the store lists them
+    (found,) = expected.suggestions(marks, [], protected={}, window_minutes=60)
+    assert found["marks"] == [item["mark_id"] for item in marks[:10]] and found["reasons"] == ["reason 12", "reason 11",
+                                                                                                "reason 10"]

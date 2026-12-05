@@ -86,8 +86,9 @@ def exception_matches(event: Mapping[str, Any], exception: Mapping[str, Any]) ->
 def suggestions(marks: Iterable[Mapping[str, Any]], flagged: Sequence[tuple[Mapping[str, Any], str]], *,
                 protected: Mapping[str, Sequence[str]], window_minutes: int) -> list[dict[str, Any]]:
     """For each rule and each exact set of fields its marked flags share: the exception the baseline could add, the
-    marks it rests on, and the flags in the window it would have left out (`flagged`: each flagged event with its
-    rule). One with no identifying detail would quiet the whole rule, and one that names a protected target would
+    marks it rests on (`marks` newest first, as the store lists them), and the flags in the window it would have left
+    out (`flagged`: each flagged event with its rule). One whose flags share more fields than an exception holds is
+    refused rather than cut, so a suggestion never covers more than was marked. One with no identifying detail would quiet the whole rule, and one that names a protected target would
     hide activity at it: each is listed as refused, with why."""
     groups: dict[tuple[str, tuple[tuple[str, Any], ...]], list[Mapping[str, Any]]] = {}
     for item in marks:
@@ -104,9 +105,11 @@ def suggestions(marks: Iterable[Mapping[str, Any]], flagged: Sequence[tuple[Mapp
         left_out = [event.get("event_id") for event, flag_rule in flagged
                     if flag_rule == rule and exception_matches(event, exception)]
         refused = ("it names no client, account or flow, so it would quiet the whole rule" if not named
-                   else f"it would cover a protected target ({hit})" if hit else None)
-        found.append({"rule": rule, "except": exception, "marks": [item.get("mark_id") for item in marked][-10:],
-                      "reasons": [item.get("reason") for item in marked][-3:], "left_out": len(left_out),
+                   else f"it would cover a protected target ({hit})" if hit
+                   else f"its flags share {len(pairs)} fields, more than an exception's {MAX_EXCEPT_FIELDS}: fewer would "
+                        "cover flows no one marked" if len(pairs) > MAX_EXCEPT_FIELDS else None)
+        found.append({"rule": rule, "except": exception, "marks": [item.get("mark_id") for item in marked][:10],
+                      "reasons": [item.get("reason") for item in marked][:3], "left_out": len(left_out),
                       "left_out_ids": [str(value) for value in left_out][:20], "window_minutes": window_minutes,
                       "refused": refused,
                       "change": None if refused else {"rule": rule, "except": [exception]}})

@@ -109,3 +109,22 @@ def test_check_system_adds_the_section(attached, monkeypatch):
     assert start.status == "WARN"
     monkeypatch.delenv(paths.SYSTEM_ENV)
     assert check_setup.why_checks(lab=True) == []
+
+
+def test_a_stopped_instances_records_are_checked_again_only_once_they_change(tmp_path):
+    """The hub asks every two seconds: the chain check, which reads every journal, runs again only after a change."""
+    from types import SimpleNamespace
+
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    (runtime / "audit.jsonl").write_text("{}\n", encoding="utf-8")
+    calls = []
+
+    def check(folder):
+        calls.append(folder)
+        return SimpleNamespace(status="FAIL" if len(calls) > 1 else "OK")
+
+    assert why.records_broken(runtime, check) is False
+    assert why.records_broken(runtime, check) is False and len(calls) == 1
+    (runtime / "audit.jsonl").write_text("{}\n{}\n", encoding="utf-8")
+    assert why.records_broken(runtime, check) is True and len(calls) == 2

@@ -66,10 +66,28 @@ def offline_facts(record: Attached) -> dict[str, Any]:
         facts["control_token"] = settings.control_via == "exec" or settings.control_token_file is not None
     except (ValueError, OSError):
         pass
-    result = check_records(agents.runtime(record.system))
-    if result.status == "FAIL":
+    if records_broken(agents.runtime(record.system), check_records):
         facts["chain_broken"] = ["its records"]
     return facts
+
+
+_RECORDS: dict[str, tuple[tuple[Any, ...], bool]] = {}  # a runtime folder's files as last checked, and the verdict
+
+
+def records_broken(runtime: Any, check: Callable[[Any], Any]) -> bool:
+    """Whether a stopped instance's records fail their chain check. The check reads every journal, and the hub asks
+    every two seconds, so it runs again only once a file in the runtime folder changed (its name, size or time)."""
+    try:
+        seen = tuple(sorted((item.name, item.stat().st_size, item.stat().st_mtime_ns)
+                            for item in runtime.iterdir() if item.is_file()))
+    except OSError:
+        seen = ()
+    kept = _RECORDS.get(str(runtime))
+    if kept is not None and seen and kept[0] == seen:
+        return kept[1]
+    broken = check(runtime).status == "FAIL"
+    _RECORDS[str(runtime)] = (seen, broken)
+    return broken
 
 
 def mounted(record: Attached, *, runner: Callable[..., Any] | None = None) -> Blocker | None:

@@ -160,8 +160,9 @@ lines), and T43 (a recipe on the wrong app), which the offline suite checks.
 
 - **nginx's health page read as "unavailable"** (fixed here). The adapter parsed every answer as JSON, so nginx's
   default page at the recipe's health URL, a 200, became status 0: the service was "down", the mission unmet, and the
-  watch held the flag until the system recovered, which it never did. The adapter template now keeps a 200 whose body
-  isn't JSON (`tests/contract/test_adapter_template.py`); nginx was detached and attached again with it, and its flag
+  watch held the flag until the system recovered, which it never did. The adapter template now takes a 2xx whose body isn't
+  JSON as up for a health poll only; an admin call, a control's state read or a probe still reads it as no answer,
+  so a proxy's page never reads as a control applied or lifted (`tests/contract/test_adapter_template.py`); nginx was detached and attached again with it, and its flag
   was analyzed within two seconds of settling. Gitea's health URL answers JSON, so it was never affected.
 - **Nothing said why the flag waited** (fixed here). `status`, `check` and the System tab listed the unpinned manifest
   and the missing control, but not the unmet mission that held the flag. The readiness list (USE-2) now has that reason,
@@ -177,3 +178,24 @@ lines), and T43 (a recipe on the wrong app), which the offline suite checks.
   the recipes' loop, so a review with no recipe lost it.
 - Both apps see this computer as the Docker gateway (`172.20.0.1`, `172.21.0.1`), not a client of its own, as GRADE-4
   expects; a control on a client would have named the gateway.
+
+## The review before the merge (2026-12-04)
+
+A review of the whole branch found five more, fixed before the merge:
+
+- **A suggested exception broke the reviewed reference** (USE-5). The rule pack took a rule's `except`, but the
+  reference check didn't, so a baseline with the suggested change failed to load. It takes it now, with the same
+  bounds (`tests/core/test_expected.py`).
+- **The adapter's change above went too far**: as first written, a control's state read that answered a page would
+  have read as "not in place", and an undo as verified. Only a health poll takes such an answer now (above).
+- **A flag could be marked expected twice**, and each mark counted toward the suggestion and the trends. A second mark
+  of the same flag is refused (`tests/webapp/test_expected_flags.py`).
+- **A suggestion could cover more than was marked.** Past an exception's eight fields it kept the first eight in
+  order and dropped the rest; it is refused instead, with why. It also listed the oldest marks and reasons, not the
+  newest (`tests/core/test_expected.py`).
+- **The hub checked a stopped instance's records every two seconds**, reading every journal. The check runs again only
+  once a file in its runtime folder changed (`tests/program/test_why.py`).
+
+Left as they are: a model call with no usage data adds decision 0002's 25,000-token stand-in to the day's tokens, as
+it does to the analysis's budget, so the trends count what a daily budget would; and an event time with no zone,
+which the agent contract's schema doesn't allow (`Z` or `+00:00` only).

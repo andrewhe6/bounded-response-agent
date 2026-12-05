@@ -41,6 +41,9 @@ def test_a_flag_marked_expected_changes_nothing_and_suggests_an_exact_exception(
     assert after["store"]["records"]["broken"] == []
     audits = s.browser.get("/api/audit").json()["entries"]
     assert any(entry["event_type"] == "flag_marked_expected" and entry["subject_id"] == mark["mark_id"] for entry in audits)
+    again = s.browser.post("/api/expected", json={"event_id": rows[-1]["event_id"], "reason": "a staff load test"})
+    assert again.status_code == 409 and "already marked" in again.json()["error"]  # a flag counts once
+    assert len(s.browser.get("/api/expected").json()["marks"]) == 1
 
 
 def test_only_a_flag_of_the_evidence_can_be_marked_and_a_reason_is_needed(s):
