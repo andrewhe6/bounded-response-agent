@@ -29,6 +29,7 @@ names every route.
 | `GET /api/policy`, `POST /api/policy` | The pinned policy's editable values and its draft; a new draft, checked against the code's limits (DASH-8). Only a review pins it |
 | `GET /api/incidents`, `/api/incidents/{incident_id}` | The incidents, and one with its timeline |
 | `GET /api/incidents/{incident_id}/report` (`?format=md` or `json`) | The incident's report as a download, from Bounded Response's own records, with no secret, raw model reply or label (USE-3) |
+| `POST /api/expected`, `GET /api/expected` | Mark one flag of the run's evidence as expected (`{"event_id", "reason"}`), or list the marks and the baseline additions they suggest; a mark changes nothing by itself (USE-5) |
 | `GET /api/evidence` | The run's events with their rules, and the anomalies |
 | `GET /api/audit` | The audit journal |
 | `GET /api/model-use` | The model ledger, and the ledger of automatic actions |

@@ -9,6 +9,7 @@ Start with the [README](../README.md). Every word used here is in the
 | --- | --- |
 | [Install](guides/install.md) | Install, upgrade and uninstall Bounded Response |
 | [Attach a system](guides/attach.md) | Connect a system, review it, and let Bounded Response act |
+| [Everyday use](guides/everyday.md) | Why an instance isn't acting, incident reports, flags marked expected, and trends |
 | [Demos](guides/demo.md) | The sign-in app, the warehouse lab (and how to present it) and the document portal |
 | [The range](guides/range.md) | Try every part of the loop on one lab system, with any simulated technique |
 

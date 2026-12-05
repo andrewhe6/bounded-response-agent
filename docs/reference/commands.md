@@ -67,7 +67,8 @@ Each reads the route its dashboard tab reads; nothing changes.
 | `evidence <system> [<event-id>]` | The run's events as the watch last read them, flagged ones marked, or one in full |
 | `audit <system>` | The newest audit entries |
 | `usage <system>` | The model use: this analysis, the last hour, the automatic actions |
-| `suggestions <system>` | The policy suggestions from the decision history; a person reviews each |
+| `suggestions <system>` | The policy suggestions from the decision history; a person reviews each; and the baseline additions that flags marked expected suggest (USE-5) |
+| `expected <system> [<event-id>]` | Marks one flag of the run's evidence as expected (USE-5): kept on the decision history's chain, it changes nothing by itself and leads to a suggested baseline addition a person's review pins. Without an event, the marks and their suggestions. Option: `--reason TEXT` (asked when missing) |
 | `policy <system>` | Its policy's editable values (the automatic limits, the protected targets, which eligible kinds may run automatically, the rules that may contain first) and the draft beside it; `--set FIELD=VALUE` writes a new draft, checked against the code's limits. Only `review` pins it (DASH-8) |
 
 [Every action in both places](places.md) lists where each command's control is.

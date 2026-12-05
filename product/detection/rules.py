@@ -34,6 +34,11 @@ with the same value at one of the `by` paths, came before within `seconds`. Its 
 `{preceded_count}` and `{preceded_seconds}`. Every event judged is remembered for it, whichever rule
 names its flag.
 
+`except`, optional (USE-5, D76), lists up to 20 exact matches the reviewed baseline expects, each like `match`
+but of one value a field (one to eight fields): an event that matches one is never flagged by this rule, and never
+counts toward its threshold. A person adds one only through the review (D27), from a suggestion the dashboard makes
+of flags marked expected; a standard rule's entry may carry its own.
+
 `techniques`, optional (section T, D50), lists the ATT&CK techniques of the vetted subset
 (product/techniques.py) that a match is consistent with, or `[]` for an explicit none; a rule without
 it isn't reviewed for techniques yet. A standard rule carries its own. A tag is evidence to weigh,
@@ -56,7 +61,8 @@ from product.techniques import tags as technique_tags
 
 KINDS = ("alert", "info")
 RULE_KEYS = {"id", "kind", "title", "match", "summary"}
-OPTIONAL_KEYS = {"check", "threshold", "techniques", "after"}
+OPTIONAL_KEYS = {"check", "threshold", "techniques", "after", "except"}
+MAX_EXCEPT, MAX_EXCEPT_FIELDS = 20, 8  # USE-5 (D76): a rule's reviewed exceptions, each an exact match
 ID = re.compile(r"^[A-Z][0-9]{1,2}$")
 PATH = re.compile(r"^[a-z_]{1,40}(\.[a-z_]{1,40})?$")
 PLACEHOLDER = re.compile(r"\{([a-z_]{1,40}(?:\.[a-z_]{1,40})?)(?:\|([0-9]{1,3}))?\}")
@@ -110,9 +116,10 @@ def standard(rule: Any) -> Any:
     """A pack entry with a standard rule's name, as the rule it names; any other entry unchanged."""
     if type(rule) is not dict or "standard" not in rule:
         return rule
-    if set(rule) - {"standard", "threshold"} or rule["standard"] not in STANDARD_RULES:
-        raise ValueError(f"A standard rule entry names one of {', '.join(STANDARD_RULES)}, and may set its threshold.")
-    return {**STANDARD_RULES[rule["standard"]], **({"threshold": rule["threshold"]} if "threshold" in rule else {})}
+    if set(rule) - {"standard", "threshold", "except"} or rule["standard"] not in STANDARD_RULES:
+        raise ValueError(f"A standard rule entry names one of {', '.join(STANDARD_RULES)}, and may set its threshold "
+                         "and its exceptions.")
+    return {**STANDARD_RULES[rule["standard"]], **{key: rule[key] for key in ("threshold", "except") if key in rule}}
 
 
 def _moment(value: Any) -> datetime | None:
@@ -290,6 +297,13 @@ class RulePack:
             if (not PATH.fullmatch(path) or not 1 <= len(values) <= MAX_VALUES
                     or not all(_scalar(value) for value in values)):
                 raise ValueError(f"A rule's match on {path} is malformed.")
+        exceptions = rule.get("except")
+        if exceptions is not None and (
+                type(exceptions) is not list or not 1 <= len(exceptions) <= MAX_EXCEPT
+                or not all(type(item) is dict and 1 <= len(item) <= MAX_EXCEPT_FIELDS
+                           and all(type(path) is str and PATH.fullmatch(path) and _scalar(value)
+                                   for path, value in item.items()) for item in exceptions)):
+            raise ValueError(f"A rule's except lists 1 to {MAX_EXCEPT} exact matches of 1 to {MAX_EXCEPT_FIELDS} fields each.")
         if "techniques" in rule:
             technique_tags(rule["techniques"], where=f"Rule {rule['id']}")
         if "check" in rule and rule["check"] not in self.checks:
@@ -353,6 +367,8 @@ class RulePack:
                 preceded.remember(event)
         for rule, repeats, preceded in zip(self.rules, self.repeats, self.preceded):
             if not _matches(event, rule["match"]):
+                continue
+            if any(_matches(event, item) for item in rule.get("except") or ()):  # USE-5: the baseline expects it
                 continue
             reason = None
             if "check" in rule:

@@ -111,6 +111,18 @@ export function readinessItems(overview) {
     title: `Not ${item.stops}`, words: item.words, fix: item.fix }));
 }
 
+// Pure (USE-5): the baseline additions the flags marked expected suggest; a person's review pins one.
+export function additionsModel(expected) {
+  const found = (expected || {}).suggestions || [];
+  return found.map((item) => ({
+    rule: item.rule,
+    fields: Object.entries(item.except || {}).map(([path, value]) => `${path}=${value}`).join(', '),
+    leftOut: `${item.left_out} in the last ${item.window_minutes} minutes`,
+    marks: String((item.marks || []).length),
+    words: item.refused ? `Not suggested: ${item.refused}` : `Add to rule ${item.rule}'s except list: ${JSON.stringify(item.change)}`,
+  }));
+}
+
 // Pure: the tab's sections.
 export function systemModel(overview) {
   const connector = overview.connector || {};
@@ -223,7 +235,15 @@ export function loadSystem(overview, actions) {
         (item) => [item.label, item.words, item.decision ? `Needs a decision: ${item.change}` : item.change,
           item.precedents.map((id) => h('button', { type: 'button', class: 'link mono', onclick: () => actions.showDecision(id) }, id))]),
       h('p', { class: 'muted' }, 'A suggestion changes nothing: a person edits the policy, reviews it and pins it.')]
-      : h('p', { class: 'muted' }, 'None. One appears once people have approved the same action at least five times in three incidents, each verified.'));
+      : h('p', { class: 'muted' }, 'None. One appears once people have approved the same action at least five times in three incidents, each verified.'),
+    h('h4', null, 'Baseline additions from flags marked expected'),
+    additionsModel(overview.expected).length ? [
+      table(['Rule', 'Exception', 'Flags it would have left out', 'Marks', 'To consider'], additionsModel(overview.expected),
+        (item) => [item.rule, h('span', { class: 'mono' }, item.fields), item.leftOut, item.marks, item.words]),
+      h('p', { class: 'muted' }, 'A suggestion changes nothing: a person adds it to the reviewed baseline and pins it with ',
+        command(`bounded-agent review ${name}`), '. The marked flags stay in the history.')]
+      : h('p', { class: 'muted' }, (overview.expected || {}).why || 'None. Mark a flag as expected from its incident, or with ',
+        (overview.expected || {}).why ? null : command(`bounded-agent expected ${name} <event-id> --reason TEXT`)));
   fill(byId('connection'),
     group('Connected system', rows(model.connector)),
     group('Operations and the writer lease',

@@ -51,3 +51,30 @@ named.
 replaced; a control whose time ran out no longer in effect; the Markdown), `tests/program/test_report_command.py`
 (the sign-in app in process: a request rejected from the terminal with its reason, then the page's downloads and the
 command's output, which match), and the drawer's links in `tests/js/dashboard.test.mjs`.
+
+## Quiet what is known to be normal (USE-5, 2026-12-04)
+
+**What was missing.** A flag that is normal (a load test, a nightly export) came back at every run, and the only way
+to quiet it was to edit the reviewed baseline by hand, with nothing to say what exactly to add or what it would hide.
+
+**What changed.** Decision D76 first ([0011](../decisions/0011-everyday-use.md)). A rule may now carry `except`: up to
+20 exact matches the reviewed baseline expects, never flagged by that rule and never counted toward its threshold
+(`product/detection/rules.py`; a standard rule's entry may carry its own). An operator marks a flag of the run's
+evidence as expected from an incident's drawer (*Mark a flag as expected*) or with `bounded-agent expected <system>
+<event-id> --reason TEXT`. The mark (`product/expected.py`) keeps the event's ID, its rule, the fields that name its
+flow, client or account, the reason, and who and where from; the store keeps it in a new table (schema 10) on the
+decision history's chain, and the audit journal records it. It changes nothing else: the flag stays in the
+history and every count, and no option, rank, tier, check, grant or analysis changes. The marks lead the Policy
+view and `bounded-agent suggestions <system>` (and `expected <system>`) to suggest, for each rule and each exact set
+of fields its marked flags share, the `except` entry to add, with how many flags in the analysis window it would
+have left out; one that names no client, account or flow, or would cover a protected target, is listed as refused,
+with why. Only a person adds one to the reviewed baseline and pins it with `bounded-agent review` (threat-model
+T53, new). The task wrote the command as `expected <flag>`; it takes the system first, as `undo <system>
+[<event-id>]` does, since an event ID is only unique within one system.
+
+**Checks.** `tests/core/test_expected.py` (an exception quiets exactly what it names, and a standard rule's never
+counts toward its threshold; a malformed one is refused; a mark keeps no secret or label; suggestions are exact, count
+what they would have left out, and refuse a protected target or a whole rule; marks on the chain, an edited one
+breaking it until a reseal), `tests/webapp/test_expected_flags.py` (the sign-in app in process: a flag marked from
+the page changes nothing else and suggests its exception; only a flag of the evidence, with a reason; the terminal's
+mark, list and suggestions), and the drawer's and the Policy view's models in `tests/js/dashboard.test.mjs`.

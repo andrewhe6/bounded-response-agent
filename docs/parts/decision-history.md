@@ -69,17 +69,6 @@ automatically, with the decisions it rests on. An action whose kind the code doe
 shown as needing a decision. Only a person's approval counts, so activity alone can't build a suggestion, and
 nothing changes until a person edits the policy, reviews it and pins it.
 
-## Incident reports
-
-`bounded-agent report <system> [<incident>]`, or an incident's drawer (*Report (Markdown)*, *Report (JSON)*), writes
-one incident as a report to pass on (USE-3): its flagged events, flags, anomalies and techniques; the business
-functions the pinned map ties to the flagged units; what the Investigation agent found; each decision's options,
-the chosen one and its Policy Gate outcome; who approved or rejected it, from where and why, or what the automatic
-checks said; what the Execution agent did and verified; the follow-up's finding; and what is still in effect, with
-the command that undoes it. It is built from the records here and the incident's timeline only, never a capture, a
-prompt, a raw model reply, a grant or a token, and a value that looks like a secret or names a scenario is replaced
-(threat-model T44).
-
 ## Replay and scorecard
 
 A kept capture can be analyzed again (`product/replay.py`): the connector rebuilds its evidence only if its digest,
@@ -122,7 +111,8 @@ keep the computer's clock synchronized.
 - The Proposal card, the inbox, `bounded-agent requests` and the hub: what came of it before.
 - The dashboard's **History** tab: every decision and its record. The **System** tab: policy suggestions.
 - `bounded-agent history <system>`, and `--export FILE` for JSONL.
-- `bounded-agent report <system> [<incident>]` and an incident's drawer: its report (USE-3).
+- An incident's report, and flags marked expected with the baseline additions they suggest:
+  [everyday use](../guides/everyday.md) (USE-3, USE-5).
 
 ## Code and tests
 
@@ -134,6 +124,7 @@ keep the computer's clock synchronized.
 | The store's tables | `product/agent_store.py` |
 | The command | `bounded_agent/history.py` |
 | Replay and scorecard | `product/replay.py`; `dev/scorecard.py`, `tests/support/scorecard.py` |
+| Flags marked expected | `product/expected.py`; `webapp/everyday.py`; `tests/core/test_expected.py`, `tests/webapp/test_expected_flags.py` |
 | Incident reports | `product/report.py`; `webapp/overview.py`, `bounded_agent/terminal_views.py`; `tests/core/test_report.py`, `tests/program/test_report_command.py` |
 | Tests | `tests/core/test_decision_history.py`, `tests/webapp/test_history.py`, `tests/webapp/test_precedents.py`, `tests/program/test_history_command.py`, `tests/systems/test_scorecard.py` |
 

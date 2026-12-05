@@ -32,7 +32,7 @@ def test_the_overview_is_one_snapshot_with_new_log_lines_only(lab, watched):
     first = browser.get("/api/overview").json()
     assert set(first) == {"server_time", "paused", "stage", "connector", "system", "activity", "watch", "budgets", "incident", "analysis",
                           "response", "execution", "restore", "inbox", "autonomy", "detection", "operations", "map", "flowmap", "history", "store", "timing", "steps", "served_system",
-                          "permanent_actions", "readiness",
+                          "permanent_actions", "readiness", "expected",
                           "log", "log_next"}
     assert first["store"]["available"] is True and first["watch"]["interval_seconds"] == 2
     assert first["connector"]["id"] == "warehouse" and first["connector"]["compatible"] is True

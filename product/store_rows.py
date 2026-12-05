@@ -84,6 +84,11 @@ MIGRATIONS = {
                                                       at TEXT NOT NULL, record TEXT NOT NULL)""",
         "CREATE INDEX IF NOT EXISTS incident_steps_by_incident ON incident_steps (incident_id, id)",
     ],
+    # USE-5 (D76): flags an operator marked as expected, on the decision history's chain
+    10: [
+        """CREATE TABLE IF NOT EXISTS expected_marks (mark_id TEXT PRIMARY KEY, created_at TEXT NOT NULL,
+                                                      rule TEXT NOT NULL, record TEXT NOT NULL)""",
+    ],
 }
 
 

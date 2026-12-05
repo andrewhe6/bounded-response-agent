@@ -2,7 +2,7 @@
 // incident shows live (its stages, decision, result and the agents' steps, as the System panel drew them); any other shows
 // its record: the timeline, the steps, and each decision with what came of it.
 
-import { download, get } from './api.js';
+import { download, get, post } from './api.js';
 import { byId, fill, h, show } from './dom.js';
 import { actionLabel, humanize, localTime, readable, seconds } from './format.js';
 import { incidentRow, rowChips } from './board.js';
@@ -30,6 +30,7 @@ export function setupDrawer() {
 export function closeIncident() {
   chosen = null;
   reportFor = null;
+  markKey = null;
   loadedFor = null;
   show(byId('incident-drawer'), false);
   document.body.classList.remove('drawer-open');
@@ -63,11 +64,12 @@ export function renderDrawer(overview, { refresh = false } = {}) {
   show(byId('drawer-record'), !live);
   if (live) {
     fill(byId('drawer-chips'), rowChips(incidentRow({ ...overview.incident, decisions: [] })));
+    renderMark(chosen, ((overview.incident || {}).refs || {}).events, overview);
     return;
   }
   if (loadedFor === chosen && !refresh) return;
   loadedFor = chosen;
-  loadRecord(chosen);
+  loadRecord(chosen, overview);
 }
 
 // Pure (USE-3): the incident's report, as `report <system> <incident>` writes it: its downloads and its command.
@@ -90,9 +92,48 @@ function renderReport(id, overview) {
     h('span', { class: 'command' }, links.command));
 }
 
+// Pure (USE-5): the flags of an incident a person may mark as expected, newest first, and the command that does it.
+export function markChoices(events, system) {
+  const ids = [...new Set((events || []).filter((id) => typeof id === 'string' && id))].reverse();
+  return { ids, command: `bounded-agent expected ${system || '<system>'} <event-id> --reason TEXT` };
+}
+
+let markKey = null;
+
+// USE-5: mark one of the incident's flags as expected. It changes nothing by itself; the Policy view then suggests
+// the baseline addition, which only a person's review pins.
+function renderMark(id, events, overview) {
+  const choices = markChoices(events, (overview || {}).served_system);
+  const key = JSON.stringify([id, choices.ids]);
+  const box = byId('drawer-mark');
+  if (markKey === key) return;  // redrawn only when its flags change: what you type stays
+  markKey = key;
+  show(box, choices.ids.length > 0);
+  if (!choices.ids.length) return;
+  const said = h('p', { class: 'muted', 'aria-live': 'polite' });
+  const select = h('select', { id: 'mark-event' }, choices.ids.map((value) => h('option', { value }, value)));
+  const reason = h('input', { id: 'mark-reason', type: 'text', maxlength: '300', autocomplete: 'off',
+    placeholder: 'why it is normal' });
+  const send = async () => {
+    try {
+      const reply = await post('/api/expected', { event_id: select.value, reason: reason.value });
+      reason.value = '';
+      fill(said, reply.message || 'Marked as expected.');
+    } catch (error) {
+      fill(said, error.message);
+    }
+  };
+  fill(box, h('summary', null, 'Mark a flag as expected'),
+    h('p', { class: 'group-note' }, 'It changes nothing by itself: the flag stays in the history and in every count. '
+      + 'The Policy view then suggests a baseline addition, which counts only once a person reviews and pins it.'),
+    h('p', null, h('label', { for: 'mark-event' }, 'Flag'), ' ', select, ' ', h('label', { for: 'mark-reason' }, 'Why'), ' ',
+      reason, ' ', h('button', { type: 'button', class: 'ghost small', onclick: send }, 'Mark as expected')),
+    h('p', null, h('span', { class: 'command' }, choices.command)), said);
+}
+
 let recordKey = null;
 
-async function loadRecord(id) {
+async function loadRecord(id, overview) {
   const box = byId('drawer-record');
   if (!box.firstChild) fill(box, h('p', { class: 'muted' }, 'Loading…'));
   try {
@@ -108,6 +149,7 @@ async function loadRecord(id) {
     const follow = !same || !before || before.scrollHeight - before.scrollTop - before.clientHeight < 24;
     recordKey = key;
     box.dataset.incident = id;
+    renderMark(id, (incident.refs || {}).events, overview);
     const row = incidentRow(incident);
     fill(byId('drawer-chips'), rowChips(row));
     fill(box,

@@ -224,6 +224,12 @@ def parser() -> argparse.ArgumentParser:
     reporting.add_argument("--json", action="store_true", help="JSON instead of Markdown")
     reporting.add_argument("--output", type=Path, metavar="FILE", help="write it to FILE instead of printing it")
     folder_options(reporting, runtime=False)
+    marking = commands.add_parser("expected", help="mark a flag of the run's evidence as expected (it changes nothing by "
+                                                   "itself), or list the marks and the baseline additions they suggest")
+    marking.add_argument("system")
+    marking.add_argument("event_id", nargs="?", metavar="EVENT-ID", help="the flagged event's ID")
+    marking.add_argument("--reason", help="why it is normal, in at most 300 characters (asked when missing)")
+    folder_options(marking, runtime=False)
     drafting = commands.add_parser("policy", help="its policy's editable values, or a draft of them (review pins it)")
     drafting.add_argument("system")
     drafting.add_argument("--set", action="append", default=[], metavar="FIELD=VALUE",
@@ -397,6 +403,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     if command == "policy":
         from bounded_agent import terminal_views
         return terminal_views.policy(args.system, args.set)
+    if command == "expected":
+        from bounded_agent import terminal_views
+        return terminal_views.expected(args.system, args.event_id, args.reason, asker=asker_for(args))
     if command == "report":
         from bounded_agent import terminal_views
         return terminal_views.report(args.system, args.incident, as_json=args.json, output=args.output)

@@ -47,5 +47,6 @@ and what waits for you, the records (*History*, *Evidence*, *Audit*) and the set
 | `evidence` | The run's events, or one | Evidence | | `GET /api/evidence` |
 | `audit` | The audit entries | Audit | | `GET /api/audit` |
 | `usage` | The model use | Model use | | `GET /api/model-use` |
-| `suggestions` | The policy suggestions | Policy: *Policy suggestions* | | `GET /api/overview` |
+| `suggestions` | The policy suggestions, and the baseline additions flags marked expected suggest (USE-5) | Policy: *Policy suggestions* | | `GET /api/overview` |
+| `expected` | Mark a flag as expected, or list the marks and what they suggest (USE-5) | An incident's drawer: *Mark a flag as expected*; Policy: *Baseline additions from flags marked expected* | | `POST /api/expected`, `GET /api/expected` |
 | `policy` | Its policy's editable values, or a draft of them (`--set`); only `review` pins it | Policy: *Policy, as a draft* | | `GET /api/policy`, `POST /api/policy` |

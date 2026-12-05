@@ -149,6 +149,7 @@ class Overview(Stage):
             "flowmap": self.flowmap_view(),
             "operations": self.operations_view(),
             "history": self.history_view(),
+            "expected": self.expected_view(),  # USE-5: marks and the baseline additions they suggest
             "store": {**self.store.status(), "records": records, "usage": self.usage_view()},
             "log": deepcopy(log), "log_next": watch.log_seq,
         }, headers=NO_STORE)

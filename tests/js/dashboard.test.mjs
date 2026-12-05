@@ -21,8 +21,8 @@ import { elapsed, isPermanent, mentionsPermanent, setPermanent } from '../../web
 import { foldLines, foldWords } from '../../webapp/static/tabs/activity.js';
 import { boardModel, incidentRow, stageWords, waitingByIncident } from '../../webapp/static/board.js';
 import { historyRows } from '../../webapp/static/tabs/history.js';
-import { reportLinks } from '../../webapp/static/drawer.js';
-import { flowmapModel, historyModel, readinessItems, storageRows, systemModel } from '../../webapp/static/tabs/system.js';
+import { markChoices, reportLinks } from '../../webapp/static/drawer.js';
+import { additionsModel, flowmapModel, historyModel, readinessItems, storageRows, systemModel } from '../../webapp/static/tabs/system.js';
 
 // A connector's map as the overview carries it (N9): the topology, and the state now and after.
 const TOPOLOGY = {
@@ -277,6 +277,22 @@ test('an incident’s report downloads as the report command writes it (USE-3)',
   assert.deepEqual(reportLinks('INC-0A1B2C3D', 'signin'), { markdown: '/api/incidents/INC-0A1B2C3D/report?format=md',
     json: '/api/incidents/INC-0A1B2C3D/report?format=json', command: 'bounded-agent report signin INC-0A1B2C3D' });
   assert.equal(reportLinks('INC-1', undefined).command, 'bounded-agent report <system> INC-1');
+});
+
+test('a flag is marked expected from its incident, and the Policy view shows what it suggests (USE-5)', () => {
+  assert.deepEqual(markChoices(['evt-000001', 'evt-000002', 'evt-000001', null], 'signin'),
+    { ids: ['evt-000002', 'evt-000001'], command: 'bounded-agent expected signin <event-id> --reason TEXT' });
+  assert.deepEqual(markChoices(undefined, undefined).ids, []);
+  const [row, refused] = additionsModel({ suggestions: [
+    { rule: 'S2', except: { 'detail.address': '192.0.2.10' }, left_out: 3, window_minutes: 60, marks: ['EXP-1', 'EXP-2'],
+      refused: null, change: { rule: 'S2', except: [{ 'detail.address': '192.0.2.10' }] } },
+    { rule: 'R4', except: { event_type: 'http_request' }, left_out: 0, window_minutes: 60, marks: ['EXP-3'],
+      refused: 'it names no client, account or flow, so it would quiet the whole rule', change: null }] });
+  assert.equal(row.fields, 'detail.address=192.0.2.10');
+  assert.equal(row.leftOut, '3 in the last 60 minutes');
+  assert.match(row.words, /^Add to rule S2's except list: /);
+  assert.match(refused.words, /^Not suggested: it names no client/);
+  assert.deepEqual(additionsModel(undefined), []);
 });
 
 test('an option that may cut an unreviewed flow says so, and one that cuts none says nothing', () => {

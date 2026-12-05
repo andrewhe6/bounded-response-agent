@@ -86,6 +86,7 @@ missing. Two rules shape the layout:
 | `storage.py` | What the runtime folder keeps and how much; `agent.log`'s rotation (RUN-1) |
 | `aliases.py` | Aliases for client addresses, account names and document names, in what a model reads |
 | `reference_store.py` | Reads a reviewed reference |
+| `expected.py` | Flags marked expected, and the baseline additions they suggest (USE-5) |
 | `report.py` | An incident's report, as JSON or Markdown, from Bounded Response's own records (USE-3) |
 | `readiness.py` | What keeps an instance from watching, analyzing or acting, and the one command that fixes each (USE-2) |
 | `policy_draft.py` | The policy editor's draft: what can change, the code's limits, the difference (DASH-8) |
@@ -114,7 +115,8 @@ missing. Two rules shape the layout:
 | `pause.py` | Disable and enable; what is still in effect |
 | `watch_wiring.py` | What the watch may read and ask for |
 | `history.py` | The decision history's records, and its read routes |
-| `overview.py` | The page's read routes |
+| `overview.py` | The page's read routes; an incident's report (USE-3) |
+| `everyday.py` | Flags marked expected, and the baseline additions they suggest (USE-5) |
 | `permanence.py` | Which changes have no undo, and which undo the system no longer allows, for the page to mark (DASH-12) |
 | `mcp_tools.py` | The MCP server |
 

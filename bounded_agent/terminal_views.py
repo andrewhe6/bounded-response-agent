@@ -177,6 +177,59 @@ def suggestions(system: str, say: Say = print, *, agent: Agent | None = None) ->
     for item in found[:40]:
         say(f"{item.get('action')}: {item.get('words', '')}; to consider: {item.get('change', '')}"
             + (" (needs a decision)" if item.get("decision") else ""))
+    additions(system, data.get("expected") or {}, say)
+    return 0
+
+
+def additions(system: str, view: dict[str, Any], say: Say) -> None:
+    """USE-5: the baseline additions the flags marked expected suggest; a person's review pins one."""
+    found = view.get("suggestions") or []
+    if not view.get("available", True):
+        say(view.get("why") or "The marks can't be read.")
+        return
+    if not found:
+        say("No baseline addition: no flag is marked expected (bounded-agent expected <system> <event-id>).")
+        return
+    for item in found[:20]:
+        fields = ", ".join(f"{path}={value}" for path, value in (item.get("except") or {}).items())
+        marked = len(item.get("marks") or [])
+        if item.get("refused"):
+            say(f"{item.get('rule')}: not suggested, {item['refused']} ({fields}; {marked} mark(s))")
+            continue
+        say(f"{item.get('rule')}: add the exception {fields}; it would have left out {item.get('left_out', 0)} flag(s) "
+            f"in the last {item.get('window_minutes')} minutes; {marked} mark(s)")
+        say(f"  to the rule's except list in its reviewed baseline: {json.dumps(item.get('change'))}; then "
+            f"bounded-agent review {system}")
+
+
+def expected(system: str, event_id: str | None = None, reason: str | None = None, say: Say = print, *,
+             asker: Any = None, agent: Agent | None = None) -> int:
+    """USE-5: `expected <system> [<event-id>] [--reason TEXT]`: mark one flag of the run's evidence as expected, or list
+    the marks and the baseline additions they suggest. A mark changes nothing by itself."""
+    agent = _agent(system, say, agent)
+    if agent is None:
+        return 1
+    if event_id is None:
+        data = _read(agent, "/api/expected", say)
+        if data is None:
+            return 1
+        for item in (data.get("marks") or [])[:40]:
+            say(f"{str(item.get('created_at', ''))[:19].replace('T', ' ')}  {item.get('mark_id')}  {item.get('event_id')} "
+                f"({item.get('rule')}) from the {item.get('source')}: {item.get('reason')}")
+        additions(system, data, say)
+        return 0
+    if reason is None and asker is not None:
+        reason = asker.text("reason", f"Why is {event_id} normal?", default="") or None
+    if not reason:
+        say("Give a reason: --reason TEXT (why this flag is normal).")
+        return 1
+    status, reply = agent.call("POST", "/api/expected", {"event_id": event_id, "reason": reason})
+    if status != 200 or type(reply) is not dict:
+        say(f"Not marked: {(reply or {}).get('error', 'Bounded Response refused it.') if type(reply) is dict else status}")
+        return 1
+    mark = reply.get("mark") or {}
+    say(f"{mark.get('event_id')} ({mark.get('rule')}) marked expected as {mark.get('mark_id')}. {reply.get('message', '')}")
+    additions(system, reply, say)
     return 0
 
 
