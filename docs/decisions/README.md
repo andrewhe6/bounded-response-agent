@@ -15,6 +15,7 @@ Each file keeps the words of its time. A task that would cross a decision stops 
 | [0007](0007-revision-16.md) | Revision 16: faster and clearer (D68–D71), and contain first, proposed |
 | [0008](0008-tier-2.md) | Tier 2's build: agent contract 1.4.0 (D72) and contain first (D73) |
 | [0010](0010-fix-gaps.md) | The FIX gaps: what a joined flag owes the person (D75) |
+| [0011](0011-everyday-use.md) | Everyday use: recipes and expected flags (D76) |
 
 D1–D13 have their full text in [revision 7's checklist][rev7-decisions].
 
@@ -146,5 +147,14 @@ Full text: [0010](0010-fix-gaps.md).
 - **D75. What a joined flag owes the person.** Amends D64: a flag on a unit a waiting request's analysis weighed, by
   a rule and techniques it covered, joins that request; the request lists the joined units; if it is rejected or
   expires, its joined flags are analyzed again together, the rejected options excluded, within the hourly cap.
+
+## Everyday use (2026-12-04)
+
+Full text: [0011](0011-everyday-use.md).
+
+- **D76. A recipe only suggests, and a mark only asks.** Amends D38 and D67: a reviewed recipe in the wheel fills
+  what attach would ask for a service whose image it matches, below a Compose label and the person's answer, and adds
+  no action or pin; a flag marked expected changes nothing by itself and only leads to a suggested baseline addition,
+  which a person's review pins.
 
 [rev7-decisions]: https://github.com/andrewhe6/bounded-response-agent/blob/053760a535d6e67d204eb9e0458b2e7701b3d830/CHECKLIST.md#decisions-already-made-2026-11-09
