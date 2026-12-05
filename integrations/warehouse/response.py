@@ -109,7 +109,8 @@ def analysis(evidence, name, action):
     state = {"controls": evidence.controls,
              "order_service_available": evidence.health["order_service"]["available"]}
     if name == "simulate_response":
-        flows = suspicious_flows(evidence.window_events(), reviewed_baseline(evidence.references),
+        flows = suspicious_flows(carried.activity(evidence.window_events(), getattr(evidence, "carried", None)),
+                                 reviewed_baseline(evidence.references),
                                  flagged=anomalous_flows(getattr(evidence, "anomalies", None)))
         return simulate_response(action, state, flows=flows)
     return analyze_mission_impact(action, state, mission_dependencies(evidence.references))
@@ -217,8 +218,9 @@ def observed_transfers(events, baseline, context):
         changes.append({"event_id": event["event_id"], "record": record, "checks": checks,
                         "scope_supported": all(checks.values()),
                         "limitation": "Recorded purpose is not independently verified; approval authenticity and payload remain unknown."})
-    flows, answered = _answered(suspicious_flows(events, baseline, flagged=anomalous_flows(context.get("anomalies"))),
-                                context)
+    # FIX-15: Bounded Response's own control and probe events are no activity: no flow is made of them
+    flows, answered = _answered(suspicious_flows(carried.activity(events, context.get("carried")), baseline,
+                                                 flagged=anomalous_flows(context.get("anomalies"))), context)
     return {"requests": requests, "completed": completed, "receipts": receipts, "changes": changes,
             "full_run": full_run, "kept": kept is not None, "flows": flows, "answered": answered}
 

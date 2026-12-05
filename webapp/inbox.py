@@ -35,13 +35,16 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from product import autonomy, countermeasures, gate, incidents
+from product import response as response_module
 from product.approvals import approvals
+from product.detection.rules import lookup
 from product.timeutil import timestamp
 from webapp import deps
 from webapp.review import RENEWING, clean_reason
 from webapp.state import Stage
 
 MAX_WAITING = 5
+MAX_JOINED = 64  # FIX-13: the flags kept that joined one request
 EXPIRED_FOR = timedelta(hours=24)  # Z1d: how long an undismissed expired request is listed
 BY_A_PERSON = {"paused"}           # expired because a person disabled the instance: they know
 SUMMARY_KEYS = ("action_id", "proposal_id", "action", "target", "parameters", "duration_seconds", "expires_at",
@@ -62,8 +65,11 @@ class Inbox(Stage):
         if not self.waiting_now() or self.autonomy_mode == autonomy.OBSERVE:
             return
         proposal = self.response_state["proposal"]
+        slot = self.slot()
         entry = {"proposal": proposal, "report": self.investigation_state.get("report"),
                  "investigation": dict(self.investigation_state),
+                 # FIX-14: its analysis's budget, which a re-think after its rejection spends
+                 "budget": slot.budget if slot.side else self.app.state.analysis_budget,
                  "evidence": self.proposal_evidence, "approval": approvals.take(),
                  "approval_request": self.response_state.get("approval_request"),
                  "autonomy": self.response_state.get("autonomy"),
@@ -102,15 +108,20 @@ class Inbox(Stage):
     # ----- FIX-7: one analysis for one activity -----
 
     def remember_answered(self) -> None:
-        """What a proposal answers: the rules and techniques of the flags its analysis covered."""
+        """What a proposal answers: the rules and techniques of the flags its analysis covered, and the units it
+        weighed (FIX-13, D75): its target and every target its comparison's options named."""
         proposal = self.response_state.get("proposal")
         if (self.response_state["status"] != "completed" or not proposal
                 or proposal["action"] == self.connector.catalog.MONITORING or not proposal.get("target")):
             return
         flags = list(self.watch.handed) or list(self.watch.analyzed)
-        seen = self.covered.setdefault((proposal["action"], proposal["target"]), {"rules": set(), "techniques": set()})
+        if (proposal["action"], proposal["target"]) not in self.covered:
+            self.joined.pop((proposal["action"], proposal["target"]), None)  # a new request: nothing has joined it yet
+        seen = self.covered.setdefault((proposal["action"], proposal["target"]),
+                                       {"rules": set(), "techniques": set(), "units": set()})
         seen["rules"].update(str(item["rule"]) for item in flags if item.get("rule"))
         seen["techniques"].update(str(tag) for item in flags for tag in item.get("techniques") or ())
+        seen.setdefault("units", set()).update(weighed(proposal))
 
     def holding(self, action: str, target: str) -> bool:
         """A control of `action` holds on `target` now, as the system's latest controls show: Bounded Response's
@@ -132,17 +143,80 @@ class Inbox(Stage):
         proposed again (`already_held`)."""
         for key in [key for key in self.covered if not self.waits(*key)]:
             del self.covered[key]  # answered, approved or over: what follows is new
+            self.joined.pop(key, None)  # approved: the follow-up covers what goes on after its control (D75)
         joined = []
         for item in pending if self.covered else []:
-            event, anomaly = item.get("event") or {}, item.get("anomaly") or {}
-            values = {value for value in (*(event.get("detail") or {}).values(), event.get("source_asset"),
-                                          *(anomaly.get("labels") or {}).values()) if type(value) is str}
+            if item.get("reraised"):
+                continue  # D75: re-raised after a rejection or an expiry, analyzed together, never joined again
+            values = flag_values(item)
             for (action, target), seen in self.covered.items():
-                if (target in values and item.get("rule") in seen["rules"]
+                # D64, FIX-13 (D75): on its target, or on a unit its analysis weighed
+                if (values & ({target} | seen.get("units", set())) and item.get("rule") in seen["rules"]
                         and set(item.get("techniques") or ()) <= seen["techniques"]):
                     joined.append((item, f"{action} -> {target}, which waits for your approval"))
+                    kept = self.joined.setdefault((action, target), [])
+                    kept.append({key: item[key] for key in ("id", "event", "anomaly", "rule", "techniques", "at")
+                                 if key in item})
+                    del kept[:-MAX_JOINED]
                     break
         return joined
+
+    # ----- FIX-13 (D75): what a joined flag owes the person -----
+
+    def named_units(self, item: dict[str, Any]) -> list[str]:
+        """The units a flag names: for each targeted action, the target its event names; else what it shares with
+        the units its request weighed."""
+        event, names = item.get("event") or {}, set()
+        catalog = self.connector.catalog
+        for name in getattr(catalog, "REGISTRY", None) or {}:
+            path = (getattr(catalog.forward(name), "targeting", None) or {}).get("target_from")
+            value = lookup(event, path) if path and event else None
+            if type(value) is str and value:
+                names.add(value)
+        return sorted(names) or sorted(flag_values(item) & {unit for seen in self.covered.values()
+                                                            for unit in seen.get("units", set())})
+
+    def joined_view(self, proposal: dict[str, Any] | None) -> dict[str, Any] | None:
+        """The flags that joined a waiting request, in words for every place that shows it."""
+        items = self.joined.get(((proposal or {}).get("action"), (proposal or {}).get("target"))) or []
+        if not items:
+            return None
+        units = sorted({unit for item in items for unit in self.named_units(item)})
+        rules = sorted({str(item["rule"]) for item in items if item.get("rule")})
+        shown = ", ".join(units[:8]) + (f" and {len(units) - 8} more" if len(units) > 8 else "")
+        return {"count": len(items), "units": units[:24], "rules": rules,
+                "line": f"{len(items)} flagged event(s) joined it since, by {', '.join(rules) or 'the same rules'}"
+                        + (f", on {shown}" if shown else "") + ": they started no analysis. If you reject it, or it "
+                        "expires, they are analyzed again together."}
+
+    def reraise_joined(self, proposal: dict[str, Any], state: str, reason: str | None = None) -> None:
+        """A request rejected or expired: the flags that joined it are analyzed again, together, never joined again;
+        after a rejection, without the rejected option (D75). Nothing while the instance is disabled."""
+        key = (proposal.get("action"), proposal.get("target"))
+        items = self.joined.pop(key, None)
+        if not items or getattr(self, "paused", False):
+            return
+        if state == "rejected":
+            self.reraise_rejections.append({
+                "action": proposal["action"], "target": proposal["target"],
+                "parameters": dict(proposal.get("parameters") or {}),
+                "duration_seconds": proposal.get("duration_seconds"),
+                "disruption_rank": response_module.rank_of(proposal.get("observed_comparison") or {},
+                                                           proposal["action"]),
+                "reason": reason})
+            del self.reraise_rejections[:-8]
+        words = (f"the {len(items)} flagged event(s) that joined {proposal['action']} -> {proposal['target']} are "
+                 f"analyzed again together: it was {'rejected' if state == 'rejected' else 'not answered in time'}")
+        self.watch.reraise(items, words)
+        self.incident("reraised", words, refs={"events": [item["id"] for item in items
+                                                          if not str(item["id"]).startswith("ANOM-")][:12]})
+
+    def take_reraise_rejections(self) -> list[dict[str, Any]]:
+        """The options rejected for requests whose joined flags this analysis covers again, once (D75)."""
+        if not self.reraise_rejections or not any(item.get("reraised") for item in self.watch.handed):
+            return []
+        taken, self.reraise_rejections = list(self.reraise_rejections), []
+        return taken
 
     def already_held(self) -> bool:
         """A proposal whose control holds on its target now (applied since its capture: found live, a block
@@ -216,7 +290,8 @@ class Inbox(Stage):
                             "past": self.past_lines(proposal),
                             "techniques": countermeasures.lines(proposal),
                             "parked_at": entry["parked_at"],
-                            "deciding": self.deciding_for(proposal)})
+                            "deciding": self.deciding_for(proposal),
+                            "joined": self.joined_view(proposal)})
         decided = [{key: item.get(key) for key in ("action_id", "operation", "target", "state", "proposal_id")}
                    | {"reason": (item.get("gate") or {}).get("reason") or item.get("reason")}
                    for item in self.store.requests(("denied", "recommendation"), limit=10)]
@@ -278,15 +353,14 @@ class Inbox(Stage):
     async def rethink_from_inbox(self, entry: dict[str, Any], reason: str | None, source: str) -> bool | str:
         """Q26: a waiting request rejected while its evidence is current is answered as the card's
         would be, Response re-thinking (True). Otherwise it closes with no re-think, and the answer is why
-        (FIX-9: the incident says so)."""
+        (FIX-9: the incident says so). It runs only with no other stage running (FIX-14: the answer waits for it,
+        `answer_busy`), and its analysis's own budget and report decide, not whichever analysis ran last."""
         evidence = entry["evidence"]
         if evidence is None:
             return "its capture wasn't kept"
-        if not self.can_rethink():
-            return "no model call is left for this analysis, or no model is set up"
-        if (self.analysis_running() or self.executor_state["status"] in {"running", "ready"}
-                or self.rollback_state["status"] == "running"):
-            return "another stage was running"
+        refusal = self.rethink_refusal(entry.get("budget"), (entry.get("investigation") or {}).get("report"))
+        if refusal is not None:
+            return refusal
         try:
             current = await evidence.is_current()
         except Exception:
@@ -302,6 +376,7 @@ class Inbox(Stage):
                                     "approval_request": entry["approval_request"], "autonomy": entry["autonomy"]})
         self.investigation_state.update(entry["investigation"])
         self.proposal_evidence = self.analysis_evidence = evidence
+        self.app.state.analysis_budget = entry["budget"]  # FIX-14: the re-think spends its own analysis's budget
         where = "" if source == "dashboard" else f" from the {source}"
         noted = f" (their reason, as they wrote it: \"{reason}\")" if reason else ""
         self.incident("rejected", f"the operator rejected the waiting {proposal['action']} -> {proposal['target']}"
@@ -354,7 +429,7 @@ class Inbox(Stage):
         deciding = self.refuse_deciding(proposal)  # D69: not while its incident is being decided
         if deciding is not None:
             return deciding
-        if self.answer_busy("inbox"):  # DASH-11: taken now, run as soon as the step that runs ends
+        if self.answer_busy("inbox", data["choice"]):  # DASH-11: taken now, run as soon as the step that runs ends
             return self.queue_answer("inbox", data["action_id"], data["choice"],
                                      {**data, "proposal_id": proposal["proposal_id"]}, source,
                                      f"{proposal['action']} -> {proposal['target']}")
@@ -407,3 +482,19 @@ class Inbox(Stage):
                 return JSONResponse({"renewing": True, "id": proposal.get("action_id"), "message": RENEWING},
                                     status_code=202)
         return reply
+
+
+def flag_values(item: dict[str, Any]) -> set[str]:
+    """The values a flag's event or counter names: what its detail, its source and its labels hold."""
+    event, anomaly = item.get("event") or {}, item.get("anomaly") or {}
+    return {value for value in (*(event.get("detail") or {}).values(), event.get("source_asset"),
+                                *(anomaly.get("labels") or {}).values()) if type(value) is str}
+
+
+def weighed(proposal: dict[str, Any]) -> set[str]:
+    """FIX-13 (D75): the units a proposal's analysis weighed: its target, and every target the evidence names that its
+    comparison's targeted options list."""
+    units = {proposal.get("target")}
+    for item in (proposal.get("observed_comparison") or {}).get("candidates") or ():
+        units.update(item.get("targets") or ())
+    return {unit for unit in units if type(unit) is str and unit}

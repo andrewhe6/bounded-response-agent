@@ -334,7 +334,10 @@ class Model(ModelUnits, ModelPredictions):
         (shown as is)."""
         state: Any = context.get("state")
         full_run, held = len(events) == context["latest_sequence"], history_of(events, context)
-        units, answered = self._answered(self.units(events, baseline, context.get("anomalies")), events, context)
+        # FIX-15: Bounded Response's own control and probe events are no activity: no unit is made of them
+        mine = set(context.get("own") or ())
+        activity = [event for event in events if event.get("event_id") not in mine] if mine else events
+        units, answered = self._answered(self.units(activity, baseline, context.get("anomalies")), events, context)
         earlier = carried.before(context.get("earlier"), events, _number) if not full_run else None
         requests = [e for e in events if self.requests is not None and matches(e, self.requests)]
         completed = [e for e in requests if self.completed is not None and matches(e, self.completed)]

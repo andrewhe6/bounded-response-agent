@@ -9,13 +9,15 @@ from __future__ import annotations
 import asyncio
 import json
 import secrets
+from contextlib import contextmanager
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, Iterator
 
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
+from product import incidents
 from product.integration import served_system
 from product.timeutil import timestamp
 from webapp import deps
@@ -37,6 +39,18 @@ class Restore(Stage):
                                    "control_event": rollback.get("control_event_id"),
                                    "failure_event": rollback.get("failure_event_id"), **details},
                                   separators=(",", ":"))})
+
+    @contextmanager
+    def undo_incident(self, undo: dict[str, Any] | None) -> Iterator[None]:
+        """FIX-16: an undo's or a repair's steps are recorded on its own incident, which stays open beside activity
+        flagged while it waits (incidents.IncidentLog.record)."""
+        incident_id = (undo or {}).get("incident_id")
+        token = incidents.ACTIVE.set(incident_id) if incident_id and incident_id in self.incidents.side else None
+        try:
+            yield
+        finally:
+            if token is not None:
+                incidents.ACTIVE.reset(token)
 
     def rollback_busy(self) -> bool:
         return (self.rollback_state["status"] == "running" or self.executor_state["status"] == "running"
@@ -80,8 +94,9 @@ class Restore(Stage):
                                  "ended_at": now.isoformat()}, "expired")
         self.watch.quiet_since = self.watch.clock()
         self.watch.note("info", f"the proposed {undo['action']} expired without an answer; nothing changed")
-        self.incident("expired", f"{undo['rollback_id']} ({undo['action']}) expired without an answer",
-                      refs={"proposals": [undo["rollback_id"]]})
+        with self.undo_incident(undo):
+            self.incident("expired", f"{undo['rollback_id']} ({undo['action']}) expired without an answer",
+                          refs={"proposals": [undo["rollback_id"]]})
 
     def sync_restore(self) -> None:
         """Refresh what the dashboard and the watch see could be restored."""
@@ -191,6 +206,7 @@ class Restore(Stage):
                                        f"{what}: {proposal['action']}, awaiting approval", stage="undo_proposed",
                       open_as="restore", run_id=candidate["run_id"], title=f"Restore the system: {what}",
                       refs={"proposals": [proposal["rollback_id"]], "events": [candidate["key"]]})
+        proposal["incident_id"] = self.incidents.current_id()  # FIX-16: its steps go to this incident
         self.sync_restore()
         return 200, None
 
@@ -216,8 +232,9 @@ class Restore(Stage):
             self.grants.clear()
         self.rollback_state.update({"status": result["status"], "message": result["message"], "result": result})
         self.record_finished("rollback", self.rollback_state, self.control_runs["rollback"])
-        self.note_restore_outcome("undo", result)
-        self.history_undo_outcome(rollback, result["status"], result.get("reason"))
+        with self.undo_incident(rollback):
+            self.note_restore_outcome("undo", result)
+            self.history_undo_outcome(rollback, result["status"], result.get("reason"))
         if result["status"] in {"restored", "path_restored_mission_not_restored"}:
             # The path is restored: no longer in effect, on this target for a targeted control (Z4).
             record = self.agent_controls.get(rollback["reverses"]) or {}
@@ -247,9 +264,10 @@ class Restore(Stage):
             self.grants.clear()
         self.rollback_state.update({"status": result["status"], "message": result["message"], "result": result})
         self.record_finished("rollback", self.rollback_state, self.control_runs["rollback"])
-        if result["status"] == "restored":
-            self.incident_changed(repair["action"])  # DASH-12: before the restore closes its incident
-        self.note_restore_outcome("repair", result)
+        with self.undo_incident(repair):
+            if result["status"] == "restored":
+                self.incident_changed(repair["action"])  # DASH-12: before the restore closes its incident
+            self.note_restore_outcome("repair", result)
         if result["status"] != "denied":
             self.investigation_state.update({"status": "stale_evidence",
                                        "message": "Repair ended. Rerun Investigation."})
@@ -298,9 +316,10 @@ class Restore(Stage):
                 self.watch.quiet_since = self.watch.clock()  # the next one is proposed after the next quiet period (Z4a)
                 self.watch.note("agent", f"operator rejected the repair; {self.connector.wording.repair_refused}" if repair else
                                 f"operator rejected the undo; {rollback['reverses']} stays in effect")
-                self.close_incident("repair_rejected" if repair else "undo_rejected",
-                                    f"the operator rejected the repair; {self.connector.wording.repair_refused}" if repair else
-                                    f"the operator kept {rollback['reverses']} in effect")
+                with self.undo_incident(rollback):
+                    self.close_incident("repair_rejected" if repair else "undo_rejected",
+                                        f"the operator rejected the repair; {self.connector.wording.repair_refused}"
+                                        if repair else f"the operator kept {rollback['reverses']} in effect")
                 self.sync_restore()
                 return JSONResponse(deepcopy(self.rollback_state), headers={"Cache-Control": "no-store"})
             # The references Bounded Response's own control was checked against, or the current ones.
@@ -321,15 +340,16 @@ class Restore(Stage):
                 return JSONResponse({"error": "Rollback review could not be recorded."}, status_code=503)
             self.rollback_state.update({"status": "running", "result": None,
                                         "message": f"Exact {rollback['action']} approved; the Execution agent is applying it."})
-            if not repair:
-                self.history_undo_approved(rollback, source)
+            with self.undo_incident(rollback):
+                if not repair:
+                    self.history_undo_approved(rollback, source)
+                self.incident("undo_approved", f"the operator approved {rollback['action']}; the Execution agent is "
+                                               "applying and verifying it", stage="approved",
+                              refs={"proposals": [rollback["rollback_id"]]}, source=source)
             self.control_runs["rollback"] += 1
             self.watch.mark_resync()
             self.watch.note("agent", f"operator approved {'the repair' if repair else 'the undo'} "
                                      f"{rollback['action']}; the Execution agent started")
-            self.incident("undo_approved", f"the operator approved {rollback['action']}; the Execution agent is applying "
-                                           "and verifying it", stage="approved",
-                          refs={"proposals": [rollback["rollback_id"]]}, source=source)
             self.app.state.rollback_task = asyncio.create_task(
                 (self.run_repair if repair else self.run_rollback)(grant, deepcopy(rollback)))
             self.sync_restore()

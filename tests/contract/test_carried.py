@@ -326,3 +326,55 @@ def test_the_automatic_check_follows_it(visible, reason):
 def test_the_log_of_the_first_limit_says_what_followed(limited):
     follow_up(limited)
     assert any("contained" in line for line in log(limited.browser, "agent"))
+
+
+# ----- Bounded Response's own events (FIX-15) -----
+
+def test_its_own_events_are_frozen_only_as_named_for_this_run():
+    from product.carried import MAX_OWN, activity, own
+
+    run = "RUN-1"
+    named = {"run_id": run, "events": ["sgn-000012", "sgn-000003", "bad id", 7, "sgn-000012"]}
+    assert frozen_carried({"own": named}, run)["own"] == ["sgn-000003", "sgn-000012"]  # by sequence, once each
+    assert "own" not in frozen_carried({"own": {**named, "run_id": "RUN-2"}}, run)  # another run's: none
+    assert "own" not in frozen_carried({"own": {"run_id": run, "events": []}}, run)  # none: the shape it always had
+    assert frozen_carried({}, run) == {"answered": [], "run": None}
+    many = {"run_id": run, "events": [f"sgn-{number:06d}" for number in range(MAX_OWN + 5)]}
+    assert frozen_carried({"own": many}, run)["own"][0] == "sgn-000005"  # the newest
+    carried = frozen_carried({"own": named}, run)
+    assert own(carried) == {"sgn-000003", "sgn-000012"} and own(None) == frozenset()
+    events = [{"event_id": "sgn-000002"}, {"event_id": "sgn-000003"}, {"event_id": "sgn-000004"}]
+    assert activity(events, carried) == [{"event_id": "sgn-000002"}, {"event_id": "sgn-000004"}]
+    assert activity(events, None) == events
+
+
+def test_no_unit_is_made_of_its_own_events():
+    """The declarative engine leaves Bounded Response's own events out of its units: a probe is no flow."""
+    events, health = next((events, health) for events, health in (warehouse(case[0]) for case in CASES)
+                          if events and compared(events, health)["suspicious_flows"])
+    before = compared(events, health)
+    probe = before["suspicious_flows"][0]["event_ids"]
+    after = compared(events, health, own=probe)  # as if the Execution agent's probes had made them
+    assert all(set(probe).isdisjoint(flow["event_ids"]) for flow in after["suspicious_flows"])
+    assert after["request_count"] == before["request_count"]  # the system's counts stay as they are
+
+
+def test_the_next_capture_names_its_own_events_to_the_model(limited):
+    """On a contract system: the rate limit's own control event, as its executor named it, is carried into the next
+    analysis's capture, bound by its digest, and the model's listing names it."""
+    s = limited
+    tick(s.browser, s.app)  # the scan after the write leaves its own events out, and keeps their names
+    own = set(s.app.state.watch.named_own)
+    assert own
+    s.choice.update(action="continue_monitoring", target="")  # nothing changes, so the capture stays current
+    s.system.failures(SECOND, 6, user="bob")
+    analyze(s)
+    evidence = s.app.state.dashboard.analysis_evidence
+    assert own <= set(evidence.carried["own"])
+    listing = s.browser.portal.call(evidence.call_tool, "get_it_recent_events",
+                                    {"minutes": evidence.minutes, "limit": 100}).structured_content
+    assert listing["made_by_bounded_response"] and set(listing["made_by_bounded_response"]) <= own
+    assert any("made_by_bounded_response" in line for line in listing["limitations"])
+    digest = evidence.digest()
+    evidence.carried = {**evidence.carried, "own": []}
+    assert evidence.digest() != digest  # bound by its digest

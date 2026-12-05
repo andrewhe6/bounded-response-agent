@@ -52,8 +52,8 @@ def test_a_request_cant_be_answered_while_its_incident_is_being_decided(s, monke
     incident = made["incident_id"]
     assert incident and s.browser.get("/api/incidents").json()["open"] == incident
     gate = slow_response(s, monkeypatch)
-    s.choice.update(action="rate_limit_logins", target=ATTACKER)
-    s.system.failures(ATTACKER, 65, user="erin")  # the same incident goes on: a new analysis of it
+    s.choice.update(action="rate_limit_logins", target="198.51.100.66")
+    s.system.failures("198.51.100.66", 65, user="erin")  # another client in the same incident: a new analysis of it
     for _ in range(2):
         s.browser.get("/api/watch")
         s.browser.portal.call(s.app.state.watch.tick)

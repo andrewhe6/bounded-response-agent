@@ -12,7 +12,7 @@ import pytest
 from bounded_agent import hub, terminal
 from dashboard import log, tick
 from product.runtime_store import RuntimeJournal
-from signin_dashboard import analyze, ATTACKER
+from signin_dashboard import analyze
 from signin_dashboard import s  # noqa: F401 - a fixture
 from terminal_agent import agent_for, RECORD, waiting_disable
 
@@ -91,7 +91,8 @@ def test_disabling_and_a_failed_approval_arent_unseen(s):
 def test_an_approval_that_no_longer_applies_isnt_unseen(s):
     made = waiting_disable(s)
     s.choice.clear()
-    s.system.failures(ATTACKER, 65, user="erin")  # new activity (the same account's would join it: FIX-7)
+    s.choice.update(target="198.51.100.66")
+    s.system.failures("198.51.100.66", 65, user="erin")  # new activity (the same account's or client's would join it)
     analyze(s)  # the request moves to the inbox
     entry = s.app.state.dashboard.inbox[0]
     s.system.contract.new_run()  # and nothing it rests on holds any more

@@ -27,7 +27,7 @@ from product.investigation import (BUDGET_MESSAGE, MAX_TOOL_RESULT_BYTES,
                      model_retry_after,
                      model_refused)
 from product import aliases
-from product import countermeasures, skills, techniques
+from product import carried, countermeasures, skills, techniques
 from product.comparison import less_disruptive_eligible
 from product.timeutil import in_window, timestamp
 # The reply's shape, trusted code's own picks and words, re-thinks and the reply's check are each in a module of
@@ -265,7 +265,9 @@ class ResponseRunner:
             # missing, beside the comparison too, and never part of it. Without the vetted subset, nothing.
             seen: list[dict[str, Any]] = []
             try:
-                seen = profile.techniques_seen(events, baseline_result["record"], context.get("anomalies") or ()) \
+                # FIX-15: Bounded Response's own control and probe events are no activity
+                activity = carried.activity(events, getattr(self.mcp_client, "carried", None))
+                seen = profile.techniques_seen(activity, baseline_result["record"], context.get("anomalies") or ()) \
                     if getattr(profile, "techniques_seen", None) is not None else []
                 technique_view = countermeasures.view(comparison, seen, report, profile, policy_result["record"])
             except (ValueError, TypeError, KeyError, AttributeError):

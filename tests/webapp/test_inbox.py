@@ -30,20 +30,24 @@ def propose_a_disable(s):
     return made
 
 
+OTHER = "198.51.100.66"  # another client, which the waiting request's analysis never weighed
+
+
 def keep_failing(s, **choice):
-    """The client goes on for another minute, at another account: a new flag, and a new analysis. (The same
-    account's failures would join the request that waits, with no analysis: FIX-7.)"""
+    """Another client fails for another minute, at another account: new activity, a new flag and a new analysis.
+    (The same account's or the same client's failures would join the request that waits, with no analysis: FIX-7,
+    FIX-13.)"""
     s.choice.clear()
-    s.choice.update(choice)
-    s.system.failures(ATTACKER, 65, user="erin")
+    s.choice.update({"target": OTHER, **choice})  # the scripted Response limits that client, unless told otherwise
+    s.system.failures(OTHER, 65, user="erin")
     return analyze(s)
 
 
 def test_a_waiting_request_lets_the_agent_go_on_and_is_approved_later(s):
     made = propose_a_disable(s)
-    overview = keep_failing(s)  # Response now picks the rate limit, and bounded autonomy applies it
+    overview = keep_failing(s)  # another client: Response picks its rate limit, which waits too (the first is open)
     assert s.calls == ["investigation", "response", "investigation", "response"]
-    assert overview["execution"]["status"] == "verified" and s.system.limits == {ATTACKER: 3}
+    assert overview["response"]["proposal"]["action"] == "rate_limit_logins" and s.system.limits == {}
     inbox = waiting(s)
     assert [(item["action_id"], item["action"], item["target"]) for item in inbox] == [
         (made["action_id"], "disable_account", "dana")]
@@ -53,9 +57,10 @@ def test_a_waiting_request_lets_the_agent_go_on_and_is_approved_later(s):
     reply = s.browser.post("/api/inbox/review", json={"action_id": made["action_id"], "choice": "approve"})
     assert reply.status_code == 200, reply.text
     s.browser.portal.call(lambda: s.app.state.executor_task)
-    assert s.system.disabled == {"dana"} and waiting(s) == []
+    assert s.system.disabled == {"dana"}
+    assert [item["action"] for item in waiting(s)] == ["rate_limit_logins"]  # the card's request moved to the inbox
     states = {item["operation"]: item["state"] for item in s.app.state.store.requests()}
-    assert states == {"disable_account": "applied", "rate_limit_logins": "applied"}
+    assert states == {"disable_account": "applied", "rate_limit_logins": "waiting"}
 
 
 def test_a_rejected_request_changes_nothing_and_a_newer_one_keeps_the_olders_id(s):
@@ -189,8 +194,9 @@ def test_an_approval_given_while_a_stage_runs_is_taken_at_once_and_runs_after_it
     runs before the watch's next scan once the analysis ended; meanwhile no new analysis or follow-up starts (found
     live with the range: flags kept coming, and each analysis began within a scan of the last one's end)."""
     made = propose_a_disable(s)
-    keep_failing(s)  # it moves to the inbox; a rate limit answers the new flag, and its follow-up is due later
+    keep_failing(s)  # it moves to the inbox; another client's rate limit waits on the card
     dashboard = s.app.state.dashboard
+    dashboard.schedule_follow_up("control", "rate_limit_logins", OTHER, {}, {"status": "verified"})  # one is due later
     body = {"action_id": made["action_id"], "choice": "approve"}
     s.app.state.analysis_task = Running()
     reply = s.browser.post("/api/inbox/review", json=body)
@@ -236,17 +242,75 @@ def test_a_queued_answer_holds_the_watch_a_while_at_most_and_observe_only_drops_
     assert s.system.disabled == set()
 
 
-def test_a_rejection_with_no_rethink_says_why_on_the_incident(s):
+def timeline_texts(s):
+    incident = s.app.state.incidents.current or s.app.state.incidents.list(1)[0]
+    return [entry["text"] for entry in s.browser.get(f"/api/incidents/{incident['incident_id']}").json()["timeline"]]
+
+
+def test_a_rejection_with_no_rethink_says_why_on_the_incident(s, monkeypatch):
+    from webapp import deps
+
+    monkeypatch.setattr(deps, "model_configured", lambda: True)
     made = propose_a_disable(s)
     keep_failing(s)
-    s.app.state.analysis_budget = None  # no model call left for a re-think
+    (entry,) = s.app.state.dashboard.inbox
+    entry["budget"].calls = entry["budget"].call_limit  # its analysis has no model call left for a re-think
     reply = s.browser.post("/api/inbox/review", json={"action_id": made["action_id"], "choice": "reject",
                                                       "reason": "dana is at her desk"})
     assert reply.status_code == 200, reply.text
-    incident = s.app.state.incidents.current or s.app.state.incidents.list(1)[0]
-    timeline = s.browser.get(f"/api/incidents/{incident['incident_id']}").json()["timeline"]
-    assert any("dana is at her desk" in entry["text"] and "nothing is re-thought: no model call is left" in entry["text"]
-               for entry in timeline), [entry["text"] for entry in timeline]
+    texts = timeline_texts(s)
+    assert any("dana is at her desk" in text and "nothing is re-thought: its analysis has no model call left" in text
+               for text in texts), texts
+
+
+def test_a_rejection_while_another_analysis_runs_waits_for_it_and_re_thinks_on_its_own_budget(s, monkeypatch):
+    """FIX-14: found on the range, a request rejected from the inbox while another analysis ran closed with no
+    re-think, and its incident said "no model call is left for this analysis, or no model is set up": the inbox
+    checked the last analysis's budget before it checked whether another stage ran. The rejection now waits for the
+    running analysis, and the re-think spends its own analysis's budget."""
+    from product import investigation
+    from webapp import deps
+
+    monkeypatch.setattr(deps, "model_configured", lambda: True)
+    made = propose_a_disable(s)
+    keep_failing(s, action="disable_account", target="erin")  # it moves to the inbox; another analysis runs
+    dashboard = s.app.state.dashboard
+    s.app.state.analysis_task = Running()
+    reply = s.browser.post("/api/inbox/review", json={"action_id": made["action_id"], "choice": "reject"})
+    assert reply.status_code == 202 and reply.json()["queued"] is True, reply.text
+    dashboard.at_boundary = True  # at the running analysis's boundary an approval would go; a rejection still waits
+    s.browser.portal.call(dashboard.drain_answers)
+    assert s.browser.get("/api/inbox").json()["answering"] == [{"id": made["action_id"], "choice": "reject"}]
+    dashboard.at_boundary = False
+    spent = investigation.RunBudget()
+    spent.calls = spent.call_limit
+    s.app.state.analysis_task, s.app.state.analysis_budget = None, spent  # it ends, its budget spent
+    calls = len(s.calls)
+    s.browser.portal.call(dashboard.drain_answers)
+    s.browser.portal.call(lambda: s.app.state.analysis_task)  # the re-think
+    assert s.calls[calls:] == ["response"]  # re-thought, within the rejected request's own analysis's budget
+    texts = timeline_texts(s)
+    assert any("the Response agent re-thinks after the rejection of disable_account" in text for text in texts), texts
+    assert not any("nothing is re-thought" in text for text in texts), texts
+    assert s.system.disabled == set()
+
+
+def test_each_reason_for_no_rethink_is_said_as_it_is(s, monkeypatch):
+    from product import investigation
+    from webapp import deps
+
+    review = s.app.state.dashboard
+    assert review.rethink_refusal(investigation.RunBudget(), {"report_id": "INV-1"}) == "no model is set up"
+    monkeypatch.setattr(deps, "model_configured", lambda: True)
+    budget, spent = investigation.RunBudget(), investigation.RunBudget()
+    spent.calls = spent.call_limit
+    report = {"report_id": "INV-1"}
+    assert review.rethink_refusal(budget, report) is None
+    assert review.rethink_refusal(spent, report) == "its analysis has no model call left"
+    assert review.rethink_refusal(None, report) == "its analysis has no model call left"
+    assert review.rethink_refusal(budget, None) == "its analysis's report wasn't kept"
+    review.paused = True
+    assert review.rethink_refusal(budget, report) == "the instance is disabled"
 
 
 def test_an_approval_goes_between_the_stages_of_a_running_analysis(s, monkeypatch):

@@ -62,14 +62,18 @@ class Answers(Stage):
         """An answer waits for the running step, and goes before the watch's next analysis or follow-up."""
         return bool(self.queued_answers) and monotonic() < self.queued_answers[0]["since"] + HOLD_MAX_SECONDS
 
-    def answer_busy(self, kind: str) -> bool:
-        """Whether an answer of this kind must wait for a step that runs now."""
+    def answer_busy(self, kind: str, choice: str = "approve") -> bool:
+        """Whether an answer of this kind must wait for a step that runs now. An approval from the inbox goes at a
+        running analysis's boundary (SPEED-4); a rejection, which the Response agent re-thinks, waits for the
+        analysis to end (FIX-14: found on the range, it closed with no re-think while another analysis ran)."""
         running = self.executor_state["status"] == "running" or self.rollback_state["status"] == "running"
         control = running or self.executor_state["status"] == "ready"
         if kind == "card":
             return running
         if kind == "undo":
             return control or self.rollback_busy()
+        if choice == "reject":
+            return control or self.analysis_running()
         return control or (self.analysis_running() and not self.at_boundary)
 
     def answering_view(self) -> list[dict[str, Any]]:
@@ -85,7 +89,7 @@ class Answers(Stage):
     async def drain_answers(self) -> None:
         """Run each queued answer whose step has ended, oldest first, through its own route's checks."""
         for item in list(self.queued_answers):
-            if item not in self.queued_answers or self.answer_busy(item["kind"]):
+            if item not in self.queued_answers or self.answer_busy(item["kind"], item["choice"]):
                 continue
             if item["kind"] in {"inbox", "card"} and self.answer_deciding(item):
                 continue  # D69: the Response agent decides its incident; it goes once that is done

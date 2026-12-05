@@ -24,13 +24,13 @@ export function allTurns(overview) {
     items.push({ kind: 'card', id, words: requestWords(proposal),
       why: 'the policy asks your approval for it', expires: proposal.expires_at, renewed: proposal.renewed || null,
       deciding: response.deciding || null, answered: answered(id), source: proposal, incident: proposal.incident_id || null,
-      action: proposal.action });
+      action: proposal.action, joined: response.joined || null });
   }
   for (const item of inbox.waiting || []) {
     items.push({ kind: 'inbox', id: item.action_id, words: requestWords(item), why: (item.why || []).join('; '),
       expires: item.expires_at, renewed: item.renewed || null, deciding: item.deciding || null,
       answered: answered(item.action_id), source: item, past: item.past || [], techniques: item.techniques || [],
-      incident: item.incident_id || null, action: item.action });
+      incident: item.incident_id || null, action: item.action, joined: item.joined || null });
   }
   const restore = overview.restore || {};
   if (restore.status === 'proposed' && restore.proposal) {
@@ -131,6 +131,7 @@ function card(item, overview, act, selectedId) {
     item.expires ? h('span', { class: 'muted' }, ' expires in ', countdownSpan(item.expires)) : null),
   permanent ? h('p', { class: 'notice perm' }, 'This change has no undo: once applied, Bounded Response can’t take it back.') : null,
   item.renewed ? h('p', { class: 'notice info' }, item.renewed) : null,
+  item.joined ? h('p', { class: 'notice info', 'data-joined': item.joined.count }, item.joined.line) : null,
   item.kind === 'card' ? cardSummary(overview) : null,
   item.why ? h('p', { class: 'muted' }, `Why you: ${item.why}.`) : null,
   item.answered ? h('p', { class: 'notice ok' }, answeredWords(item.answered))

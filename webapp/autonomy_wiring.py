@@ -296,6 +296,10 @@ class AutonomyWiring(Stage):
         self.store.save_request(record, state)
         if state not in ("applied", "failed"):  # an outcome is recorded as the Execution agent reported it
             self.history_request(proposal, state, fields)
+        if state in ("rejected", "expired"):  # FIX-13 (D75): what joined it is analyzed again
+            self.reraise_joined(proposal, state, fields.get("reason"))
+        elif state == "approved":  # D75: the follow-up covers what goes on after its control
+            self.joined.pop((proposal.get("action"), proposal.get("target")), None)
 
     def judge_now(self, proposal: dict[str, Any], evidence: Any = None) -> dict[str, Any]:
         """The Policy Gate's outcome for one proposal now, on its capture's references: nothing is saved."""

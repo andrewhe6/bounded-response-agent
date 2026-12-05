@@ -116,6 +116,8 @@ class WatchState:
         self.components: dict[str, Any] | None = None  # the latest scan's business counters
         # This run's events written while Bounded Response's own control or probes ran: not scanned.
         self.skipped: set[str] = set()
+        # FIX-15: of those, the ones the executor named as its own (FIX-2): a capture carries them as no activity.
+        self.named_own: set[str] = set()
         # FIX-2: the events Bounded Response's own writes and probes made since the last scan, as the executor named
         # them; None when it couldn't (another connector, a cut list, a restart): then the whole window is skipped.
         self.own: set[str] | None = set()

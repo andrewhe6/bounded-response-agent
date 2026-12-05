@@ -419,12 +419,13 @@ def manifest_step(record: Attached, say: Callable[[str], None], *, client=None, 
         return asker.text(f"target_from.{item['name']}", draft.question(item), check=draft.answer_check(item))
 
     seen: dict[str, str] = {}
+    comparison: dict[str, Any] = {}
     manifest, reference = draft.draft(client or ContractClient(contract_settings_for(record)), ask_target=ask_target,
-                                      seen=seen)
+                                      seen=seen, comparison=comparison)
     validate(manifest)
     if manifest["system"] != record.system:
         raise Stop(f"The system now calls itself {manifest['system']}, not {record.system}.")
-    draft.write(folder, manifest, reference, seen)
+    draft.write(folder, manifest, reference, seen, comparison)
     say(f"Drafted the manifest and reference in {folder}: {len(manifest['actions'])} actions, "
         f"{len(manifest['probes'])} probes. It observes only until you review and pin it "
         f"(bounded-agent review {record.system}; TODO.md there lists what to decide).")

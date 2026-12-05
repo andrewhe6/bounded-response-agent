@@ -85,6 +85,27 @@ def test_a_side_effect_without_evidence_is_refused(limited, monkeypatch):
     assert s.app.state.dashboard.last_follow_up["finding"] == "continuing"
 
 
+def test_a_side_effect_has_its_undo_proposed_by_the_watch_with_no_refusal_logged(limited, monkeypatch):
+    """FIX-17: the follow-up no longer proposes the undo from inside its own analysis (refused as busy, found in the
+    demo's rehearsals); the watch proposes it at its next scan, without the quiet period."""
+    s, seen = limited, []
+    dashboard = s.app.state.dashboard
+    monkeypatch.setattr(deps, "run_live_investigation",
+                        follow_investigation([{"finding": "side_effect", "units": ["web"]}], seen))
+    (key,) = [item["control_event_id"] for item in dashboard.follow_ups]  # the limit's follow-up is due
+    follow_up_now(s)
+    assert dashboard.last_follow_up["finding"] == "side_effect"
+    assert dashboard.undo_due == {key}
+    assert any("the follow-up found a side effect of rate_limit_logins: Bounded Response proposes its undo next" in line
+               for line in log(s.browser, "agent")), log(s.browser, "agent")
+    tick(s.browser, s.app)
+    undo = s.browser.get("/api/rollback").json()
+    assert undo["status"] == "proposed" and undo["proposal"]["control_event_id"] == key
+    assert dashboard.undo_due == set()
+    lines = log(s.browser, "agent") + log(s.browser, "warn")
+    assert not any("couldn't be proposed" in line or "can't be proposed" in line for line in lines), lines
+
+
 def test_a_continuing_finding_proposes_the_next_step(limited, monkeypatch):
     s, seen = limited, []
     monkeypatch.setattr(deps, "run_live_investigation", follow_investigation([{"finding": "continuing"}], seen))

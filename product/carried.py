@@ -6,6 +6,11 @@
   approved changes, and how many requests and receipts. A change older than the window then still
   covers its activity. The record is lost for the run with one event unseen, and then nothing is
   carried over.
+- `own` (FIX-15): the events of this run that Bounded Response's own controls and the Execution agent's probes
+  made, as the executor named them (FIX-2): never the whole window a write nobody named left out. They are
+  not activity: the techniques a capture's flags are consistent with, the comparison's units and flagged
+  targets leave them out, and the model is told which they are. Present only when there are some, so a
+  capture without them binds the digest it always did.
 
 Nothing here reads a system or judges anything: the server keeps both, the connector's comparison uses
 them, and the grant checks compute that comparison again from what the capture froze.
@@ -16,11 +21,13 @@ from __future__ import annotations
 import json
 import re
 from copy import deepcopy
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence, TypeVar
 
 EVENT_ID = re.compile(r"^[a-z][a-z0-9]{1,7}-[0-9]{6,12}$")
 MAX_ANSWERED = 64
 MAX_CHANGES = 32  # approved changes kept of one run
+MAX_OWN = 256  # Bounded Response's own events a capture names, the newest
+Event = TypeVar("Event", bound=Mapping[str, Any])
 NOTHING: dict[str, Any] = {"answered": [], "run": None}
 
 
@@ -37,7 +44,25 @@ def frozen(carried: Any, run_id: str) -> dict[str, Any]:
     whole = (type(run) is dict and run.get("run_id") == run_id and run.get("complete") is True
              and all(type(run.get(key)) is int for key in ("through", "requests", "receipts"))
              and type(run.get("changes")) is list)
-    return {"answered": answered[-MAX_ANSWERED:], "run": json.loads(json.dumps(run)) if whole else None}
+    result: dict[str, Any] = {"answered": answered[-MAX_ANSWERED:], "run": json.loads(json.dumps(run)) if whole else None}
+    own = carried.get("own")
+    named = sorted({item for item in own.get("events") or () if type(item) is str and EVENT_ID.fullmatch(item)},
+                   key=lambda item: (int(item.rsplit("-", 1)[1]), item))         if type(own) is dict and own.get("run_id") == run_id and type(own.get("events")) is list else []
+    if named:
+        result["own"] = named[-MAX_OWN:]
+    return result
+
+
+def own(carried: Any) -> frozenset[str]:
+    """FIX-15: the events a capture froze as Bounded Response's own."""
+    named = carried.get("own") if type(carried) is dict else None
+    return frozenset(item for item in named or () if type(item) is str)
+
+
+def activity(events: Sequence[Event], carried: Any) -> list[Event]:
+    """FIX-15: a capture's events without Bounded Response's own, which are no activity."""
+    mine = own(carried)
+    return [event for event in events if event.get("event_id") not in mine] if mine else list(events)
 
 
 def add(notes: Any, scan: Mapping[str, Any], *, number: Callable[[Mapping[str, Any]], int],

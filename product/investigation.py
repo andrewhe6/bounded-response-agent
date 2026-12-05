@@ -21,7 +21,7 @@ from urllib.parse import urlparse
 
 from openai import AsyncOpenAI, OpenAIError
 
-from product import aliases, paths, skills, techniques
+from product import aliases, carried, paths, skills, techniques
 # A model call's bounds are in product/model_calls.py (CODE-4); what this module and its callers use of them is
 # imported here, as before.
 from product.model_calls import (BUDGET_MESSAGE, MAX_TOOL_RESULT_BYTES, MODEL_TIMEOUT_SECONDS,
@@ -248,7 +248,10 @@ class InvestigationRunner:
         if reader is None:
             return []
         try:
-            seen = reader(list(self.mcp_client.data.get("events") or []), baseline, environment.get("anomalies") or ())
+            # FIX-15: Bounded Response's own control and probe events are no activity, whatever a rule says of them
+            events = carried.activity(list(self.mcp_client.data.get("events") or []),
+                                      getattr(self.mcp_client, "carried", None))
+            seen = reader(events, baseline, environment.get("anomalies") or ())
         except (ValueError, TypeError, KeyError, AttributeError):
             return []
         self._record({"stage": "techniques", "seen": [item["id"] for item in seen][:techniques.MAX_SEEN]})

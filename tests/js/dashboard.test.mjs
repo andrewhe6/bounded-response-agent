@@ -9,7 +9,7 @@ import { besideText, modeView, reviewDestination, stageText, writeState } from '
 import { answeredNotice, choices, counters, evidenceNotice, listed, past, techniquesSeen, unreviewed, windowNotice } from '../../webapp/static/response.js';
 import { candidateWords } from '../../webapp/static/outcome.js';
 import { pageTitle, waitingCount } from '../../webapp/static/inbox.js';
-import { mapModel } from '../../webapp/static/map.js';
+import { labelLines, labelPlace, mapModel } from '../../webapp/static/map.js';
 import { nextStep, pipelineSteps, stepSeconds, timingLine } from '../../webapp/static/pipeline.js';
 import { followsNewest, stepRows, stepsShown } from '../../webapp/static/steps.js';
 import { VIEW_NAMES, viewFor } from '../../webapp/static/views.js';
@@ -171,6 +171,21 @@ test('the effect of approval shows the after state only when asked', () => {
   assert.deepEqual(edge(preview, 'feed').classes, ['stopped', 'preview']);
   assert.deepEqual(preview.nodes.sales.badges, ['paused']);
   assert.equal(preview.summary, 'The sales feed is paused.');
+});
+
+test('a path label fits beside its path, cut at words, never over its nodes (FIX-18)', () => {
+  // The warehouse's restricted uploads path: a level gap of 108 between two nodes.
+  const place = labelPlace([432, 198, 540, 198], "helper's archive flow restricted");
+  assert.deepEqual(place.lines, ["helper's", 'archive flow', 'restricted']);
+  for (const line of place.lines) assert.ok(line.length * 6.2 <= 108 - 12 || !line.includes(' '));
+  assert.equal(place.anchor, 'middle');
+  assert.equal(place.x, 486);
+  assert.equal(place.y, 198 - 7 - 2 * 12);  // stacked upward, the last line just above the path
+  assert.deepEqual(labelPlace([432, 198, 540, 198], 'uploads').lines, ['uploads']);
+  assert.equal(labelPlace([432, 198, 540, 198], 'uploads').y, 191);
+  assert.deepEqual(labelPlace([356, 165, 356, 86], 'lane A'), { x: 364, y: 129.5, anchor: 'start', lines: ['lane A'] });
+  assert.deepEqual(labelLines('', 100), []);
+  assert.deepEqual(labelLines('a-very-long-single-word-label', 40), ['a-very-long-single-word-label']);
 });
 
 test('the three modes show which is on, and bounded autonomy needs the store', () => {
@@ -397,6 +412,16 @@ test('DASH-2: the agents’ steps, as rows of plain text', () => {
     { at: '2026-12-02T12:00:02+00:00', agent: 'gate', text: 42 }] });
   assert.deepEqual(rows.map((row) => [row.agent, row.text]), [['Detection', 'flagged by rule S1'], ['Bounded Response', '<b>x</b>']]);
   assert.deepEqual(stepRows(null), []);
+});
+
+test('FIX-13: a request lists the flags that joined it, on the card and in the inbox', () => {
+  const proposal = { action_id: 'OP-1', proposal_id: 'DEC-1', action: 'block_client', target: '198.51.100.20',
+    approval_required: true, expires_at: '2099-01-01T00:00:00Z' };
+  const joined = { count: 3, units: ['198.51.100.21', 'carol'], line: '3 flagged event(s) joined it since' };
+  const items = turnItems({
+    response: { status: 'completed', proposal, operator_choice: null, joined },
+    inbox: { waiting: [{ action_id: 'OP-2', action: 'disable_account', target: 'dana', joined: null }] } });
+  assert.deepEqual(items.map((item) => [item.id, item.joined]), [['OP-1', joined], ['OP-2', null]]);
 });
 
 test('DASH-4: everything that waits, in one place, and the theme switch', () => {

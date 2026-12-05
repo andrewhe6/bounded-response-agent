@@ -154,6 +154,46 @@
       }
     },
     {
+      "name": "rate_limit_logins",
+      "kind": "rate_limit",
+      "target_type": "client",
+      "target_format": "ip_address",
+      "target_description": "one client address",
+      "parameters": {
+        "per_minute": [
+          1,
+          30,
+          "Sign-in attempts allowed per minute"
+        ]
+      },
+      "max_duration_seconds": 300,
+      "protected_targets": [
+        "127.0.0.1"
+      ],
+      "disruption": 1,
+      "description": "Limit one client's sign-in attempts for a few minutes.",
+      "reversal": "lift_login_limit",
+      "reversal_description": "Lift the client's sign-in limit.",
+      "apply": {
+        "method": "POST",
+        "url": "http://web:8080/admin/login-limits",
+        "body": {
+          "client": "{target}",
+          "per_minute": "{per_minute}"
+        }
+      },
+      "lift": {
+        "method": "DELETE",
+        "url": "http://web:8080/admin/login-limits/{target}"
+      },
+      "state": {
+        "method": "GET",
+        "url": "http://web:8080/admin/login-limits/{target}",
+        "field": "limited",
+        "equals": true
+      }
+    },
+    {
       "name": "restart_exporter",
       "kind": "repair",
       "target": "exporter",

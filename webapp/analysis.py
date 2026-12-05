@@ -58,8 +58,11 @@ class Analysis(Stage):
 
     def carried(self) -> dict[str, Any]:
         """What a capture freezes of earlier in the run (D48): the controls whose follow-up found their unit
-        contained (Z5f), and the watch's own record of the run (Z5c)."""
-        return {"answered": deepcopy(self.answered), "run": deepcopy(self.watch.run_notes)}
+        contained (Z5f), the watch's own record of the run (Z5c), and the events Bounded Response's own controls
+        and probes made, as the executor named them (FIX-15)."""
+        own = sorted(self.watch.named_own)
+        return {"answered": deepcopy(self.answered), "run": deepcopy(self.watch.run_notes),
+                **({"own": {"run_id": self.watch.scanner.run_id, "events": own}} if own else {})}
 
     def takes_carried(self, capture: Any) -> dict[str, Any]:
         """The keyword, for a connector whose capture takes it."""
@@ -451,10 +454,11 @@ class Analysis(Stage):
         `decide=False` runs Investigation alone; only the test seam below asks for that.
         """
         mode = self.connector.id
-        self.app.state.analysis_budget = None  # until this run has its own: a failed capture spends nothing
         # Q12 (D36): a proposal still waiting for the operator moves to the inbox instead of being
-        # replaced, so Bounded Response goes on analyzing new activity while it waits.
+        # replaced, so Bounded Response goes on analyzing new activity while it waits; with its analysis's
+        # budget (FIX-14), which a re-think after its rejection spends.
         self.park_waiting()
+        self.app.state.analysis_budget = None  # until this run has its own: a failed capture spends nothing
         self.clear_response(f"{mode.capitalize()} investigation only.")
         self.investigation_state.update({"status": "running", "mode": mode, "report": None, "trace": [],
                                    "retryable": False,
@@ -507,7 +511,8 @@ class Analysis(Stage):
         # the proposal that was checked may be marked stale, never its successor (mark_stale checks).
         if self.response_state["status"] == "completed" and not await self.proposal_is_current():
             self.mark_stale(proposal)
-        return JSONResponse({**deepcopy(self.response_state), "deciding": self.deciding_for(self.response_state.get("proposal"))},
+        return JSONResponse({**deepcopy(self.response_state), "deciding": self.deciding_for(self.response_state.get("proposal")),
+                             "joined": self.joined_view(self.response_state.get("proposal"))},
                             headers={"Cache-Control": "no-store"})
 
     async def run_response_worker(self, report: dict[str, Any], digest: str, evidence) -> None:
@@ -528,6 +533,9 @@ class Analysis(Stage):
             early = response.PREPARED.set(ready["bundle"] if ready is not None and ready["evidence"] is evidence else None)
             gated = response.GATE_VIEW.set(self.gate_view(evidence))
             plan = response.APPROVED_PLAN.set(self.plan_view())  # Q13: an approved plan's next step
+            # FIX-13 (D75): flags re-raised after a rejection: the rejected options are shown and never picked again
+            rejected = self.take_reraise_rejections()
+            excluded = response.REJECTIONS.set(rejected) if rejected else None
             try:
                 async with Client(self.mcp) as mcp_client:
                     evidence_client = self.connector.evidence_client(mcp_client, evidence)
@@ -537,6 +545,8 @@ class Analysis(Stage):
                     finally:
                         response.PRECEDENTS.reset(past)
             finally:
+                if excluded is not None:
+                    response.REJECTIONS.reset(excluded)
                 response.APPROVED_PLAN.reset(plan)
                 response.GATE_VIEW.reset(gated)
                 response.PREPARED.reset(early)

@@ -96,7 +96,7 @@ def describe(record: systems.Attached, agent: terminal.Agent | None) -> dict[str
     answered = {item.get("id"): item.get("choice") for item in inbox.get("answering") or []}
     ready = terminal.answerable(waiting)
     row["waiting"] = [{**{key: item.get(key) for key in ("id", "where", "action", "target", "values", "why", "past",
-                                                         "techniques", "events", "expires_at")},
+                                                         "techniques", "events", "expires_at", "joined")},
                        "renewed": (item.get("proposal") or {}).get("renewed"), "answered": answered.get(item["id"])}
                       for item in ready]
     row["deciding"] = len(waiting) - len(ready)

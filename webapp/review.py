@@ -385,9 +385,20 @@ class Review(Stage):
 
     def can_rethink(self) -> bool:
         """A model is set up, the analysis's budget has a call left, and Investigation's report is held."""
-        budget = self.app.state.analysis_budget
-        return (deps.model_configured() and budget is not None and budget.calls < budget.call_limit
-                and self.investigation_state.get("report") is not None and not getattr(self, "paused", False))
+        return self.rethink_refusal(self.app.state.analysis_budget, self.investigation_state.get("report")) is None
+
+    def rethink_refusal(self, budget: Any, report: dict[str, Any] | None) -> str | None:
+        """Why an analysis with this budget and report can't re-think, in words; None when it can (FIX-14: each
+        reason said as it is, not one line for all)."""
+        if getattr(self, "paused", False):
+            return "the instance is disabled"
+        if not deps.model_configured():
+            return "no model is set up"
+        if report is None:
+            return "its analysis's report wasn't kept"
+        if budget is None or budget.calls >= budget.call_limit:
+            return "its analysis has no model call left"
+        return None
 
     def answer_rejection(self, proposal: dict[str, Any], reason: str | None = None) -> None:
         """Answer a rejected proposal, under review_lock: re-think, stop proposing, or the fixed order."""

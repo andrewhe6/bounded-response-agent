@@ -265,9 +265,9 @@ restriction yourself, `exfil`'s restriction will wait for you: the
 [decision history](../parts/decision-history.md) remembers it across runs. Point at the reason on the card, or
 start with `dev\demo.py down`, then `dev\demo.py up --fresh`.
 
-Answer an offered undo before you launch the next attack. Activity flagged while an undo waits joins that
-undo's incident, so the next control shares its title, and the undo is withdrawn unanswered once a new control
-runs.
+You may leave an offered undo waiting while you launch the next attack: activity flagged meanwhile opens an incident
+of its own beside the undo's, and the undo stays offered unless the new control holds its target, or needs or hides
+it (FIX-16).
 
 Then, in this order:
 

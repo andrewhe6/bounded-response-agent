@@ -73,6 +73,7 @@ line for each decision in force.
   is done, the agents' steps on the page, and every action in both places
 - [0008](decisions/0008-tier-2.md): tier 2's build: agent contract 1.4.0, events as they arrive, and contain first
 - [0009](decisions/0009-permanent-changes.md): proposed: changes with no undo, never automatic, ranked last
+- [0010](decisions/0010-fix-gaps.md): what a flag that joined a waiting request is owed: analyzed again if it is rejected or expires
 
 [CHECKLIST.md](../CHECKLIST.md) is the plan: open work only, by priority.
 
@@ -88,7 +89,8 @@ each old task ID went.
   [U: decision history](releases/U-history.md), [T: attack knowledge](releases/T-techniques.md),
   [L: the attack range](releases/L-range.md), [H: hardening](releases/H-hardening.md),
   [SHIP: the v5.0.0 release](releases/SHIP-v5.md), [LIVE: the live milestone](releases/LIVE-milestone.md),
-  [FIX: the live checks](releases/FIX-checks.md), [SKILL: skills, measured live](releases/SKILL-skills.md),
+  [FIX: the live checks](releases/FIX-checks.md), [FIX: the gaps that were left](releases/FIX-gaps.md),
+  [SKILL: skills, measured live](releases/SKILL-skills.md),
   [DEMO: the 10-minute demo, rehearsed live](releases/DEMO-rehearsal.md),
   [CODE: checks that find mistakes first](releases/CODE-health.md),
   [SPEED: stage times, before and after](releases/SPEED-timing.md),

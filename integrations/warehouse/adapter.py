@@ -12,7 +12,7 @@ from types import SimpleNamespace
 from urllib.request import ProxyHandler, HTTPRedirectHandler, build_opener
 
 from integrations.warehouse.settings import load_warehouse_settings
-from product.carried import NOTHING, frozen
+from product.carried import NOTHING, frozen, own
 from product.comparison import INCOMPLETE, PART_WINDOW, WHOLE_RUN, WHOLE_WINDOW
 from product.investigation import INVESTIGATION_TOOL_NAMES
 from product.techniques import clean as clean_tags
@@ -322,6 +322,11 @@ class Replayed:
 CAPTURED = ("run_id", "data", "minutes", "anomalies", "carried", "health", "rules", "controls")
 
 
+# FIX-15: what the model is told of Bounded Response's own events in a listing.
+OWN_EVENTS = ("The events in made_by_bounded_response are Bounded Response's own controls and the Execution agent's "
+              "probes: they are not activity, and no rule's flag on them is.")
+
+
 class WarehouseEvidence:
     mode = "warehouse"
 
@@ -440,13 +445,16 @@ class WarehouseEvidence:
                     # The capture holds every event; only this listing is cut to the newest ones.
                     limitations.append(f"Only the newest {limit} of the window's {len(matching)} events are listed; "
                                        "the capture holds them all.")
+                mine = sorted(own(getattr(self, "carried", NOTHING)) & {e["event_id"] for e in matching[-limit:]})
+                if mine:  # FIX-15
+                    limitations.append(OWN_EVENTS)
                 result = {"status": "ok", "mode": self.mode, "run_id": self.run_id,
                           "window_minutes": minutes, "window_start": start.isoformat(),
                           "window_end": self.end.isoformat(), "events": matching[-limit:],
                           "returned": min(limit, len(matching)), "total_matching": len(matching),
                           **{k: self.data[k] for k in ("latest_sequence", "dropped_events", "retention_limit")},
                           "truncated": self.data["truncated"] or len(matching) > limit,
-                          "limitations": limitations}
+                          "limitations": limitations, **({"made_by_bounded_response": mine} if mine else {})}
         elif name == "get_it_environment":
             result = {"status": "ok", "mode": self.mode, "run_id": self.run_id,
                       "captured_at": self.end.isoformat(), "health": self.health, "rules": self.rules,

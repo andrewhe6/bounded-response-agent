@@ -60,6 +60,15 @@ class WatchScan(WatchState):
         """Flagged activity, or Bounded Response's own second look, waits for an analysis."""
         self.pending.append({"id": identifier, "event": event, "at": self.clock().isoformat(), **fields})
 
+    def reraise(self, items: list[dict[str, Any]], words: str) -> None:
+        """FIX-13 (D75): the flags that joined a request that was then rejected or expired wait for one analysis
+        together; they never join a request again."""
+        have = {item["id"] for item in self.pending}
+        back = [{**item, "reraised": True} for item in items if item.get("id") not in have]
+        if back:
+            self.pending.extend(back)
+            self.note("agent", words)
+
     def look_again(self, identifier: str, words: str) -> None:
         """DASH-11: Bounded Response's own second look, asked by the server (a request whose approval found the system
         changed under it); once for each request."""
@@ -154,6 +163,7 @@ class WatchScan(WatchState):
             self.analyzed = []
             self.offered.clear()  # restore keys are event IDs, which a new run reuses
             self.skipped.clear()
+            self.named_own.clear()
             self.resync = False
             self.quiet_since = now
             self.note("info", f"watching {system} run {scan['run_id'][:8]}… ({scan['latest_sequence']} events)")
@@ -178,9 +188,13 @@ class WatchScan(WatchState):
                                   f"{len(left)} control and probe event(s) are left out, and the "
                                   f"{len(new) - len(left)} other event(s) since are read")
             self.skipped.update(event["event_id"] for event in left)  # the evidence view says so
+            if own is not None:  # FIX-15: named by the executor, so a capture may say they are no activity
+                self.named_own.update(event["event_id"] for event in left)
             kept = integration_settings.storage_settings().seen_events_kept
             if len(self.skipped) > kept:  # RUN-1: a run that lasts weeks keeps only the newest of its own events
                 self.skipped = set(sorted(self.skipped, key=_sequence)[-kept:])
+            if len(self.named_own) > kept:
+                self.named_own = set(sorted(self.named_own, key=_sequence)[-kept:])
             new = [event for event in new if event not in left]
             self.detector.rebaseline(scan["run_id"], scan.get("metrics"), now)
             rebased = True

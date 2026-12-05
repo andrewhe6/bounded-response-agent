@@ -102,6 +102,8 @@ class SideBySide(Stage):
         """A side incident with no analysis running, no request waiting and no control running is over: it closes,
         as its timeline says (contained once a control was verified, stood down once its request was rejected)."""
         waiting = {entry["proposal"].get("incident_id") for entry in self.inbox}
+        if self.rollback_state["status"] in {"proposed", "running"}:  # FIX-16: a restore incident waits for its undo
+            waiting.add((self.rollback_state.get("proposal") or {}).get("incident_id"))
         busy = self.executor_state["status"] in {"running", "ready"} or self.rollback_state["status"] == "running"
         for incident_id, incident in list(self.incidents.side.items()):
             slot = self.side_slots.get(incident_id)
@@ -112,7 +114,8 @@ class SideBySide(Stage):
                 else "closed"
             token = incidents.ACTIVE.set(incident_id)
             try:
-                self.close_incident(outcome, "the separate activity was answered; nothing of it waits")
+                self.close_incident(outcome, "nothing of its undo or repair waits" if incident.get("kind") == "restore"
+                                    else "the separate activity was answered; nothing of it waits")
             finally:
                 incidents.ACTIVE.reset(token)
 

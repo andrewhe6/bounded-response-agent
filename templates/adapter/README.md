@@ -55,6 +55,15 @@ steps below are the same work by hand.
      and its fixed `apply`, `lift` and `state` calls (GET, POST, PUT, PATCH or DELETE, with the
      app's admin token as a bearer token). The adapter only ever makes these calls, with exactly
      these URLs and bodies: Bounded Response chooses none of them.
+   - A **targeted** action (`rate_limit_logins` in the example) takes its target from the request instead of
+     one fixed `target`: `target_type` and `target_format` (`ip_address` or `identifier`), a
+     `target_description`, the `protected_targets` it must never act on, its bounded integer `parameters`
+     (`{"name": [minimum, maximum, "description"]}`, at most four) and, for a temporary one,
+     `max_duration_seconds`. Its calls write `{target}` exactly once, in the URL's path or as one value of the
+     body, and `{name}` for each parameter as one value of the body; the contract kit checks the target's
+     format, the protected targets and the bounds before any call. The adapter lifts a temporary control
+     itself when its time is up, whether Bounded Response runs or not, and on its next start if it stopped
+     first (its volume lists what is in effect).
    - `probes`: each probe's name, description and call.
 4. Provision the tokens: three random secrets (`read.token`, `control.token`, `app-admin.token`)
    in a folder outside every repository. Point `AGENT_SECRETS_DIR` at it for Compose, and give Bounded
@@ -69,6 +78,7 @@ steps below are the same work by hand.
 - No token, admin token or log line is ever printed or put in an answer: the contract kit answers
   only the contract's fields and checks each answer against the schema.
 - The tokens are separate: the read token can't control, the control token can't read.
-- A control names its exact target and the current run; the same operation ID never applies twice.
+- A control names its exact target and the current run; the same operation ID never applies twice. A
+  targeted control's target only fills its one fixed place, URL-encoded; nothing else in a call varies.
 - The adapter never mounts the Docker socket and runs no command: it only reads files and makes the
   HTTP calls its configuration names.

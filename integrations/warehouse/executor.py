@@ -267,6 +267,16 @@ class WarehouseExecutor:
         # The core's dispatch hook (N7): called with the action and the newest event sequence
         # immediately before each control write; anything but True means nothing is sent.
         self.before_write = None
+        # FIX-2, FIX-15: the events this executor's own writes and probes made, each named by its event_sequence;
+        # `unnamed` counts the writes sent whose events weren't named (a lost answer, a stop between the reads).
+        self.named = []
+        self.unnamed = 0
+
+    @property
+    def produced(self):
+        """The events its own writes and probes made, which the watch leaves out of its next scan and a capture
+        names as no activity; None when one write's can't be named, and then the watch leaves the window out."""
+        return None if self.unnamed else list(self.named)
 
     def audit(self, proposal, phase, **details):
         # Fixed fields and bounded IDs only; never persist transport output/errors.
@@ -348,6 +358,7 @@ class WarehouseExecutor:
         # The write is recorded as dispatched, under the writer lease, before it is sent (N7).
         if self.before_write is not None and self.before_write(action, before["data"]["latest_sequence"]) is not True:
             raise Stopped("denied_not_recorded")
+        self.unnamed += 1
         response = await self.write(proposal, action)
         after = await self.snapshot(proposal["run_id"])
         events = since(before, after)
@@ -359,6 +370,8 @@ class WarehouseExecutor:
         if response.get("status") == 200:
             # The response names the events the control produced; nothing else may sit between the reads.
             events = produced(body, before, after)
+            self.named.extend(e["event_id"] for e in events)
+            self.unnamed -= 1
         bound = own_control(events, action) and changed
         piece = PEER_STATE.get(action)
         state = (lambda snap: snap["rules"] if piece == "rules" else
@@ -378,6 +391,7 @@ class WarehouseExecutor:
         fresh = await self.snapshot(proposal["run_id"])
         if fresh != before:
             raise Stopped("inconclusive_evidence_changed")
+        self.unnamed += 1
         reply = await self.write(proposal, probe_operation(activity))
         after = await self.snapshot(proposal["run_id"])
         events = since(before, after)
@@ -392,6 +406,8 @@ class WarehouseExecutor:
         body = reply["result"]
         # Judge the probe only by the events its event_sequence names (G2).
         events = produced(body, before, after)
+        self.named.extend(e["event_id"] for e in events)
+        self.unnamed -= 1
         orders = [e for e in events if e["event_type"] == "order_update"]
         station = after["controls"]["order_intake"]["active"]
         connections = [e for e in events if e["event_type"] == "network_connection"

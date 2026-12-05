@@ -131,6 +131,7 @@ missing. Two rules shape the layout:
 | `adapter.py` | Writes an adapter from a project's configuration |
 | `identities.py` | Makes a system's tokens |
 | `draft.py` | `draft`: a manifest from a system's answers |
+| `draft_comparison.py` | The draft's comparison, from what the system declares and its recent events; the review adds it once confirmed (FIX-3) |
 | `review.py` | `review`: pins and lets Bounded Response act |
 | `verify_system.py` | `verify-system` |
 | `agents.py` | Instances in the background |
