@@ -58,8 +58,7 @@ A rule is reviewed data in the reference's baseline (`detection_rules`) or the m
 - `kind` is `alert` (it flags) or `info` (a note).
 - `check` names a check: code in a coded connector, or predicates in a manifest (`equals`, `in`, `row`,
   `at_most`, `present`, `not`, `any`, `all`).
-- `threshold` counts repeats: `{"count": 5, "seconds": 60, "by": "detail.address"}`, or with
-  `"distinct": "detail.address"`, the different addresses among them.
+- `threshold` counts repeats: `{"count": 5, "seconds": 60, "by": "detail.address"}`, or (`"distinct"`) different values.
 - `after` fires only after repeated others: `{"count": 3, "seconds": 600, "match": {"outcome": ["denied",
   "failed"]}, "by": ["detail.user", "detail.address"]}`.
 - `{"standard": "repeated_failed_logins"}` includes a standard rule by name. Attach's draft includes each one
@@ -71,6 +70,7 @@ A rule is reviewed data in the reference's baseline (`detection_rules`) or the m
 | S2 | `success_after_failures` | A sign-in that succeeds after three failures of the same account or address within 10 minutes | T1110, T1078 |
 | S3 | `one_account_many_addresses` | One account's failed sign-ins from four addresses within 5 minutes, which S1 can't see | T1110 |
 | S4 | `repeated_refused_requests` | Twenty refused or failed web requests (`http_request`) from one client within 60 seconds | T1595.003, T1190, T1110 |
+- `except` (D76): exact matches never flagged, added in the review ([why](../guides/everyday.md#flags-marked-expected)).
 - `techniques` lists the ATT&CK techniques a match is consistent with, from the
   [vetted subset](../../reference/attack/NOTICE.md), or `[]` for none: `"techniques": ["T1041", "T1567"]`. A
   standard rule carries its own (S1: `T1110`, Brute Force). A counted series in the manifest

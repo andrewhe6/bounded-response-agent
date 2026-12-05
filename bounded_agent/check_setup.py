@@ -324,7 +324,19 @@ def checks(*, lab: bool = True) -> list[Result]:
                check_dashboard_port()]
     if hooks is not None:
         results += [Result(*check) for check in hooks.checks(live=lab)]
-    return results
+    return results + why_checks(lab=lab)
+
+
+def why_checks(*, lab: bool) -> list[Result]:
+    """USE-2: for an attached system, what keeps its instance from watching, analyzing or acting, with each fix."""
+    try:
+        from bounded_agent import terminal, why
+    except ImportError:
+        return []
+    record = why.system_record()
+    if record is None:
+        return []
+    return [Result(*item) for item in why.check_results(record, terminal.connect(record), live=lab)]
 
 
 def report(results: list[Result], *, quiet: bool = False) -> int:

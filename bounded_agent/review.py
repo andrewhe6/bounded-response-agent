@@ -607,6 +607,10 @@ def review(system: str, asker: Asker, say: Callable[[str], None] = print, *, par
         say("")
         for part, line in summarize(manifest, reference).items():
             say(f"{part.capitalize()}: {line}")
+    for service, name in sorted(record.recipes.items()):  # USE-4 (D76): what a recipe filled, which this review pins
+        say(f"Recipe: {service} is read as the reviewed {name} recipe says; its rules and protected targets are in "
+            "the draft, and it offers no admin call.")
+    if not (parts or details):
         say(f"(bounded-agent review {system} --details shows every line of each part.)")
     for part in local_lock.PARTS if parts or details else ():
         say(f"\n{part.capitalize()}:")

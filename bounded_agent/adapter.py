@@ -215,12 +215,14 @@ OUTCOME_WORDS = {**{word: "allowed" for word in ("ok", "OK", "success", "succeed
 FIELD = re.compile(r"[A-Za-z_][A-Za-z0-9_-]{0,39}(\.[A-Za-z_][A-Za-z0-9_-]{0,39})?")
 
 
-def access_log(service: str, skip: list[str] | tuple[str, ...] = ()) -> dict[str, Any]:
+def access_log(service: str, skip: list[str] | tuple[str, ...] = (), *,
+               forms: tuple[str, ...] = ACCESS_FORMS) -> dict[str, Any]:
     """A service's web access lines: each request an `http_request` event, its status its outcome.
 
     Requests for the `skip` paths are left out: the adapter's own health polls and control-state
     reads, and the service's own health checks on the same paths. Recorded, they would be routine
     events every few seconds that Bounded Response never needs, and the watch would wait for them to stop.
+    `forms` are the request lines' forms: the access formats, or a recipe's own (USE-4).
     """
     paths = sorted({path for path in skip if re.fullmatch(r"/[A-Za-z0-9/_.~-]{0,200}", path.replace("{target}", "t"))})
     # FIX-4: a targeted control's state read names its target in its path: any one segment there
@@ -230,7 +232,7 @@ def access_log(service: str, skip: list[str] | tuple[str, ...] = ()) -> dict[str
     for outcome, status in STATUSES:
         kind = f"request_{outcome}"
         patterns += [{"regex": form.replace("STATUS", status).replace("SKIP", avoid), "kind": kind}
-                     for form in ACCESS_FORMS]
+                     for form in forms]
         rules[kind] = {"event_type": "http_request", "source_asset": service, "outcome": outcome,
                        "detail": {name: name for name in ("client", "user", "method", "path", "status")},
                        **({"business": True} if outcome == "allowed" else {})}
@@ -553,9 +555,40 @@ def ask_actions(asker: Asker, say: Callable[[str], None] = lambda text: None) ->
     return actions
 
 
+def recipe_choices(location: Location, asker: Asker, say: Callable[[str], None], names: list[str],
+                   runner=None) -> dict[str, Any]:
+    """USE-4 (D76): the services a reviewed recipe matches by image, whose format no answer names already; each is
+    checked against its last lines first, and one whose recipe reads none of them isn't used (T43)."""
+    from bounded_agent import recipes
+
+    found, problems = recipes.available()
+    for problem in problems:
+        say(problem)
+    services = location.compose_parts()[1].services
+    chosen: dict[str, Any] = {}
+    for service in names:
+        recipe = recipes.match(services[service].image, found) if service in services else None
+        if recipe is None or f"log_format_{service}" in asker.answers:
+            continue
+        try:
+            lines = compose.logs(location.compose_parts()[0].name, service, **({"runner": runner} if runner else {}))
+        except (compose.DockerUnavailable, ValueError):
+            lines = []
+        read, total = recipes.reads(recipe, lines)
+        del lines  # nothing read is kept
+        if not recipes.used(recipe, read, total):
+            say(f"{service}: its image matches the {recipe.title} recipe, but the recipe reads none of its {total} lines, "
+                "so it isn't used: is this another app?")
+            continue
+        say(f"{service}: the {recipe.title} recipe, for its image {services[service].image} ("
+            + (f"{read} of {total} lines read as its format)" if total else "no output to check it against yet)"))
+        chosen[service] = recipe
+    return chosen
+
+
 def plan(location: Location, asker: Asker, say: Callable[[str], None], system: str, *,
          labeled: dict[str, str] | None = None, runner=None, person: Asker | None = None,
-         formats: dict[str, str] | None = None) -> dict[str, Any]:
+         formats: dict[str, str] | None = None, used: dict[str, str] | None = None) -> dict[str, Any]:
     """The adapter's configuration, from the project's config and the person's answers. `labeled`
     maps the services a Compose label names to their format (Q18d): they are read, and the label
     adds no admin call. Otherwise each service's format is proposed from its own lines (Q18c). With
@@ -570,27 +603,41 @@ def plan(location: Location, asker: Asker, say: Callable[[str], None], system: s
         logs = [service_log(service, asker, formats=formats) for service in sorted(labeled)]
     elif logs is None:
         guesses: dict[str, Guess | None] = {}
+        matched = recipe_choices(location, asker, say, names, runner)  # USE-4: below a label and an answer
 
         def guessed(service: str) -> Guess | None:
             if service not in guesses:
-                guesses[service] = (None if f"log_format_{service}" in asker.answers
+                guesses[service] = (None if f"log_format_{service}" in asker.answers or service in matched
                                     else read_guess(location.compose_parts()[0].name, service, say, runner))
             return guesses[service]
         if "log_services" not in asker.answers:
             for service in names:
                 guessed(service)
-        readable = [service for service in names if (guesses.get(service) or Guess(None, 0, 0)).format]
+        readable = [service for service in names
+                    if service in matched or (guesses.get(service) or Guess(None, 0, 0)).format]
         chosen = _services(asker.text("log_services", f"Which services' output should the adapter read? "
                                                       f"({', '.join(names)}; comma-separated)",
                                       default=",".join(readable or names)), names)
-        # A service whose format no guess proposes is the person's to describe, every question of it.
-        logs = [service_log(service, asker if (guessed(service) or Guess(None, 0, 0)).format else person,
+        # A service whose format no guess proposes is the person's to describe, every question of it; one a recipe
+        # reads is read as its recipe says, once its health URLs are known (below).
+        logs = [{"gelf": service, "recipe": matched[service].name} if service in matched else
+                service_log(service, asker if (guessed(service) or Guess(None, 0, 0)).format else person,
                             guessed(service), formats) for service in chosen]
+        for service in chosen:
+            if service in matched:
+                if formats is not None:
+                    formats[service] = f"the {matched[service].title} recipe"
+                if used is not None:
+                    used[service] = matched[service].name
     counters = asker.answers.get("counters")
     if counters is None:  # the access format's request counter, which the anomaly detector learns
         counters = [REQUEST_COUNTER] if any(rule.get("event_type") == "http_request" for log in logs
                                             for rule in log.get("map", {}).values()) else []
     proposed = health_urls(location)
+    for log in logs:  # USE-4: a recipe's health URL, for a service whose health check names none
+        if "recipe" in log and not any(service == log["gelf"] for service, _ in proposed):
+            from bounded_agent import recipes
+            proposed.append((log["gelf"], recipes.load(log["recipe"]).health_url(log["gelf"])))
     health = asker.answers.get("health")
     if health is None:
         health = [{"service": service, "url": url} for service, url in proposed
@@ -624,7 +671,9 @@ def plan(location: Location, asker: Asker, say: Callable[[str], None], system: s
     own = [urlsplit(item["url"]).path for item in health] + [
         urlsplit(action["state"]["url"]).path for action in config["actions"]
         if type(action.get("state")) is dict and type(action["state"].get("url")) is str]
-    config["logs"] = [access_log(log["gelf"], own) if _is_access(log) else log for log in config["logs"]]
+    from bounded_agent import recipes
+    config["logs"] = [recipes.log_for(recipes.load(log["recipe"]), log["gelf"], own) if "recipe" in log else
+                      access_log(log["gelf"], own) if _is_access(log) else log for log in config["logs"]]
     check_config(config)
     return config
 
@@ -674,12 +723,14 @@ def offer(location: Location, asker: Asker, say: Callable[[str], None], *, name:
     from bounded_agent.attach import Stop, _not_elsewhere, _system
     proposing = Defaults(asker)
     formats: dict[str, str] = {}
+    used: dict[str, str] = {}  # USE-4: the services a recipe reads, and which
     # A project whose label names one service's output is named after that service (the SSH host's
     # `bastion`, say); any other after its project.
     named = system_name(next(iter(labeled))) if labeled and len(labeled) == 1 else system_name(project)
     system = proposing.text("system", "The system's short name", default=name or named, check=_system)
     _not_elsewhere(system, location)
-    config = plan(location, proposing, say, system, labeled=labeled, runner=runner, person=asker, formats=formats)
+    config = plan(location, proposing, say, system, labeled=labeled, runner=runner, person=asker, formats=formats,
+                  used=used)
     for line in proposal(project, system, config, formats, sorted(summary.services)):
         say(line)
     if not labeled and not asker.yes("adapter", f"Add this adapter to {project}?", default=True):
@@ -704,7 +755,9 @@ def offer(location: Location, asker: Asker, say: Callable[[str], None], *, name:
                       agent_read_url=f"http://{SERVICE}:{ports['read']}",
                       agent_control_url=f"http://{SERVICE}:{ports['control']}",
                       networks=networks, adapter_ports=ports,
-                      log_services=[log["gelf"] for log in config["logs"] if "gelf" in log])
+                      log_services=[log["gelf"] for log in config["logs"] if "gelf" in log],
+                      recipes={service: name for service, name in used.items()
+                               if service in {log.get("gelf") for log in config["logs"]}})
     if config["actions"] or config["probes"]:
         admin = asker.secret("app_admin_token", f"The app's admin token for {len(config['actions'])} admin call(s) "
                                                 "(not shown)", check=_token)

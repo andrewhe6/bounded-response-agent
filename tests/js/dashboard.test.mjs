@@ -21,7 +21,9 @@ import { elapsed, isPermanent, mentionsPermanent, setPermanent } from '../../web
 import { foldLines, foldWords } from '../../webapp/static/tabs/activity.js';
 import { boardModel, incidentRow, stageWords, waitingByIncident } from '../../webapp/static/board.js';
 import { historyRows } from '../../webapp/static/tabs/history.js';
-import { flowmapModel, historyModel, storageRows, systemModel } from '../../webapp/static/tabs/system.js';
+import { markChoices, reportLinks } from '../../webapp/static/drawer.js';
+import { trendsModel } from '../../webapp/static/tabs/trends.js';
+import { additionsModel, flowmapModel, historyModel, readinessItems, storageRows, systemModel } from '../../webapp/static/tabs/system.js';
 
 // A connector's map as the overview carries it (N9): the topology, and the state now and after.
 const TOPOLOGY = {
@@ -263,6 +265,53 @@ test('the system tab shows what the runtime folder keeps, by part, and the limit
   assert.deepEqual(rows[4], ['Kept', '12 incidents, 30 requests, 7 decisions']);
   assert.match(rows[5][1], /^incidents 200 kept; requests 500 kept; journals 10 MB a file; log 5 MB a file$/);
   assert.equal(systemModel({ store: {} }).storage[0][0], 'Storage');
+});
+
+test('Controls say what keeps the instance from acting, with the one command that fixes each (USE-2)', () => {
+  assert.deepEqual(readinessItems({}), []);
+  assert.deepEqual(readinessItems({ readiness: { blockers: [{ key: 'approval_only', stops: 'acting automatically',
+    words: 'its mode is Approval only', fix: 'bounded-agent mode shop bounded' }] } }),
+  [{ title: 'Not acting automatically', words: 'its mode is Approval only', fix: 'bounded-agent mode shop bounded' }]);
+});
+
+test('an incident’s report downloads as the report command writes it (USE-3)', () => {
+  assert.deepEqual(reportLinks('INC-0A1B2C3D', 'signin'), { markdown: '/api/incidents/INC-0A1B2C3D/report?format=md',
+    json: '/api/incidents/INC-0A1B2C3D/report?format=json', command: 'bounded-agent report signin INC-0A1B2C3D' });
+  assert.equal(reportLinks('INC-1', undefined).command, 'bounded-agent report <system> INC-1');
+});
+
+test('a flag is marked expected from its incident, and the Policy view shows what it suggests (USE-5)', () => {
+  assert.deepEqual(markChoices(['evt-000001', 'evt-000002', 'evt-000001', null], 'signin'),
+    { ids: ['evt-000002', 'evt-000001'], command: 'bounded-agent expected signin <event-id> --reason TEXT' });
+  assert.deepEqual(markChoices(undefined, undefined).ids, []);
+  const [row, refused] = additionsModel({ suggestions: [
+    { rule: 'S2', except: { 'detail.address': '192.0.2.10' }, left_out: 3, window_minutes: 60, marks: ['EXP-1', 'EXP-2'],
+      refused: null, change: { rule: 'S2', except: [{ 'detail.address': '192.0.2.10' }] } },
+    { rule: 'R4', except: { event_type: 'http_request' }, left_out: 0, window_minutes: 60, marks: ['EXP-3'],
+      refused: 'it names no client, account or flow, so it would quiet the whole rule', change: null }] });
+  assert.equal(row.fields, 'detail.address=192.0.2.10');
+  assert.equal(row.leftOut, '3 in the last 60 minutes');
+  assert.match(row.words, /^Add to rule S2's except list: /);
+  assert.match(refused.words, /^Not suggested: it names no client/);
+  assert.deepEqual(additionsModel(undefined), []);
+});
+
+test('Trends show each day and the total, as the terminal does (USE-6)', () => {
+  const model = trendsModel({ days: ['2026-12-03', '2026-12-04'], flags: { S1: [2, 3] }, anomalies: {},
+    ended: { automatic: [0, 1], approved: [1, 0], rejected: [0, 0], expired: [0, 1], recommendation: [0, 0], denied: [0, 0] },
+    times: { to_proposal: [12.5, null], to_answer: [null, 40] }, follow_ups: { activity_stopped: [0, 1] },
+    model: { calls: [4, 6], tokens: [9000, 12000], note: 'No daily model budget is set.' },
+    totals: { ended: { automatic: 1, approved: 1, expired: 1 }, times: { to_proposal: 12.5, to_answer: 40 }, model: { calls: 10, tokens: 21000 } },
+    mostly_expected: ['S1'] });
+  assert.deepEqual(model.head, ['', '12-03', '12-04', 'Total']);
+  assert.deepEqual(model.flags, [['S1', '2', '3', '5']]);
+  assert.deepEqual(model.ended[0], ['ran automatically', '0', '1', '1']);
+  assert.deepEqual(model.ended[3], ['expired unanswered', '0', '1', '1']);
+  assert.deepEqual(model.times[0], ['Flag to a proposal', '12.5 s', '–', '12.5 s']);
+  assert.deepEqual(model.followUps, [['activity stopped', '0', '1', '1']]);
+  assert.deepEqual(model.model[0], ['Calls', '4', '6', '10']);
+  assert.deepEqual(model.mostly, ['S1']);
+  assert.deepEqual(trendsModel(undefined).flags, []);
 });
 
 test('an option that may cut an unreviewed flow says so, and one that cuts none says nothing', () => {

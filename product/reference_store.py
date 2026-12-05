@@ -48,7 +48,7 @@ AUTONOMY_KEYS = {"eligible_actions", "review_due", *AUTONOMY_LIMITS}
 CONTAIN_FIRST = "contain_first_rules"
 # A detection rule's shape (product/detection/rules.py checks it against its connector's checks).
 RULE_KEYS, RULE_OPTIONAL_KEYS = {"id", "kind", "title", "match", "summary"}, {"check", "threshold", "techniques",
-                                                                                  "after"}
+                                                                                  "after", "except"}
 
 RecordCheck = Callable[[dict[str, Any]], None]
 
@@ -88,6 +88,13 @@ def _detection_rules(value: Any) -> bool:
             if "techniques" in rule:
                 technique_tags(rule["techniques"], where=f"Rule {rule['id']}")
         except ValueError:
+            return False
+        exceptions = rule.get("except")  # USE-5 (D76): the exact matches the reviewed baseline expects
+        if exceptions is not None and (
+                type(exceptions) is not list or not 1 <= len(exceptions) <= 20
+                or not all(type(item) is dict and 1 <= len(item) <= 8
+                           and all(type(path) is str and re.fullmatch(r"[a-z_]{1,40}(\.[a-z_]{1,40})?", path)
+                                   and simple(item[path]) for path in item) for item in exceptions)):
             return False
         for path, expected in rule["match"].items():
             values = expected if type(expected) is list else [expected]

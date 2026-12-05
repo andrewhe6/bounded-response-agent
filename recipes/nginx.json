@@ -1,0 +1,54 @@
+{
+  "recipe_version": 1,
+  "name": "nginx",
+  "title": "nginx",
+  "images": [
+    "nginx",
+    "nginxinc/nginx-unprivileged"
+  ],
+  "log": {
+    "requests": "access"
+  },
+  "health": {
+    "port": 80,
+    "path": "/"
+  },
+  "standard": [
+    "repeated_refused_requests"
+  ],
+  "rules": [
+    {
+      "kind": "alert",
+      "title": "requests for files a site never serves",
+      "match": {
+        "event_type": "http_request",
+        "detail.path": [
+          "/.env",
+          "/.git/config",
+          "/.git/HEAD",
+          "/.aws/credentials",
+          "/.htpasswd",
+          "/server-status",
+          "/phpinfo.php",
+          "/config.php.bak"
+        ]
+      },
+      "threshold": {
+        "count": 3,
+        "seconds": 60,
+        "by": "detail.client"
+      },
+      "summary": "{repeat_count} requests for files like {detail.path} from {detail.client} within {repeat_seconds} s",
+      "techniques": [
+        "T1595.003"
+      ]
+    }
+  ],
+  "protected": {
+    "client": [
+      "127.0.0.1",
+      "::1"
+    ]
+  },
+  "notes": "The official image writes the combined access format to its output. The unprivileged image listens on 8080: correct the health URL attach proposes."
+}

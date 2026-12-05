@@ -1,0 +1,40 @@
+{
+  "recipe_version": 1,
+  "name": "gitea",
+  "title": "Gitea",
+  "images": [
+    "gitea/gitea"
+  ],
+  "log": {
+    "logins": [
+      {
+        "outcome": "denied",
+        "regex": "Failed authentication attempt for (?P<user>[A-Za-z0-9._@-]{1,40}) from (?P<address>[0-9A-Fa-f.:]{2,45}?)(?::\\d{1,5})?: "
+      }
+    ],
+    "requests": [
+      "router: completed (?P<method>[A-Z]{3,10}) (?P<path>SKIP/[^\\s?]{0,199})\\S* for (?P<client>[0-9A-Fa-f.:]{2,45}?)(?::\\d{1,5})?, (?P<status>STATUS)(?!\\d)"
+    ]
+  },
+  "health": {
+    "port": 3000,
+    "path": "/api/healthz"
+  },
+  "standard": [
+    "repeated_failed_logins",
+    "one_account_many_addresses",
+    "repeated_refused_requests"
+  ],
+  "rules": [],
+  "protected": {
+    "client": [
+      "127.0.0.1",
+      "::1"
+    ],
+    "account": [
+      "admin",
+      "gitea_admin"
+    ]
+  },
+  "notes": "Gitea writes a failed sign-in as a line of its own, and each request as a router line. A failed web sign-in answers 200, so the sign-in line, not the status, says it failed."
+}

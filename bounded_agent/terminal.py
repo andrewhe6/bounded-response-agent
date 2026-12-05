@@ -432,6 +432,8 @@ def status(say: Callable[[str], None] = print, *, connect: Callable[[Attached], 
         say("  ".join(parts))
         if row["notice"]:
             say(f"  {row['notice']}")
+        for item in row.get("blockers") or []:  # USE-2: what keeps it from acting, and the one command that fixes it
+            say(f"  not {item['stops']}: {item['words']}. Fix: {item['fix']}")
         timed = timing_line(row.get("timing"))
         if timed:
             say(f"  {timed}")

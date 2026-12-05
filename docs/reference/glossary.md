@@ -82,6 +82,7 @@ An instance runs one loop. Each part of it is a **stage**.
 | **quiet period** | The 30 seconds without a flag before an undo is proposed. |
 | **settled** | Said of flagged activity that has stopped changing, so an analysis can start. |
 | **echo** | Activity that a control has already stopped. It needs no analysis. |
+| **marked expected** | Said of a flag a person called normal (USE-5). It changes nothing by itself; it only leads to a suggested **exception**. |
 | **incident** | One case, from its first flag to its close. Its **status** goes from Flagged to Undone. |
 
 ## Analysis
@@ -161,6 +162,7 @@ An instance runs one loop. Each part of it is a **stage**.
 | **manifest** | What Bounded Response knows about a system: its actions, rules, counters and wording. |
 | **reference** | The reviewed records beside it: the baseline, the policy and the assets. |
 | **baseline** | What is normal for the system. |
+| **exception** | An exact match in a rule's reviewed `except` list: an event it names isn't flagged by that rule. Added only through the review. |
 | **policy** | Which actions are allowed, which need approval, and the automatic limits. |
 | **draft** | Not reviewed yet. It never counts. |
 | **review** | You read a draft. |

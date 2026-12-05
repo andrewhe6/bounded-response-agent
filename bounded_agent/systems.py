@@ -56,6 +56,7 @@ class Attached:
     log_services: list[str] = field(default_factory=list)
     autostart: bool = False         # Q21c: its instance starts when the person logs in
     overridden: bool = False        # FIX-8: its project ran with an override attach wrote, when it was attached
+    recipes: dict[str, str] = field(default_factory=dict)  # USE-4 (D76): each service a reviewed recipe reads
 
     @property
     def folder(self) -> Path:

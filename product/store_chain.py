@@ -25,7 +25,7 @@ def history_verdict(path: Path, secret: bytes | None = None) -> chain.Verdict:
             names = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
             if "decisions" not in names:
                 return chain.Verdict("absent")
-            records = dict(db.execute("SELECT decision_id, record FROM decisions").fetchall())
+            records = chained(db)
             row = db.execute("SELECT value FROM settings WHERE key = ?", (CHAIN_HEAD,)).fetchone()
             if "decision_chain" not in names or row is None:
                 return chain.Verdict("unsigned", 0, "", "no chain yet: the instance begins one with the records it "
@@ -35,6 +35,14 @@ def history_verdict(path: Path, secret: bytes | None = None) -> chain.Verdict:
     except sqlite3.Error as error:
         return chain.Verdict("broken", 0, "the store", f"it can't be read ({type(error).__name__})")
     return chain.verify_entries(entries, records, _load(row[0]), "decisions", secret)
+
+
+def chained(db: sqlite3.Connection) -> dict[str, str]:
+    """What the chain covers: each decision's record, and each mark's (USE-5), by ID."""
+    records = dict(db.execute("SELECT decision_id, record FROM decisions").fetchall())
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'expected_marks'").fetchone():
+        records.update(db.execute("SELECT mark_id, record FROM expected_marks").fetchall())
+    return records
 
 
 class StoreChain(StoreParts):
@@ -50,6 +58,10 @@ class StoreChain(StoreParts):
         for decision_id, text in db.execute("SELECT decision_id, record FROM decisions ORDER BY created_at, rowid"
                                             ).fetchall():
             head = self._chain_add(db, head, decision_id, "existing", chain.record_digest(text), keep=False)
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'expected_marks'").fetchone():
+            for mark_id, text in db.execute("SELECT mark_id, record FROM expected_marks ORDER BY created_at, rowid"
+                                            ).fetchall():
+                head = self._chain_add(db, head, mark_id, "existing", chain.record_digest(text), keep=False)
         return self._keep_head(db, head)
 
     def _chain_add(self, db: sqlite3.Connection, head: dict[str, Any], decision_id: str, kind: str, digest: str,
@@ -75,7 +87,8 @@ class StoreChain(StoreParts):
     def _trim_chain(db: sqlite3.Connection, head: dict[str, Any]) -> dict[str, Any]:
         """Drop the oldest entries, up to the first that is still a kept record's last; the base moves on."""
         kept_last = db.execute("SELECT MIN(last) FROM (SELECT MAX(seq) AS last FROM decision_chain WHERE decision_id "
-                               "IN (SELECT decision_id FROM decisions) GROUP BY decision_id)").fetchone()[0]
+                               "IN (SELECT decision_id FROM decisions UNION SELECT mark_id FROM expected_marks) "
+                               "GROUP BY decision_id)").fetchone()[0]
         first = db.execute("SELECT MIN(seq) FROM decision_chain").fetchone()[0]
         cut = min(kept_last - 1 if kept_last else head["count"], first + head["count"] - CHAIN_LIMIT // 2)
         row = db.execute("SELECT digest FROM decision_chain WHERE seq = ?", (cut,)).fetchone()
@@ -94,8 +107,7 @@ class StoreChain(StoreParts):
         head = self._chain_head(db)
         entries = db.execute("SELECT seq, decision_id, kind, record_digest, prev, digest FROM decision_chain "
                              "ORDER BY seq").fetchall()
-        records = dict(db.execute("SELECT decision_id, record FROM decisions").fetchall())
-        return chain.verify_entries(entries, records, head, "decisions", self._seal)
+        return chain.verify_entries(entries, chained(db), head, "decisions", self._seal)
 
     def reseal_history(self) -> dict[str, Any] | None:
         """After a person looked at a broken history: its records, as they are, begin a new chain."""

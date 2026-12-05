@@ -111,6 +111,8 @@ keep the computer's clock synchronized.
 - The Proposal card, the inbox, `bounded-agent requests` and the hub: what came of it before.
 - The dashboard's **History** tab: every decision and its record. The **System** tab: policy suggestions.
 - `bounded-agent history <system>`, and `--export FILE` for JSONL.
+- An incident's report, and flags marked expected with the baseline additions they suggest:
+  [everyday use](../guides/everyday.md) (USE-3, USE-5).
 
 ## Code and tests
 
@@ -122,6 +124,8 @@ keep the computer's clock synchronized.
 | The store's tables | `product/agent_store.py` |
 | The command | `bounded_agent/history.py` |
 | Replay and scorecard | `product/replay.py`; `dev/scorecard.py`, `tests/support/scorecard.py` |
+| Flags marked expected | `product/expected.py`; `webapp/everyday.py`; `tests/core/test_expected.py`, `tests/webapp/test_expected_flags.py` |
+| Incident reports | `product/report.py`; `webapp/overview.py`, `bounded_agent/terminal_views.py`; `tests/core/test_report.py`, `tests/program/test_report_command.py` |
 | Tests | `tests/core/test_decision_history.py`, `tests/webapp/test_history.py`, `tests/webapp/test_precedents.py`, `tests/program/test_history_command.py`, `tests/systems/test_scorecard.py` |
 
 ## Related docs

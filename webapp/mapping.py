@@ -129,7 +129,7 @@ class Mapping(Stage):
     async def run_mapping(self) -> None:
         """Capture, build the graph, run the Mapper agent within its budget, and write the draft."""
         state = self.mapper_state
-        budget = RunBudget(mapper.MAPPER_CALLS, mapper.MAPPER_TOKENS)
+        budget = RunBudget(mapper.MAPPER_CALLS, mapper.MAPPER_TOKENS, on_spend=self.count_model_use)
         try:
             evidence = await self.connector.capture(watch_loop.AUTO_MINUTES)
             graph = flowgraph.from_capture(self.connector, evidence, self.watch.last_metrics, self.watch.last_runtime)

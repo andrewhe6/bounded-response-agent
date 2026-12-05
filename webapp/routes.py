@@ -27,6 +27,7 @@ from webapp.answers import Answers
 from webapp.contain import Contain
 from webapp.side import SideBySide
 from webapp.autonomy_wiring import AutonomyWiring
+from webapp.everyday import Everyday
 from webapp.execution import Execution
 from webapp.follow_up import FollowUp
 from webapp.history import DecisionHistory
@@ -78,7 +79,7 @@ def static_files() -> dict[str, Path]:
 
 
 class Dashboard(Answers, SideBySide, Contain, Analysis, Review, Execution, Restore, WatchWiring, AutonomyWiring, Mapping, Overview, Inbox, Pause,
-                FollowUp, DecisionHistory, State):
+                FollowUp, DecisionHistory, Everyday, State):
     """One dashboard app: the shared state with every stage's behavior."""
 
     def __init__(self, app: Any, port: int, watch_loop: bool, connector: Any, mcp: Any) -> None:
@@ -105,6 +106,10 @@ class Dashboard(Answers, SideBySide, Contain, Analysis, Review, Execution, Resto
                 Route("/api/overview", self.overview),
                 Route("/api/incidents", self.incidents_list),
                 Route("/api/incidents/{incident_id}", self.incident_detail),
+                Route("/api/incidents/{incident_id}/report", self.incident_report_route),  # USE-3
+                Route("/api/expected", self.expected_list),  # USE-5
+                Route("/api/expected", self.expected_mark, methods=["POST"]),
+                Route("/api/trends", self.trends_route),  # USE-6
                 Route("/api/history", self.history_list),
                 Route("/api/history/export", self.history_export),
                 Route("/api/history/{decision_id}", self.history_detail),

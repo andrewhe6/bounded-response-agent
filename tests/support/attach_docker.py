@@ -41,8 +41,10 @@ class FakeDocker:
     lines (`docker compose logs`, Q18c), answered."""
 
     def __init__(self, project_dir: Path, ports: dict[str, list[dict]], labels: dict | None = None,
-                 logs: dict[str, list[str]] | None = None, name: str = "notes-demo") -> None:
+                 logs: dict[str, list[str]] | None = None, name: str = "notes-demo",
+                 images: dict[str, str] | None = None) -> None:
         self.project_dir, self.ports, self.labels, self.logs, self.name = project_dir, ports, labels or {}, logs or {}, name
+        self.images = images or {}  # USE-4: a service's image, which a recipe may match
         self.commands: list[list[str]] = []
         project_dir.mkdir(parents=True, exist_ok=True)
 
@@ -59,7 +61,7 @@ class FakeDocker:
             return subprocess.CompletedProcess(command, 0, "".join(f"{service}-1  | {line}\n"
                                                                     for line in self.logs.get(service, [])), "")
         if command[:2] == ["docker", "compose"] and command[-3:] == ["config", "--format", "json"]:
-            services = {name: {"image": f"{name}:local", "ports": ports, "environment": {"DB_PASSWORD": APP_PASSWORD},
+            services = {name: {"image": self.images.get(name, f"{name}:local"), "ports": ports, "environment": {"DB_PASSWORD": APP_PASSWORD},
                                "networks": {"default": None}, "labels": self.labels.get(name, {}),
                                "healthcheck": {"test": ["CMD", "curl", "-f", "http://localhost:8000/health"]}}
                         for name, ports in self.ports.items()}

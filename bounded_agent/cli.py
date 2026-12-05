@@ -217,6 +217,25 @@ def parser() -> argparse.ArgumentParser:
         if extra:
             viewing.add_argument(extra, nargs="?")
         folder_options(viewing, runtime=False)
+    reporting = commands.add_parser("report", help="an incident's report, as Markdown or JSON (the newest incident's "
+                                                   "when none is named)")
+    reporting.add_argument("system")
+    reporting.add_argument("incident", nargs="?", metavar="INC-ID")
+    reporting.add_argument("--json", action="store_true", help="JSON instead of Markdown")
+    reporting.add_argument("--output", type=Path, metavar="FILE", help="write it to FILE instead of printing it")
+    folder_options(reporting, runtime=False)
+    marking = commands.add_parser("expected", help="mark a flag of the run's evidence as expected (it changes nothing by "
+                                                   "itself), or list the marks and the baseline additions they suggest")
+    marking.add_argument("system")
+    marking.add_argument("event_id", nargs="?", metavar="EVENT-ID", help="the flagged event's ID")
+    marking.add_argument("--reason", help="why it is normal, in at most 300 characters (asked when missing)")
+    folder_options(marking, runtime=False)
+    trending = commands.add_parser("trends", help="over days: flags by rule, how requests ended, the times, the "
+                                                  "follow-ups and the model's use")
+    trending.add_argument("system")
+    trending.add_argument("--days", type=int, default=7, metavar="N", help="how many days, up to today (default: 7, "
+                                                                            "at most 90)")
+    folder_options(trending, runtime=False)
     drafting = commands.add_parser("policy", help="its policy's editable values, or a draft of them (review pins it)")
     drafting.add_argument("system")
     drafting.add_argument("--set", action="append", default=[], metavar="FIELD=VALUE",
@@ -390,6 +409,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     if command == "policy":
         from bounded_agent import terminal_views
         return terminal_views.policy(args.system, args.set)
+    if command == "expected":
+        from bounded_agent import terminal_views
+        return terminal_views.expected(args.system, args.event_id, args.reason, asker=asker_for(args))
+    if command == "trends":
+        from bounded_agent import terminal_views
+        return terminal_views.trends(args.system, args.days)
+    if command == "report":
+        from bounded_agent import terminal_views
+        return terminal_views.report(args.system, args.incident, as_json=args.json, output=args.output)
     if command in {"incidents", "evidence", "audit", "usage", "suggestions"} or (command == "map" and args.show):
         from bounded_agent import terminal_views
         if command == "incidents":
@@ -453,6 +481,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     if port is None:
         record = attached(args.system) if args.system else None
         port = record.port if record and record.port else 8000
+    else:
+        from bounded_agent import systems
+        try:
+            record = systems.load(args.system) if args.system else None
+        except ValueError:
+            record = None
+    if record is not None and not os.environ.get(paths.START_ENV):
+        from bounded_agent import why
+        start = why.start_command(record)  # USE-2: shown where the system doesn't answer, never run
+        if start:
+            os.environ[paths.START_ENV] = start
     return serve(port)
 
 

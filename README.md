@@ -133,7 +133,9 @@ bounded-agent review <system>              # the review again, later: one confir
 2. **Review**, straight after at a terminal, shows the draft and asks one question: **Let Bounded Response
    act?** `--yes` takes every default and stops before the review.
 
-The [attach guide](docs/guides/attach.md) walks through each step.
+For nginx, Apache httpd, Gitea, Keycloak and WordPress, attach uses a reviewed recipe that says how to read the app's
+lines, which rules fit and what never to act on; it says when it does, and a Compose label still wins. The [attach
+guide](docs/guides/attach.md) walks through each step.
 
 ## Every day
 
@@ -147,7 +149,10 @@ The [attach guide](docs/guides/attach.md) walks through each step.
 | `bounded-agent mode <system>`, `analyze <system>`, `map <system>` | Its mode, an analysis now, a new map: what the dashboard's buttons do |
 | `bounded-agent disable <system>`, `enable <system>` | Disable an instance in place (it offers to undo what it left), or enable it |
 | `bounded-agent start <system>`, `stop <system>`, `autostart on\|off <system>` | Start or stop one instance; whether it starts when you log in |
-| `bounded-agent check <system>` | Check its setup; it says how to fix each problem and prints no secret |
+| `bounded-agent check <system>` | Check its setup and say why it isn't watching, analyzing or acting, each with the one command that fixes it; it prints no secret |
+| `bounded-agent report <system> [<incident>]` | An incident's report, in Markdown or `--json`: what was flagged, what each agent found, who decided and what ran |
+| `bounded-agent expected <system> <event-id> --reason TEXT`, `suggestions <system>` | Mark a flag as normal; it changes nothing until you add the baseline exception it suggests and review it |
+| `bounded-agent trends <system> [--days N]` | Over days: flags by rule, how requests ended, how long answers took, and the model's calls and tokens |
 | `bounded-agent detach <system>` | Stop its instance and, after asking, remove its settings |
 
 In the dashboard, **Stage** names the stage of the loop, the bar at the top says what the instance is doing, and **YOUR

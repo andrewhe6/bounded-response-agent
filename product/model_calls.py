@@ -11,7 +11,7 @@ from contextvars import ContextVar
 from dataclasses import replace
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Callable
 
 if TYPE_CHECKING:
     from product.investigation import InvestigationSettings
@@ -94,8 +94,10 @@ class RunBudget:
     one that failed) counts as 25,000 tokens and is flagged as an accounting gap.
     """
 
-    def __init__(self, calls: int = RUN_CALLS, tokens: int = RUN_TOKENS) -> None:
+    def __init__(self, calls: int = RUN_CALLS, tokens: int = RUN_TOKENS,
+                 on_spend: Callable[[int, int], None] | None = None) -> None:
         self.call_limit, self.token_limit = calls, tokens
+        self.on_spend = on_spend  # USE-6: each call's tokens, for the day's counts
         self.calls = self.tokens = self.gaps = 0
         self.cached = 0  # SPEED-3b: input tokens the provider's prompt cache served
         self.last_input: int | None = None
@@ -109,6 +111,15 @@ class RunBudget:
         return True
 
     def record(self, response: Any) -> None:
+        before = self.tokens
+        self._record(response)
+        if self.on_spend is not None:
+            try:
+                self.on_spend(1, self.tokens - before)
+            except Exception:  # noqa: BLE001 - counting never stops an analysis
+                pass
+
+    def _record(self, response: Any) -> None:
         usage = getattr(response, "usage", None)
         given, taken = getattr(usage, "input_tokens", None), getattr(usage, "output_tokens", None)
         if type(given) is int and given >= 0 and type(taken) is int and taken >= 0:

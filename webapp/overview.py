@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from starlette.requests import Request
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, Response
 
 from product import policy_draft, techniques
 from product.integration import served_system
@@ -97,6 +97,8 @@ class Overview(Stage):
         log = [entry for entry in watch.log if log_after is None or entry["seq"] > log_after]
         if log_after is None:
             log = log[-LOG_DEFAULT:]
+        described, autonomy_now, records = (self.connector.describe(watch.last_scan, watch.problem),
+                                            self.autonomy_view(), self.records_view())
         return JSONResponse({
             "server_time": now.isoformat(),
             "paused": getattr(self, "paused", False),
@@ -106,7 +108,8 @@ class Overview(Stage):
                        "components": deepcopy((watch.components or {}).get("components")),
                        "traffic": deepcopy((watch.components or {}).get("traffic")),
                        "business_per_minute": watch.rate_per_minute(), "flagged": self.flagged()},
-            "connector": self.connector.describe(watch.last_scan, watch.problem),
+            "connector": described,
+            "readiness": self.readiness_view(described, autonomy_now, records),  # USE-2
             "served_system": served_system(self.connector).split("/")[-1],  # D71: the name the commands take
             "activity": watch.activity(snap),
             "watch": {"enabled": watch.enabled, "interval_seconds": watch.scan_seconds,
@@ -139,16 +142,50 @@ class Overview(Stage):
                           "authorized_by": self.executor_state.get("authorized_by"),
                           "result": deepcopy(self.executor_state.get("result"))},
             "restore": deepcopy(self.rollback_state), "inbox": {**self.inbox_view(), "plan": self.plan_view()},
-            "autonomy": self.autonomy_view(),
+            "autonomy": autonomy_now,
             "detection": self.detection_view(),
             "map": self.map_model(),
             "permanent_actions": permanence.permanent_actions(self.connector.catalog),  # DASH-12
             "flowmap": self.flowmap_view(),
             "operations": self.operations_view(),
             "history": self.history_view(),
-            "store": {**self.store.status(), "records": self.records_view(), "usage": self.usage_view()},
+            "expected": self.expected_view(),  # USE-5: marks and the baseline additions they suggest
+            "store": {**self.store.status(), "records": records, "usage": self.usage_view()},
             "log": deepcopy(log), "log_next": watch.log_seq,
         }, headers=NO_STORE)
+
+    def readiness_facts(self, described: dict[str, Any], autonomy_now: dict[str, Any],
+                        records: dict[str, Any]) -> dict[str, Any]:
+        """USE-2: what this instance knows of why it may not watch, analyze or act (product/readiness.py reads it)."""
+        watch, now = self.watch, self.watch.clock()
+        used = watch.ledger.used(now)
+        frees = (watch.ledger.entries[0][0] + watch.ledger.window).isoformat() if watch.ledger.entries else None
+        facts: dict[str, Any] = {
+            "disabled": bool(getattr(self, "paused", False)), "watch_on": watch.enabled is not False,
+            "problem": watch.problem, "model": deps.model_configured(),
+            "unhealthy": not watch.problem and (watch.last_scan or {}).get("healthy") is False,
+            "calls_used": used, "calls_cap": watch.settings.model_calls_per_hour, "calls_free_at": frees,
+            "mode": autonomy_now.get("mode"), "write_block": autonomy_now.get("write_block"),
+            "chain_broken": list(records.get("broken") or [])}
+        for key in ("pin_problem", "shipped", "control_token"):
+            if key in described:
+                facts[key] = described[key]
+        if autonomy_now.get("eligible_actions"):
+            facts.update(automatic_used=autonomy_now.get("used"), automatic_limit=autonomy_now.get("limit"),
+                         automatic_frees_at=autonomy_now.get("budget_frees_at"))
+        if described.get("actions") == 0:
+            facts["no_actions"] = True
+        return facts
+
+    def readiness_view(self, described: dict[str, Any], autonomy_now: dict[str, Any],
+                       records: dict[str, Any]) -> dict[str, Any]:
+        """USE-2: what keeps this instance from watching, analyzing or acting, each with the one command that fixes it."""
+        import os
+        from product import paths, readiness
+        system = served_system(self.connector).split("/")[-1]
+        found = readiness.blockers(self.readiness_facts(described, autonomy_now, records), system,
+                                   start=os.environ.get(paths.START_ENV) or None)
+        return {"blockers": [item.view() for item in found], "summary": readiness.summary(found)}
 
     def records_view(self) -> dict[str, Any]:
         """H4 (T50): whether the journals and the decision history are the ones their chains record; checked at
@@ -339,6 +376,39 @@ class Overview(Stage):
         return JSONResponse({**incident, "decisions": decisions,
                              "permanent": permanence.applied(self.connector.catalog, incident)},
                             headers=NO_STORE)
+
+    def incident_report(self, incident_id: str) -> dict[str, Any] | None:
+        """USE-3: the incident's report (product/report.py), from Bounded Response's own records; None if unknown."""
+        from product import report
+        incident = self.incidents.get(incident_id)
+        if incident is None:
+            return None
+        decisions = [item for item in self.store.decisions() or [] if item.get("incident_id") == incident["incident_id"]]
+        try:
+            kept = deps.RuntimeJournal().tail("reports", 100)  # the most a journal read returns
+        except (OSError, ValueError):
+            kept = []
+        wanted = set((incident.get("refs") or {}).get("reports") or [])
+        return report.build(incident, decisions, system=served_system(self.connector).split("/")[-1],
+                            now=datetime.now(timezone.utc), reports=[item for item in kept if item.get("report_id") in wanted],
+                            reviewed_map=self.reviewed_map(), candidates=self.rollback_state.get("candidates") or [])
+
+    async def incident_report_route(self, request: Request) -> Any:
+        """USE-3: `GET /api/incidents/{id}/report?format=md|json` as a download; `report <system>` reads the same."""
+        if not self.authorized(request):
+            return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
+        from product import report
+        wanted = request.query_params.get("format", "md")
+        if wanted not in {"md", "json"}:
+            return JSONResponse({"error": "format is md or json."}, status_code=400)
+        found = self.incident_report(request.path_params.get("incident_id", ""))
+        if found is None:
+            return JSONResponse({"error": "Unknown incident."}, status_code=404)
+        name = f"{found['system']}-{found['incident']['incident_id']}-report.{wanted}"
+        body, media = ((report.as_json(found), "application/json") if wanted == "json"
+                       else (report.markdown(found), "text/markdown; charset=utf-8"))
+        return Response(body, media_type=media, headers={"Content-Disposition": f'attachment; filename="{name}"',
+                                                         "Cache-Control": "no-store"})
 
     async def audit(self, request: Request) -> Any:
         """The newest audit entries, newest first: all, or one proposal's, or one incident's."""

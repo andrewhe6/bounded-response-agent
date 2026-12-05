@@ -70,8 +70,13 @@ def read_secret(path: str) -> str:
     return token
 
 
+NOT_JSON = object()  # an answer whose body isn't JSON: only a health poll accepts it
+
+
 def http_json(method: str, url: str, token: str | None, body: Any = None, timeout: float = 5) -> tuple[int, Any]:
-    """One call to the app on the project's internal network: (status, parsed JSON or None)."""
+    """One call to the app on the project's internal network: (status, parsed JSON or None). An answer that isn't
+    JSON keeps its status with NOT_JSON: a web server's page at its health URL is up (USE-4's live check), while an
+    admin call or a control's state read refuses it (`Adapter._app`)."""
     data = None if body is None else json.dumps(body).encode()
     headers = {"Content-Type": "application/json", **({"Authorization": f"Bearer {token}"} if token else {})}
     request = urllib.request.Request(url, data=data, method=method, headers=headers)
@@ -79,7 +84,10 @@ def http_json(method: str, url: str, token: str | None, body: Any = None, timeou
     try:
         with opener.open(request, timeout=timeout) as response:
             raw = response.read(256 * 1024)
-            return response.status, json.loads(raw) if raw else None
+            try:
+                return response.status, json.loads(raw) if raw else None
+            except ValueError:
+                return response.status, NOT_JSON
     except urllib.error.HTTPError as error:
         return error.code, None
     except (OSError, ValueError):
@@ -244,14 +252,14 @@ class Adapter:
                 _call(spec[key])
 
         def switch(on: bool) -> None:
-            status, _ = self.call(**self._request(spec["apply" if on else "lift"]))
+            status, _ = self._app(**self._request(spec["apply" if on else "lift"]))
             if not 200 <= status < 300:
                 raise Refused("app_refused")
 
         state = None
         if spec["kind"] != "repair":
             def state() -> bool:
-                status, answer = self.call(**self._request(spec["state"]))
+                status, answer = self._app(**self._request(spec["state"]))
                 if status != 200:
                     raise ValueError("The app's control state is unavailable.")
                 return _dig(answer, spec["state"].get("field", "")) == spec["state"].get("equals", True)
@@ -273,14 +281,14 @@ class Adapter:
         temporary = spec.get("max_duration_seconds") is not None
 
         def switch(on: bool, target: str, parameters: dict[str, int]) -> None:
-            status, _ = self.call(**self._request(spec["apply" if on else "lift"], target, parameters))
+            status, _ = self._app(**self._request(spec["apply" if on else "lift"], target, parameters))
             if not 200 <= status < 300:
                 raise Refused("app_refused")
             if temporary:
                 self._keep_temporary(spec["name"], target, on)
 
         def state(target: str) -> bool:
-            status, answer = self.call(**self._request(spec["state"], target))
+            status, answer = self._app(**self._request(spec["state"], target))
             if status != 200:
                 raise ValueError("The app's control state is unavailable.")
             return _dig(answer, spec["state"].get("field", "")) == spec["state"].get("equals", True)
@@ -314,9 +322,15 @@ class Adapter:
                           (left.items() if type(left) is dict else ()) if name in actions and type(targets) is list}
         for name, targets in list(self.temporary.items()):
             for target in list(targets):
-                status, _ = self.call(**self._request(actions[name]["lift"], target))
+                status, _ = self._app(**self._request(actions[name]["lift"], target))
                 if 200 <= status < 300:
                     self._keep_temporary(name, target, False)
+
+    def _app(self, **request: Any) -> tuple[int, Any]:
+        """An admin call, a control's state read or a probe: an answer that isn't JSON is no answer (status 0), so a
+        page from a proxy or an error handler never reads as a control applied, lifted or in place."""
+        status, answer = self.call(**request)
+        return (0, None) if answer is NOT_JSON else (status, answer)
 
     def _request(self, spec: dict[str, Any], target: str | None = None,
                  parameters: dict[str, int] | None = None) -> dict[str, Any]:
@@ -327,7 +341,7 @@ class Adapter:
 
     def _prober(self, spec: dict[str, Any]) -> Callable[[], str]:
         def run() -> str:
-            status, answer = self.call(**self._request(spec["call"]))
+            status, answer = self._app(**self._request(spec["call"]))
             outcome = _dig(answer, spec["call"].get("field", "outcome")) if status == 200 else "failed"
             return outcome if outcome in {"allowed", "denied", "failed"} else "failed"
         return run

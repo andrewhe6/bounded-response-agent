@@ -23,6 +23,7 @@ import { renderPipeline } from './pipeline.js';
 import { renderSteps } from './steps.js';
 import { addLog, logCursor, setupActivity, tickTerminal } from './tabs/activity.js';
 import { loadAudit } from './tabs/audit.js';
+import { loadTrends } from './tabs/trends.js';
 import { highlight, loadEvidence } from './tabs/evidence.js';
 import { loadHistory, setupHistory } from './tabs/history.js';
 import { loadModelUse } from './tabs/model.js';
@@ -69,7 +70,7 @@ const now = async (data) => {  // DASH-12: the incident list, and an incident be
   renderBoard(data, chosenIncident());
   renderDrawer(data, { refresh: true });
 };
-const VIEWS = { now, history: loadHistory, evidence: loadEvidence, audit: loadAudit, controls: system, policy: system,
+const VIEWS = { now, history: loadHistory, evidence: loadEvidence, audit: loadAudit, trends: loadTrends, controls: system, policy: system,
   map: system, model: loadModelUse, connection: system };
 let overview = null;
 let activeView = 'now';
@@ -387,7 +388,7 @@ function setupViews() {
     const found = viewFor(link.getAttribute('href'));
     selectView(found.view, { part: found.part });
   });
-  for (const input of document.querySelectorAll('#view-evidence input, input[name="audit-filter"]')) {
+  for (const input of document.querySelectorAll('#view-evidence input, input[name="audit-filter"], #trends-days')) {
     input.addEventListener('change', () => { viewLoaded = 0; refreshView(); });
   }
 }

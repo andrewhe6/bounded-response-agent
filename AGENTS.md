@@ -177,7 +177,8 @@ this section, these boundaries hold as written.
   and, to propose a log format, `docker compose logs --no-color --tail 50 <service>` (D38); setup's offer to
   attach, on a first install, runs only `docker compose ls`. They run on this computer's engine, never from a
   container, and attach keeps only a project's services, loopback ports, health checks, networks and labels,
-  never its environment, and of the logs only a count of the lines a format reads. A Compose label
+  never its environment, and of the logs only a count of the lines a format reads; a service's image name it
+  reads only to match a reviewed recipe, which adds no action, automatic action or pin (D76). A Compose label
   (`bounded-response.attach`) says only how a service attaches: it never adds an action, an automatic action
   or a pin, and one that names anything but a loopback port the service publishes (with, beside it, the
   control program that runs in that service, D67) or a log format is ignored.

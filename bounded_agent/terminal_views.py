@@ -177,6 +177,59 @@ def suggestions(system: str, say: Say = print, *, agent: Agent | None = None) ->
     for item in found[:40]:
         say(f"{item.get('action')}: {item.get('words', '')}; to consider: {item.get('change', '')}"
             + (" (needs a decision)" if item.get("decision") else ""))
+    additions(system, data.get("expected") or {}, say)
+    return 0
+
+
+def additions(system: str, view: dict[str, Any], say: Say) -> None:
+    """USE-5: the baseline additions the flags marked expected suggest; a person's review pins one."""
+    found = view.get("suggestions") or []
+    if not view.get("available", True):
+        say(view.get("why") or "The marks can't be read.")
+        return
+    if not found:
+        say("No baseline addition: no flag is marked expected (bounded-agent expected <system> <event-id>).")
+        return
+    for item in found[:20]:
+        fields = ", ".join(f"{path}={value}" for path, value in (item.get("except") or {}).items())
+        marked = len(item.get("marks") or [])
+        if item.get("refused"):
+            say(f"{item.get('rule')}: not suggested, {item['refused']} ({fields}; {marked} mark(s))")
+            continue
+        say(f"{item.get('rule')}: add the exception {fields}; it would have left out {item.get('left_out', 0)} flag(s) "
+            f"in the last {item.get('window_minutes')} minutes; {marked} mark(s)")
+        say(f"  to the rule's except list in its reviewed baseline: {json.dumps(item.get('change'))}; then "
+            f"bounded-agent review {system}")
+
+
+def expected(system: str, event_id: str | None = None, reason: str | None = None, say: Say = print, *,
+             asker: Any = None, agent: Agent | None = None) -> int:
+    """USE-5: `expected <system> [<event-id>] [--reason TEXT]`: mark one flag of the run's evidence as expected, or list
+    the marks and the baseline additions they suggest. A mark changes nothing by itself."""
+    agent = _agent(system, say, agent)
+    if agent is None:
+        return 1
+    if event_id is None:
+        data = _read(agent, "/api/expected", say)
+        if data is None:
+            return 1
+        for item in (data.get("marks") or [])[:40]:
+            say(f"{str(item.get('created_at', ''))[:19].replace('T', ' ')}  {item.get('mark_id')}  {item.get('event_id')} "
+                f"({item.get('rule')}) from the {item.get('source')}: {item.get('reason')}")
+        additions(system, data, say)
+        return 0
+    if reason is None and asker is not None:
+        reason = asker.text("reason", f"Why is {event_id} normal?", default="") or None
+    if not reason:
+        say("Give a reason: --reason TEXT (why this flag is normal).")
+        return 1
+    status, reply = agent.call("POST", "/api/expected", {"event_id": event_id, "reason": reason})
+    if status != 200 or type(reply) is not dict:
+        say(f"Not marked: {(reply or {}).get('error', 'Bounded Response refused it.') if type(reply) is dict else status}")
+        return 1
+    mark = reply.get("mark") or {}
+    say(f"{mark.get('event_id')} ({mark.get('rule')}) marked expected as {mark.get('mark_id')}. {reply.get('message', '')}")
+    additions(system, reply, say)
     return 0
 
 
@@ -240,4 +293,60 @@ def policy(system: str, sets: list[str] | None = None, say: Say = print, *, agen
         say(f"the draft changes (bounded-agent review {system} pins it):")
         for line in data["difference"]:
             say(f"  {line}")
+    return 0
+
+
+def report(system: str, incident: str | None = None, say: Say = print, *, as_json: bool = False,
+           output: Any = None, agent: Agent | None = None) -> int:
+    """USE-3: `report <system> [<incident>] [--json] [--output FILE]`: an incident's report (the newest incident's when
+    none is named), as Markdown or JSON, printed or written to FILE. The same route as the dashboard's download."""
+    from pathlib import Path
+
+    from product import report as reports
+
+    agent = _agent(system, say, agent)
+    if agent is None:
+        return 1
+    if incident is None:
+        listed = (_read(agent, "/api/incidents", say) or {}).get("incidents") or []
+        if not listed:
+            say("No incident yet.")
+            return 1
+        incident = str(listed[0].get("incident_id"))
+    data = _read(agent, f"/api/incidents/{incident}/report?format=json", say)
+    if data is None:
+        return 1
+    text = reports.as_json(data) if as_json else reports.markdown(data)
+    if output is None:
+        for line in text.rstrip("\n").splitlines():
+            say(line)
+        return 0
+    path = Path(output)
+    try:
+        path.write_text(text, encoding="utf-8", newline="\n")
+    except OSError as error:
+        say(f"Not written: {path} ({type(error).__name__}).")
+        return 1
+    say(f"{data['incident']['incident_id']}'s report: {path}")
+    return 0
+
+
+def trends(system: str, days: int = 7, say: Say = print, *, agent: Agent | None = None) -> int:
+    """USE-6: `trends <system> [--days N]`: over the last N days (7 by default, at most 90), flags by rule and series,
+    how requests ended, the times, the follow-ups, the model's use and the flags marked expected; the numbers the
+    dashboard and the hub show."""
+    from product import trends as found_trends
+
+    if not 1 <= days <= found_trends.MAX_DAYS:
+        say(f"--days is from 1 to {found_trends.MAX_DAYS}.")
+        return 1
+    agent = _agent(system, say, agent)
+    data = _read(agent, f"/api/trends?days={days}", say) if agent else None
+    if data is None:
+        return 1
+    if not data.get("available"):
+        say(data.get("why") or "The trends can't be read.")
+        return 1
+    for line in found_trends.lines(data):
+        say(line)
     return 0

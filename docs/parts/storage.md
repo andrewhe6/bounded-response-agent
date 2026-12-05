@@ -72,6 +72,7 @@ status` and the dashboard's Connection view show each part's size.
 | Flow graphs | The newest 4 runs |
 | Decisions | 1,000 (200 of continued monitoring), at most 180 days; never one that still counts against its option |
 | Kept captures | The newest 50 decisions', each 256 KiB compressed |
+| Flags marked expected; each day's counts | The newest 500, on the decision history's chain (USE-5); 400 days, never pruned with the records they count (USE-6) |
 | A JSON value | 256 KiB |
 | Folders | `BRA_RUNTIME_DIR`, `BRA_RUNTIME_ROOT`, `BRA_CONFIG_DIR` ([settings](../reference/settings.md)) |
 

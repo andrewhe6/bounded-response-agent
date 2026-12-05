@@ -19,6 +19,7 @@ missing. Two rules shape the layout:
 | `manifests/` | Shipped manifests, references and maps, pinned in `lock.json` |
 | `reference/` | The warehouse lab's reference and policy; `reference/attack/`, the vetted subset of ATT&CK and D3FEND |
 | `skills/` | The skills (D66): the reviewed instructions the agents that use a model read, pinned by digest |
+| `recipes/` | The reviewed attach recipes for well-known apps (USE-4, D76), pinned by digest in `bounded_agent/recipes.py` |
 | `templates/adapter/` | The adapter: code, Dockerfile, override and examples |
 | `deploy/` | The container image and its override |
 | `install/` | The installers |
@@ -86,6 +87,10 @@ missing. Two rules shape the layout:
 | `storage.py` | What the runtime folder keeps and how much; `agent.log`'s rotation (RUN-1) |
 | `aliases.py` | Aliases for client addresses, account names and document names, in what a model reads |
 | `reference_store.py` | Reads a reviewed reference |
+| `expected.py` | Flags marked expected, and the baseline additions they suggest (USE-5) |
+| `trends.py` | The trends over days, from each day's counts (USE-6) |
+| `report.py` | An incident's report, as JSON or Markdown, from Bounded Response's own records (USE-3) |
+| `readiness.py` | What keeps an instance from watching, analyzing or acting, and the one command that fixes each (USE-2) |
 | `policy_draft.py` | The policy editor's draft: what can change, the code's limits, the difference (DASH-8) |
 | `steps.py` | The agents' steps in words, from what trusted code records (DASH-2, D70) |
 | `timing.py` | Stage times: each incident's spans, what they add up to, and their words (SPEED-1) |
@@ -112,7 +117,8 @@ missing. Two rules shape the layout:
 | `pause.py` | Disable and enable; what is still in effect |
 | `watch_wiring.py` | What the watch may read and ask for |
 | `history.py` | The decision history's records, and its read routes |
-| `overview.py` | The page's read routes |
+| `overview.py` | The page's read routes; an incident's report (USE-3) |
+| `everyday.py` | Flags marked expected and the baseline additions they suggest (USE-5); each day's counts and the trends (USE-6) |
 | `permanence.py` | Which changes have no undo, and which undo the system no longer allows, for the page to mark (DASH-12) |
 | `mcp_tools.py` | The MCP server |
 
@@ -134,6 +140,8 @@ missing. Two rules shape the layout:
 | `draft_comparison.py` | The draft's comparison, from what the system declares and its recent events; the review adds it once confirmed (FIX-3) |
 | `review.py` | `review`: pins and lets Bounded Response act |
 | `verify_system.py` | `verify-system` |
+| `recipes.py` | The reviewed recipes for well-known apps: their pins, matching an image, how the adapter reads the app, what the draft gets (USE-4) |
+| `why.py` | What keeps an attached system's instance from acting, for `check`, `status` and the hub, running or not (USE-2) |
 | `agents.py` | Instances in the background |
 | `autostart.py` | Starting when you log in |
 | `history.py` | `history`: a system's decisions, and their export |

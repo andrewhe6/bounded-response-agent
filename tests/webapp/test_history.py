@@ -119,6 +119,8 @@ def test_continued_monitoring_is_a_decision_too(s, monkeypatch):
     item = decisions(s)[0]
     assert item["state"] == "monitoring" and item["action"] == "continue_monitoring" and item["caution"] is None
     assert s.app.state.store.capture(item["decision_id"]) is None  # no model weighed it
+    incidents = s.browser.get("/api/incidents").json()["incidents"]
+    assert item["incident_id"] == incidents[0]["incident_id"]  # USE-4's live check: its report had no decision
 
 
 def outcome_of(s, status, result, **state):

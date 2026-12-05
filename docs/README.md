@@ -9,6 +9,7 @@ Start with the [README](../README.md). Every word used here is in the
 | --- | --- |
 | [Install](guides/install.md) | Install, upgrade and uninstall Bounded Response |
 | [Attach a system](guides/attach.md) | Connect a system, review it, and let Bounded Response act |
+| [Everyday use](guides/everyday.md) | Why an instance isn't acting, incident reports, flags marked expected, and trends |
 | [Demos](guides/demo.md) | The sign-in app, the warehouse lab (and how to present it) and the document portal |
 | [The range](guides/range.md) | Try every part of the loop on one lab system, with any simulated technique |
 
@@ -74,6 +75,7 @@ line for each decision in force.
 - [0008](decisions/0008-tier-2.md): tier 2's build: agent contract 1.4.0, events as they arrive, and contain first
 - [0009](decisions/0009-permanent-changes.md): proposed: changes with no undo, never automatic, ranked last
 - [0010](decisions/0010-fix-gaps.md): what a flag that joined a waiting request is owed: analyzed again if it is rejected or expires
+- [0011](decisions/0011-everyday-use.md): what a recipe for a well-known app and a flag marked expected may change
 
 [CHECKLIST.md](../CHECKLIST.md) is the plan: open work only, by priority.
 
@@ -94,5 +96,6 @@ each old task ID went.
   [DEMO: the 10-minute demo, rehearsed live](releases/DEMO-rehearsal.md),
   [CODE: checks that find mistakes first](releases/CODE-health.md),
   [SPEED: stage times, before and after](releases/SPEED-timing.md),
-  [DASH: a dashboard that shows its work](releases/DASH-dashboard.md)
+  [DASH: a dashboard that shows its work](releases/DASH-dashboard.md),
+  [USE: everyday use](releases/USE-everyday.md)
 - [The scorecard](evaluation/scorecard.md): decisions with and without precedents, and prompt injection

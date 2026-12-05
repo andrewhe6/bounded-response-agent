@@ -49,8 +49,9 @@ from product.store_operations import StoreOperations
 from product.store_rows import MIGRATIONS, _dump, _load, _now, _short
 
 DEFAULT_PATH = paths.runtime_dir() / "agent.sqlite3"  # BRA_RUNTIME_DIR, else the clone's runtime/ (O2a)
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 11
 MAX_GRAPHS = 4                 # the newest runs' flow graphs kept
+DAILY_DAYS = 400               # USE-6: the days of counts kept
 MAX_INCIDENTS = 200            # the most a listing returns by default; RUN-1's `incidents_kept` prunes
 MAX_INCIDENT_EVENTS = 200      # per incident
 MAX_INCIDENT_STEPS = 160       # DASH-2: per incident, the newest kept
@@ -565,6 +566,64 @@ class AgentStore(StoreOperations, StoreChain):
         def work(db: sqlite3.Connection) -> dict[str, int]:
             return {table: int(db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]) for table in tables}
         return self._run({}, work)
+
+    # ----- flags marked expected (USE-5, D76), on the decision history's chain -----
+
+    def save_mark(self, record: dict[str, Any]) -> bool:
+        """Keep one mark, chained like a decision; past MAX_MARKS the oldest go, each pruning chained too."""
+        from product.expected import MAX_MARKS
+
+        def work(db: sqlite3.Connection) -> bool:
+            head = self._chain_head(db)
+            text = _dump(record)
+            db.execute("INSERT INTO expected_marks (mark_id, created_at, rule, record) VALUES (?, ?, ?, ?)",
+                       (record["mark_id"], record["created_at"], record["rule"], text))
+            gone = [row[0] for row in db.execute(
+                "SELECT mark_id FROM expected_marks WHERE mark_id NOT IN (SELECT mark_id FROM expected_marks "
+                "ORDER BY created_at DESC, rowid DESC LIMIT ?)", (MAX_MARKS,)).fetchall()]
+            for mark_id in gone:
+                db.execute("DELETE FROM expected_marks WHERE mark_id = ?", (mark_id,))
+                head = self._chain_add(db, head, mark_id, "pruned", "", keep=False)
+            head = self._chain_add(db, head, record["mark_id"], "saved", chain.record_digest(text), keep=False)
+            self._keep_head(db, head)
+            return True
+        return self._run(False, work) is True
+
+    def marks(self, limit: int = 500) -> list[dict[str, Any]] | None:
+        """The marks kept, newest first; None when they can't be read, or the chain is broken."""
+        def work(db: sqlite3.Connection) -> list[dict[str, Any]]:
+            rows = db.execute("SELECT record FROM expected_marks ORDER BY created_at DESC, rowid DESC LIMIT ?",
+                              (max(1, min(limit, 500)),)).fetchall()
+            found = [_load(row[0]) for row in rows]
+            if not all(type(item) is dict for item in found) or self._verify_chain(db).broken:
+                raise ValueError("A mark is unreadable, or the chain is broken.")
+            return found
+        return self._run(None, work)
+
+    # ----- each day's counts (USE-6) -----
+
+    def count_day(self, key: str, amount: int = 1, at: datetime | None = None) -> bool:
+        """Add `amount` to one of the day's counts (its UTC day); past DAILY_DAYS days the oldest go."""
+        if type(amount) is not int or amount <= 0 or type(key) is not str or not 0 < len(key) <= 120:
+            return False
+        day = (at or datetime.now(timezone.utc)).astimezone(timezone.utc).date()
+
+        def work(db: sqlite3.Connection) -> bool:
+            db.execute("INSERT INTO daily_counts (day, key, value) VALUES (?, ?, ?) "
+                       "ON CONFLICT(day, key) DO UPDATE SET value = value + excluded.value", (day.isoformat(), key, amount))
+            db.execute("DELETE FROM daily_counts WHERE day < ?", ((day - timedelta(days=DAILY_DAYS)).isoformat(),))
+            return True
+        return self._run(False, work) is True
+
+    def daily(self, since: str) -> dict[str, dict[str, int]] | None:
+        """Each day's counts from `since` (an ISO day) on: {day: {key: value}}; None when they can't be read."""
+        def work(db: sqlite3.Connection) -> dict[str, dict[str, int]]:
+            found: dict[str, dict[str, int]] = {}
+            for day, key, value in db.execute("SELECT day, key, value FROM daily_counts WHERE day >= ? ORDER BY day",
+                                              (since,)).fetchall():
+                found.setdefault(day, {})[key] = int(value)
+            return found
+        return self._run(None, work)
 
     def add_incident_step(self, incident_id: str, step: dict[str, Any]) -> bool:
         """DASH-2: one agent step on an incident; past MAX_INCIDENT_STEPS the oldest go."""

@@ -384,3 +384,14 @@ def test_a_policy_draft_is_pinned_only_by_the_review(home):
     kept = json.loads(reference_path.read_text(encoding="utf-8"))
     assert next(item for item in kept["response_policies"] if item["id"] == "POL-NOTES-RESPONSE")["autonomy"]["max_per_window"] == 1
     assert not (record.folder / review.DRAFT).exists()
+
+
+def test_the_review_says_which_parts_a_recipe_filled(home):
+    """USE-4 (D76): a service read by a reviewed recipe is named on the review's screen."""
+    record = attached(home)
+    record.recipes = {"web": "nginx"}
+    systems.save(record)
+    said: list[str] = []
+    assert pinned(record, said, act=False) == 1
+    assert any(line.startswith("Recipe: web is read as the reviewed nginx recipe says") and "no admin call" in line
+               for line in said)

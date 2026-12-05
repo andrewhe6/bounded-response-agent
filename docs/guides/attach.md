@@ -255,6 +255,23 @@ Gate. So you add a system by describing it, not by changing Bounded Response.
 A system the contract can't describe needs a Python connector of its own:
 [connectors.md](../reference/connectors.md).
 
+## Recipes for well-known apps
+
+Bounded Response ships reviewed recipes for nginx, Apache httpd, Gitea, Keycloak and WordPress
+([recipes/](../../recipes/README.md), USE-4, D76). When a service's image is one a recipe names (`nginx:1.27`,
+`quay.io/keycloak/keycloak:26.0`), attach reads its last lines, counts how many the recipe's format reads, and says
+that it uses the recipe: the adapter then reads the service as the recipe says, polls its health URL when its own
+health check names none, and the draft gets the recipe's rules and its protected targets (its health checker's
+loopback address, an admin account). The review names each recipe it used.
+
+- **What wins.** A Compose label (`logs:<format>`) wins, then your answers (`log_format_<service>` in an answers
+  file), then a recipe, then attach's guess from the service's own lines.
+- **The wrong app.** A recipe matches by image only. One whose format reads none of a service's last lines (with at
+  least five) isn't used, and attach says so (threat-model T43).
+- **Observed only.** A recipe offers no admin call: the app is observed until its `adapter.json` names one (below).
+- **Reviewed data.** Each recipe's digest is pinned in `bounded_agent/recipes.py`; one whose bytes changed isn't
+  used.
+
 ## Controls from adapter.json
 
 An app attached through the adapter starts with no control. To add one, edit
@@ -307,6 +324,12 @@ only, and reads no container counters.
   offline suite.
 
 ## If something goes wrong
+
+**Why isn't it acting?** `bounded-agent check <system>`, `bounded-agent status`, the hub and the dashboard's
+*Controls* list what keeps the instance from watching, analyzing or acting (USE-2), each with the one command that
+fixes it: the system not answering (with the command that starts it with the override), its tokens not mounted, its
+manifest not pinned or edited since, the mode, disabled, the hourly cap reached, no model, or records edited outside
+Bounded Response.
 
 - **Attach finds no project.** Start the system first (`docker compose up -d`), or give its folder.
 - **The check fails.** `bounded-agent check <system>` says what to fix. Run

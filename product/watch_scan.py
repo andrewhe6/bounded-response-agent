@@ -56,6 +56,12 @@ class WatchScan(WatchState):
             if self.store.save_graph(self.graph.snapshot()):
                 self._graph_saved_at, self._graph_dirty = now, False
 
+    def _count(self, key: str) -> None:
+        """USE-6: one more of `key` in today's counts, which RUN-1's pruning leaves in place."""
+        count = getattr(self.store, "count_day", None)
+        if count is not None:
+            count(key, 1, self.clock())
+
     def _flag(self, identifier: str, event: dict[str, Any] | None = None, **fields: Any) -> None:
         """Flagged activity, or Bounded Response's own second look, waits for an analysis."""
         self.pending.append({"id": identifier, "event": event, "at": self.clock().isoformat(), **fields})
@@ -256,6 +262,7 @@ class WatchScan(WatchState):
             # A failed service is answered by the repair, not by an analysis (no control fits).
             if kind == "alert" and rule not in self.connector.repair_rules:
                 self._flag(event["event_id"], event, rule=rule, techniques=tagged)
+                self._count(f"flag:{rule}")
                 self._incident("flagged", line, stage="detected", run_id=scan["run_id"],
                                open_as="activity", title=f"Flagged: {summary}",
                                refs={"events": [event["event_id"]], "rules": [rule], "techniques": tagged})
@@ -271,6 +278,7 @@ class WatchScan(WatchState):
             self.note(anomaly["kind"], line)
             if anomaly["kind"] == "alert":
                 self._flag(anomaly["anomaly_id"], anomaly=anomaly, rule=anomaly["rule"], techniques=tagged)
+                self._count(f"anomaly:{anomaly.get('series') or anomaly['rule']}")
                 self._incident("flagged", line, stage="detected", run_id=scan["run_id"],
                                open_as="activity", title=f"Flagged: {anomaly['summary']}",
                                refs={"anomalies": [anomaly["anomaly_id"]], "rules": [anomaly["rule"]],
