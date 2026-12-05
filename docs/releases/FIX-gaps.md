@@ -176,3 +176,35 @@ lift, the adapter's own clock and the next start lift a temporary control, every
 start, and the contract's system check (`bounded-agent verify-system`'s checks) passes the adapter with its
 targeted, temporary control. `tests/program/test_attach_adapter.py`: a targeted, temporary control typed at the
 terminal, accepted by the template, and its state reads left out of the access log.
+
+## A drafted comparison (FIX-3, 2026-12-04)
+
+**What was wrong.** Attach's draft had no comparison, so after the review Bounded Response proposed only monitoring
+and the controls whose target the evidence names: a control with one exact target (a flow restriction, a key
+revocation, a destination block) was never proposed until someone wrote the comparison by hand.
+
+**What changed.**
+
+- The draft proposes one from what the system declares (`bounded_agent/draft_comparison.py`), using the recent
+  events it already reads. Each control's exact target, split at `/`, `>`, commas and spaces, names values; the
+  event fields that hold them in the recent allowed events are the units' first fields, and the event types that
+  carry them their sources (at most four). The other fields those event types share follow, the ones more of them
+  carry first, never one that tells nearly every event apart (at most six fields in all). A control stops the unit
+  whose fields hold every part of its target; one whose target the events don't show, show in two fields, or whose
+  kind acts on a service rather than on activity (`degrade`, `failover`, `repair`) stops nothing listed, and the
+  draft says why. The mission is the system healthy, each function the capabilities list works while it is, and a
+  counter whose labels name a unit field makes an approved unit suspicious again when it spikes. The units the
+  recent events show (at most 50) are its approved units.
+- It is written beside the draft as `comparison.draft.json`, with what it would have proposed on those events: for
+  each unit, the least disruptive control that stops it. The reviewer's TODO list says whether one was drafted.
+- `bounded-agent review` shows it as a part of its own and asks (`comparison`, default no; the hub has a box to tick).
+  Only once the person confirms it does it go into the manifest (the comparison and each control's `stops`) and the
+  reference (the baseline's `approved_units`), which are then checked and pinned with the rest; the drafted file is
+  then removed. Declined, it stays out and is offered again at the next review.
+- The review's comparison part now names the units' fields (it listed the units' configuration keys before).
+
+**Checks.** `tests/program/test_drafted_comparison.py`: the notes system's routine activity drafts units, what each
+control stops and why the others stop nothing, the mission, the functions, the anomaly and the approved units, and
+what it would have proposed; with no activity nothing is drafted and a stale draft goes; once applied and pinned, a
+helper the recent events never showed is suspicious and the destination's block is the one control that stops it;
+the review shows it and adds it only when confirmed, and pins it with the manifest.

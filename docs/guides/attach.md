@@ -222,7 +222,7 @@ give a file that holds it, as `<key>_file`.
 | `run_up` | Run the printed `docker compose ... up -d` (a script runs it only when this is `true`) |
 | `started` | Whether the project was started with the override, when attach didn't run it |
 | `autostart` | Start the instance when you log in |
-| `review_now`; then for `review`: `protected.<target type>`, `autonomy.<action>`, `act` (or `confirm_wording` to `confirm_policy` with `--parts`), `reviewer`, `restart` | Review now; the protected targets; a five-minute automatic limit; the confirmation; who reviewed; restart the project with its tokens |
+| `review_now`; then for `review`: `protected.<target type>`, `autonomy.<action>`, `comparison`, `act` (or `confirm_wording` to `confirm_policy` with `--parts`), `reviewer`, `restart` | Review now; the protected targets; a five-minute automatic limit; the drafted comparison (no unless you say yes); the confirmation; who reviewed; restart the project with its tokens |
 | `remove` (for `detach`) | Remove the system's folders |
 
 ## Add an event source or a control

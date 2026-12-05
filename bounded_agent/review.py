@@ -75,8 +75,7 @@ def describe(manifest: dict[str, Any], reference: dict[str, Any]) -> dict[str, l
     counters = manifest.get("counters", {})
     learned = sorted(counters.get("scope", {})) if type(counters) is dict else []
     units = (manifest.get("comparison") or {}).get("units", {})
-    unit_names = sorted(units) if type(units) is dict else [str(item.get("id", "?")) for item in units
-                                                             if type(item) is dict]
+    unit_names = [str(field) for field in units.get("fields") or []] if type(units) is dict else []
     parts = {
         "wording": [f"Title: {manifest['title']}", f"Mission: {manifest['mission']}",
                     f"Business: {manifest['business']['label']} ({manifest['business']['unit']})",
@@ -94,7 +93,7 @@ def describe(manifest: dict[str, Any], reference: dict[str, Any]) -> dict[str, l
                       f"Reviewed baseline rules: {len(baseline.get('detection_rules', []))}",
                       f"Checks: {', '.join(sorted(manifest.get('checks', {}))) or 'none'}",
                       f"Counters the anomaly detector learns: {', '.join(learned) or 'none'}"],
-        "comparison": ([f"Units: {', '.join(unit_names) or 'none'}",
+        "comparison": ([f"Units by: {', '.join(unit_names) or 'none'}",
                         *(f"{item['name']} stops {', '.join(map(str, item.get('stops', []))) or 'nothing listed'}"
                           for item in actions)]
                        if "comparison" in manifest else
@@ -138,8 +137,7 @@ def summarize(manifest: dict[str, Any], reference: dict[str, Any]) -> dict[str, 
     learned = sorted(counters.get("scope", {})) if type(counters) is dict else []
     rules = [_shown(raw) for raw in manifest.get("rules", [])]
     units = (manifest.get("comparison") or {}).get("units", {})
-    unit_names = sorted(units) if type(units) is dict else [str(item.get("id", "?")) for item in units
-                                                             if type(item) is dict]
+    unit_names = [str(field) for field in units.get("fields") or []] if type(units) is dict else []
     protected = "; ".join(f"{target_type} {', '.join(targets)}" for target_type, targets in
                           sorted(((policy.get("limits") or {}).get("protected") or {}).items()) if targets)
     return {
@@ -147,7 +145,7 @@ def summarize(manifest: dict[str, Any], reference: dict[str, Any]) -> dict[str, 
                    f"{_few([item['name'] for item in actions])}.",
         "detection": f"{len(rules)} rule(s) ({_few([str(rule.get('id', '?')) for rule in rules])}), "
                      f"{len(manifest.get('checks', {}))} check(s), counters learned: {_few(learned)}.",
-        "comparison": (f"units {_few(unit_names)}; what each control stops and costs."
+        "comparison": (f"units by {_few(unit_names)}; what each control stops and costs."
                        if "comparison" in manifest else
                        "none yet: Bounded Response proposes only continued monitoring and the controls whose target "
                        "the evidence names."),
@@ -327,6 +325,34 @@ def offers(manifest: dict[str, Any], reference: dict[str, Any], asker: Asker, sa
     if not limits:
         del policy["limits"]
     return manifest, reference
+
+
+def drafted_comparison(manifest: dict[str, Any], reference: dict[str, Any], folder: Path, asker: Asker,
+                       say: Callable[[str], None]) -> tuple[dict[str, Any], dict[str, Any], bool]:
+    """FIX-3: the comparison the draft proposed, for a manifest that has none, shown as a part of its own with what
+    it would have proposed on the recent events, and added to edited copies only when the person confirms it
+    (`comparison`, default no). Returns the copies and whether it was added."""
+    from bounded_agent import draft_comparison
+
+    if "comparison" in manifest:
+        return manifest, reference, False
+    try:
+        found = draft_comparison.read(folder)
+        lines = draft_comparison.describe(found) if found is not None else []
+    except (OSError, ValueError, KeyError, TypeError, IndexError) as error:
+        say(f"The drafted comparison in {folder / draft_comparison.FILE} can't be read ({str(error)[:120]}): it is left "
+            "out of this review.")
+        return manifest, reference, False
+    if found is None:
+        return manifest, reference, False
+    say("\nComparison, as drafted (nothing counts until you confirm it):")
+    for line in lines:
+        say(f"  {line}")
+    if not asker.yes("comparison", "Use the drafted comparison? Its approved units join the baseline", default=False):
+        say("  Left out: Bounded Response proposes only monitoring and the controls whose target the evidence names.")
+        return manifest, reference, False
+    manifest, reference = draft_comparison.apply(manifest, reference, found)
+    return manifest, reference, True
 
 
 def _json_bytes(value: dict[str, Any]) -> bytes:
@@ -547,7 +573,8 @@ def review(system: str, asker: Asker, say: Callable[[str], None] = print, *, par
         for line in (text.strip().splitlines() if details else short_todo(text, folder)):
             say(line)
     files = [folder / "manifest.json", folder / "reference.json",
-             *([folder / MAP_FILE] if (folder / MAP_FILE).is_file() else [])]
+             *([folder / MAP_FILE] if (folder / MAP_FILE).is_file() else []),
+             *([folder / "comparison.draft.json"] if (folder / "comparison.draft.json").is_file() else [])]
     if edit and asker.interactive:
         open_files(files)
         asker.text("edited", "Press Enter when you have saved your changes", default="")
@@ -564,6 +591,7 @@ def review(system: str, asker: Asker, say: Callable[[str], None] = print, *, par
     try:
         policy_drafted = with_draft(found["manifest"].data, found["reference"], folder, say)  # DASH-8
         manifest, reference = offers(found["manifest"].data, policy_drafted, asker, say)
+        manifest, reference, compared = drafted_comparison(manifest, reference, folder, asker, say)  # FIX-3
         from integrations.contract.manifest import validate
         from product.reference_store import validate_envelope
 
@@ -622,6 +650,8 @@ def review(system: str, asker: Asker, say: Callable[[str], None] = print, *, par
         "applied only after your approval, or on its own where its policy allows it.")
     if (folder / DRAFT).is_file():  # DASH-8: the draft is pinned now, as part of the reference
         (folder / DRAFT).unlink()
+    if compared:  # FIX-3: the drafted comparison is pinned now, in the manifest and the reference
+        (folder / "comparison.draft.json").unlink(missing_ok=True)
     if not identities_for(record, asker, say, runner=runner, visible=visible):
         return 1
     restart_agent(record, say, agent=agent)

@@ -44,17 +44,21 @@ flowchart LR
    `docker compose ... up -d` it printed, and waits for the contract to answer.
 6. **Check the system**, read-only: every route against its schema, the run binding, paging, the
    listener, and no secret or scenario word in any answer.
-7. **Draft** the manifest and reference from the system's answers, or use the manifest this build ships.
+7. **Draft** the manifest and reference from the system's answers, or use the manifest this build ships. The
+   draft also proposes a comparison from the system's recent events (FIX-3): units from the fields its activity
+   carries, what each control stops from its exact target, and the units those events show as approved.
 8. **Run.** It writes the settings, picks a free port from 8001, starts the instance in the background,
    and asks the Mapper agent for a map when a model is set up.
 9. **Review**, straight on at a terminal (`bounded-agent review` later). You read the draft and say yes once.
+   A drafted comparison is shown as a part of its own, with what it would have proposed on those events, and
+   joins the manifest only if you confirm it too.
    That pins the files in the local lock, makes any missing tokens, and restarts the instance once.
 
 ## What it reads and what it produces
 
 | It reads | It produces |
 | --- | --- |
-| `docker compose ls`, `config`, and `logs --tail 50` (a count only) | `~/.bounded-response-conf/systems/<system>/`: `attach.json`, `integrations.toml`, `secrets/`, overrides, `adapter/`, `manifest.json`, `reference.json`, `TODO.md` |
+| `docker compose ls`, `config`, and `logs --tail 50` (a count only) | `~/.bounded-response-conf/systems/<system>/`: `attach.json`, `integrations.toml`, `secrets/`, overrides, `adapter/`, `manifest.json`, `reference.json`, `TODO.md`, `comparison.draft.json` |
 | `GET` on the system's contract routes | `~/.bounded-response-runtime/<system>/`: the store, the journals, the log |
 | Your answers, or an answers file | An entry in the local lock, once you review |
 

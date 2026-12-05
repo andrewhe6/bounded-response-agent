@@ -337,13 +337,17 @@ function reviewing(row) {
   const name = row.system;
   const box = keptNode(`review-${name}`, () => h('div', { class: 'review-flow' }));
   const restart = keptNode(`restart-${name}`, () => h('input', { type: 'checkbox', id: `restart-${name}` }));
+  // FIX-3: the comparison the draft proposed is added only when the person ticks this.
+  const compare = keptNode(`compare-${name}`, () => h('input', { type: 'checkbox', id: `compare-${name}` }));
   return h('div', null,
     h('p', null,
       h('button', { type: 'button', class: 'ghost', onclick: () => flow('/api/review', { system: name }, box, { act: false }) },
         'Review: show its five parts'),
       h('button', { type: 'button', onclick: () => (window.confirm(`Pin ${name}'s reviewed manifest and let Bounded Response act on it?`)
-        ? flow('/api/review', { system: name }, box, { act: true, restart: restart.checked }) : null) }, 'Pin and let it act'),
-      h('label', { for: `restart-${name}` }, restart, ' restart its project with its tokens if the review asks')),
+        ? flow('/api/review', { system: name }, box, { act: true, restart: restart.checked, comparison: compare.checked })
+        : null) }, 'Pin and let it act'),
+      h('label', { for: `restart-${name}` }, restart, ' restart its project with its tokens if the review asks'),
+      h('label', { for: `compare-${name}` }, compare, ' add the drafted comparison, if the review shows one')),
     box);
 }
 

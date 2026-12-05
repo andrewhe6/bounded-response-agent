@@ -64,10 +64,11 @@ proposes a starting point: check each part, change what doesn't fit, and confirm
    `counters` has the anomaly detector learn {counters}. Remove a rule
    that would flag ordinary work, add one for what matters to this system, and raise a counter's
    `spike_floor` (per minute) if it is noisy. A flag asks for an analysis; it is never proof.
-4. **Comparison (optional).** Add `comparison` and each action's `stops`, `requires` and `verify`:
-   what activity groups into units, what each control stops, what the mission and each function
-   need, and the probe that verifies it. Without it Bounded Response analyzes what it flags but can only
-   propose monitoring. `templates/adapter/manifest.example.json` is a complete example.
+4. **Comparison.** {comparison} Confirmed, or written by hand as `comparison` and each
+   action's `stops`, `requires` and `verify`, it says what activity groups into units, what each
+   control stops, what the mission and each function need, and the probe that verifies it. Without
+   one, Bounded Response proposes only monitoring and the controls whose target the evidence names.
+   `templates/adapter/manifest.example.json` is a complete example.
 5. **Reference.** Check the assets, the baseline (what is approved) and the behavior guide, and
    review the policy: every action needs approval, and the targets it protects (`limits.protected`:
    what the system declares it refuses and, for an address, loopback) are never acted on.
@@ -289,12 +290,14 @@ def recent_events(client: Any, run_id: Any) -> list[dict[str, Any]]:
 
 
 def draft(client: Any, *, ask_target: Callable[[dict[str, Any]], str] | None = None,
-          seen: dict[str, str] | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
+          seen: dict[str, str] | None = None, comparison: dict[str, Any] | None = None
+          ) -> tuple[dict[str, Any], dict[str, Any]]:
     """A manifest and a reference, valid but unreviewed, from the system's reads. `ask_target` is
     asked where a targeted action's target comes from when the system's standard events don't say;
     without it, such an action stops the draft (`NeedsTargetFrom`, naming its answers-file key). Every
     action that needs an answer is named at once. `seen` gets, for each targeted action, where its target
-    comes from and how many recent events carry it, for the reviewer's TODO list."""
+    comes from and how many recent events carry it, for the reviewer's TODO list; `comparison` gets the drafted
+    comparison (FIX-3, draft_comparison.py), which only the review may add, once a person confirms it."""
     ready, capabilities, health = client.read("/ready"), client.read("/capabilities"), client.read("/health")
     events = recent_events(client, ready.get("run_id"))
     needed: list[tuple[str, dict[str, int]]] = []
@@ -370,23 +373,33 @@ def draft(client: Any, *, ask_target: Callable[[dict[str, Any]], str] | None = N
     guarded = protected(capabilities)
     if guarded:
         reference["response_policies"][0]["limits"] = {"protected": guarded}
+    if comparison is not None:
+        from bounded_agent import draft_comparison
+
+        comparison.update(draft_comparison.drafted(actions, events, functions=capabilities["functions"],
+                                                   counters=capabilities.get("counters", []),
+                                                   policy_id=manifest["reference"]["policy_id"]))
     return manifest, reference
 
 
 def write(folder: Path, manifest: dict[str, Any], reference: dict[str, Any],
-          seen: dict[str, str] | None = None) -> None:
-    """The draft's three files in a folder: the manifest, the reference and the reviewer's TODO list, with where
-    each targeted action's target comes from (FIX-6)."""
+          seen: dict[str, str] | None = None, comparison: dict[str, Any] | None = None) -> None:
+    """The draft's files in a folder: the manifest, the reference, the reviewer's TODO list, with where
+    each targeted action's target comes from (FIX-6), and the drafted comparison when there is one (FIX-3)."""
+    from bounded_agent import draft_comparison
+
     folder.mkdir(parents=True, exist_ok=True)
     for name, value in (("manifest.json", manifest), ("reference.json", reference)):
         (folder / name).write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8", newline="\n")
+    draft_comparison.write(folder, comparison)
     refused = sorted({rule["match"]["event_type"] for rule in manifest.get("rules", [])
                       if "match" in rule and rule["kind"] == "alert" and rule["match"].get("outcome") == "denied"})
     learned = sorted(manifest.get("counters", {}).get("scope", {}))
     targets = "".join(f"\n   - `{name}`: its target from {where}" for name, where in sorted((seen or {}).items()))
     (folder / "TODO.md").write_text(TODO.format(system=manifest["system"], refused=", ".join(refused) or "none",
                                                 counters=", ".join(learned) or "no counter: the system reports none",
-                                                targets=targets or " none"),
+                                                targets=targets or " none",
+                                                comparison=draft_comparison.todo_line(comparison)),
                                     encoding="utf-8", newline="\n")
 
 
@@ -408,14 +421,15 @@ def main(argv: list[str] | None = None) -> int:
         client = ContractClient(contract_settings.ContractSettings("draft", url, url, args.read_token_file, None))
         asker = Asker(load_answers(args.answers))
         seen: dict[str, str] = {}
-        manifest, reference = draft(client, seen=seen, ask_target=lambda item: asker.text(
+        comparison: dict[str, Any] = {}
+        manifest, reference = draft(client, seen=seen, comparison=comparison, ask_target=lambda item: asker.text(
             f"target_from.{item['name']}", question(item), check=answer_check(item)))
         validate(manifest)
     except (ValueError, ContractProblem) as error:
         print(f"No draft: {error}")
         return 1
     folder = (args.out or paths.config_dir() / "drafts") / manifest["system"]
-    write(folder, manifest, reference, seen)
+    write(folder, manifest, reference, seen, comparison)
     print(f"Drafted {manifest['system']} in {folder}: {len(manifest['actions'])} actions, "
           f"{len(manifest['probes'])} probes. It observes only until it is reviewed and pinned; see TODO.md there.")
     return 0
