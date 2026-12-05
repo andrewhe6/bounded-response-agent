@@ -451,10 +451,11 @@ class Analysis(Stage):
         `decide=False` runs Investigation alone; only the test seam below asks for that.
         """
         mode = self.connector.id
-        self.app.state.analysis_budget = None  # until this run has its own: a failed capture spends nothing
         # Q12 (D36): a proposal still waiting for the operator moves to the inbox instead of being
-        # replaced, so Bounded Response goes on analyzing new activity while it waits.
+        # replaced, so Bounded Response goes on analyzing new activity while it waits; with its analysis's
+        # budget (FIX-14), which a re-think after its rejection spends.
         self.park_waiting()
+        self.app.state.analysis_budget = None  # until this run has its own: a failed capture spends nothing
         self.clear_response(f"{mode.capitalize()} investigation only.")
         self.investigation_state.update({"status": "running", "mode": mode, "report": None, "trace": [],
                                    "retryable": False,

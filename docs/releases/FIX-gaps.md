@@ -38,3 +38,24 @@ operator's exact approval, as before.
 (the sign-in app in process: the side effect, then the undo proposed at the next scan, and no refusal in the log),
 and two tests in `tests/warehouse/test_warehouse_watch.py` (the quiet period waits while the follow-up runs; a due
 undo goes without the quiet period).
+
+## A rejection while another stage runs (FIX-14, 2026-12-04)
+
+**What was wrong.** Found on the range on 2026-12-01: a request rejected from the inbox while another analysis ran
+closed with no re-think, and its incident said "no model call is left for this analysis, or no model is set up".
+The inbox checked the budget of whichever analysis ran last before it checked whether another stage ran, and one
+line stood for every reason. Since DASH-11 the rejection was taken at once and ran once the running step ended, but
+at a running analysis's boundary it still ran, and still found that analysis running. And a request moved to the
+inbox lost its own analysis's budget, which the next analysis's start had already cleared.
+
+**What changed.** A request keeps its analysis's budget when it moves to the inbox. A rejection from the inbox waits
+for any running analysis to end (an approval still goes at its boundary, SPEED-4), within the request's lifetime;
+the watch starts nothing new meanwhile, as for any answer that waits. The re-think then spends the rejected
+request's own analysis's budget, with its own report. When there is none, the incident says which reason holds:
+the instance is disabled, no model is set up, its analysis's report wasn't kept, its analysis has no model call
+left, its capture wasn't kept, or the system changed since it was proposed. With DASH-3, a request can be answered
+only once its own incident is decided, as before.
+
+**Checks.** `tests/webapp/test_inbox.py`: a rejection while another analysis runs is queued, still waits at that
+analysis's boundary, and once it ends re-thinks on its own analysis's budget although the last analysis's is spent;
+each reason is said as it is; a request whose analysis has no call left says so on the incident.

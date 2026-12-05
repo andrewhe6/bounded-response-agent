@@ -62,8 +62,11 @@ class Inbox(Stage):
         if not self.waiting_now() or self.autonomy_mode == autonomy.OBSERVE:
             return
         proposal = self.response_state["proposal"]
+        slot = self.slot()
         entry = {"proposal": proposal, "report": self.investigation_state.get("report"),
                  "investigation": dict(self.investigation_state),
+                 # FIX-14: its analysis's budget, which a re-think after its rejection spends
+                 "budget": slot.budget if slot.side else self.app.state.analysis_budget,
                  "evidence": self.proposal_evidence, "approval": approvals.take(),
                  "approval_request": self.response_state.get("approval_request"),
                  "autonomy": self.response_state.get("autonomy"),
@@ -278,15 +281,14 @@ class Inbox(Stage):
     async def rethink_from_inbox(self, entry: dict[str, Any], reason: str | None, source: str) -> bool | str:
         """Q26: a waiting request rejected while its evidence is current is answered as the card's
         would be, Response re-thinking (True). Otherwise it closes with no re-think, and the answer is why
-        (FIX-9: the incident says so)."""
+        (FIX-9: the incident says so). It runs only with no other stage running (FIX-14: the answer waits for it,
+        `answer_busy`), and its analysis's own budget and report decide, not whichever analysis ran last."""
         evidence = entry["evidence"]
         if evidence is None:
             return "its capture wasn't kept"
-        if not self.can_rethink():
-            return "no model call is left for this analysis, or no model is set up"
-        if (self.analysis_running() or self.executor_state["status"] in {"running", "ready"}
-                or self.rollback_state["status"] == "running"):
-            return "another stage was running"
+        refusal = self.rethink_refusal(entry.get("budget"), (entry.get("investigation") or {}).get("report"))
+        if refusal is not None:
+            return refusal
         try:
             current = await evidence.is_current()
         except Exception:
@@ -302,6 +304,7 @@ class Inbox(Stage):
                                     "approval_request": entry["approval_request"], "autonomy": entry["autonomy"]})
         self.investigation_state.update(entry["investigation"])
         self.proposal_evidence = self.analysis_evidence = evidence
+        self.app.state.analysis_budget = entry["budget"]  # FIX-14: the re-think spends its own analysis's budget
         where = "" if source == "dashboard" else f" from the {source}"
         noted = f" (their reason, as they wrote it: \"{reason}\")" if reason else ""
         self.incident("rejected", f"the operator rejected the waiting {proposal['action']} -> {proposal['target']}"
@@ -354,7 +357,7 @@ class Inbox(Stage):
         deciding = self.refuse_deciding(proposal)  # D69: not while its incident is being decided
         if deciding is not None:
             return deciding
-        if self.answer_busy("inbox"):  # DASH-11: taken now, run as soon as the step that runs ends
+        if self.answer_busy("inbox", data["choice"]):  # DASH-11: taken now, run as soon as the step that runs ends
             return self.queue_answer("inbox", data["action_id"], data["choice"],
                                      {**data, "proposal_id": proposal["proposal_id"]}, source,
                                      f"{proposal['action']} -> {proposal['target']}")

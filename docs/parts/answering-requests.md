@@ -39,9 +39,10 @@ flowchart LR
    takes it at its next boundary between stages.
    If the system changed under the request since it was proposed, your approval grants nothing: the request is read
    again at once and comes back under the same ID, on the latest evidence, saying why, for you to approve once more.
-4. **Or you reject**, with an optional reason, taken at once the same way. The Response agent
-   [re-thinks](response.md#after-you-reject-a-proposal); when it can't (no model call is left), the incident says
-   why.
+4. **Or you reject**, with an optional reason, taken at once the same way; while another analysis runs, the
+   rejection waits for it to end (FIX-14). The Response agent [re-thinks](response.md#after-you-reject-a-proposal)
+   within the budget of the analysis that proposed it; when it can't (no model is set up, that analysis has no model
+   call left, or the system changed since), the incident says which.
 5. **Or it expires**: after its 15 minutes, when the system changes under it, when the reference changes, on a
    restart, when you switch to **Observe only**, when you disable the instance, or when its incident closes (the
    follow-up found the activity contained, say): what it answered is over.
@@ -88,7 +89,7 @@ the runtime folder, for your user alone). They name themselves, and they never h
 | Answers | One at a time, each by its exact ID |
 | A request whose incident is being decided | Can't be answered from any place while the Response agent decides its incident (a round, a correction or a re-think, trusted code's answer, the gate): no place offers it until it can be answered, each says one more will show, the routes answer `deciding`, and its lifetime doesn't run meanwhile (D69, DASH-11), counted in wall-clock time, so a computer that sleeps while it is decided gives the time back too (RUN-5). Other incidents' requests stay answerable |
 | A request of an analysis beside the running one | Separate activity (another rule, client, account or host) flagged while an analysis runs gets one of its own beside it, in an incident of its own, up to `[watch] parallel_analyses` (SPEED-4). Its request joins Your turn with its own approval request and is answered on its incident; it never holds up an approval of another |
-| An answer while another step runs | Taken at once, never `busy`, and run as soon as the step ends, through the same checks (DASH-11); meanwhile no new analysis or follow-up starts, for at most about 5 minutes. A running analysis takes it after its Investigation stage, for a request, an undo or a repair (SPEED-4), and then reads the system again if the control changed it. An answer queued for a proposal that was replaced meanwhile never applies to the newer one, which waits for you |
+| An answer while another step runs | Taken at once, never `busy`, and run as soon as the step ends, through the same checks (DASH-11); meanwhile no new analysis or follow-up starts, for at most about 5 minutes. A running analysis takes it after its Investigation stage, for a request's approval, an undo or a repair (SPEED-4), and then reads the system again if the control changed it; a rejection waits for the analysis to end, so its re-think has the Response agent to itself (FIX-14). An answer queued for a proposal that was replaced meanwhile never applies to the newer one, which waits for you |
 | An approval the system moved on from | Grants nothing; the request is read again at once and comes back under the same ID, on the latest evidence, for a new approval |
 
 ## What it never does
