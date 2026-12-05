@@ -61,7 +61,8 @@ READ_PORT, CONTROL_PORT, GELF_PORT = 8790, 8791, 12201
 ADMIN_TOKEN = "app-admin.token"
 HEALTH_URL = re.compile(r"https?://(?:localhost|127\.0\.0\.1|0\.0\.0\.0)(?::(?P<port>\d{1,5}))?(?P<path>/[A-Za-z0-9/_.~-]{0,200})?")
 KINDS = ["restrict_flow", "block_destination", "revoke_credential", "disable_account", "isolate_host", "failover",
-         "degrade", "repair"]
+         "degrade", "repair", "rate_limit", "block_client", "end_sessions", "reset_credential", "quarantine_file"]
+TARGET_FORMATS = [("ip_address", "an IPv4 or IPv6 address"), ("identifier", "a name: letters, digits and . _ @ -")]
 OUTCOMES = {"allowed", "denied", "failed", "observed"}
 
 
@@ -221,8 +222,10 @@ def access_log(service: str, skip: list[str] | tuple[str, ...] = ()) -> dict[str
     reads, and the service's own health checks on the same paths. Recorded, they would be routine
     events every few seconds that Bounded Response never needs, and the watch would wait for them to stop.
     """
-    paths = sorted({path for path in skip if re.fullmatch(r"/[A-Za-z0-9/_.~-]{0,200}", path)})
-    avoid = f'(?!(?:{"|".join(re.escape(path) for path in paths)})[\\s"?])' if paths else ""
+    paths = sorted({path for path in skip if re.fullmatch(r"/[A-Za-z0-9/_.~-]{0,200}", path.replace("{target}", "t"))})
+    # FIX-4: a targeted control's state read names its target in its path: any one segment there
+    avoid = (f'(?!(?:{"|".join(re.escape(path).replace(re.escape("{target}"), "[^\\s\"?/]+") for path in paths)})'
+             f'[\\s"?])' if paths else "")
     patterns, rules = [], {}
     for outcome, status in STATUSES:
         kind = f"request_{outcome}"
@@ -469,19 +472,76 @@ def _call(asker: Asker, key: str, question: str, *, state: bool = False) -> dict
     return call
 
 
-def ask_actions(asker: Asker) -> list[dict[str, Any]]:
+def _bound(value: str) -> str:
+    if not (value.isdigit() and int(value) <= 1_000_000):
+        raise ValueError("A whole number from 0 to 1000000.")
+    return value
+
+
+def _seconds(value: str) -> str:
+    if not (value.isdigit() and 1 <= int(value) <= 86400):
+        raise ValueError("Seconds, from 1 to 86400.")
+    return value
+
+
+def ask_targeting(asker: Asker) -> dict[str, Any]:
+    """FIX-4: a control whose request names its target: its type and format, the targets it must never act on, its
+    bounded numbers, and how long a temporary one lasts. Its calls put the target and the numbers in fixed places."""
+    target_type = asker.text("action_target_type", "  What kind of target does it take (client, account, host)?",
+                             check=_name)
+    target_format = asker.choose("action_target_format", "  Its format", TARGET_FORMATS)
+    check = contract_kit.system.FORMATS[target_format]
+    targeting: dict[str, Any] = {
+        "target_type": target_type, "target_format": target_format,
+        "target_description": asker.text("action_target_description", "  The target, in a few words",
+                                         default=f"one {target_type}")}
+
+    def protected(value: str) -> str:
+        items = [item.strip() for item in value.split(",") if item.strip()]
+        if len(items) > 20 or len(set(items)) != len(items) or not all(check(item) for item in items):
+            raise ValueError(f"At most 20 distinct targets, separated by commas, each {dict(TARGET_FORMATS)[target_format]}.")
+        return ",".join(items)
+    listed = asker.text("action_protected", "  Targets it must never act on, separated by commas (the app's health "
+                                            "checker, an admin; none: leave empty)", default="", check=protected)
+    if listed:
+        targeting["protected_targets"] = listed.split(",")
+    parameters: dict[str, list[Any]] = {}
+    while len(parameters) < 4 and asker.yes("more_parameters", "  Does it take a number Bounded Response chooses "
+                                                               "within bounds (attempts a minute, say)?"):
+        name = asker.text("parameter_name", "    Its name", check=_name)
+        low = int(asker.text("parameter_min", "    Its least value", default="1", check=_bound))
+        high = int(asker.text("parameter_max", "    Its greatest value", check=_bound))
+        if high < low:
+            raise ValueError("A parameter's greatest value is at least its least.")
+        parameters[name] = [low, high, asker.text("parameter_description", "    What it means, in a few words")]
+    if parameters:
+        targeting["parameters"] = parameters
+    if asker.yes("action_temporary", "  Does it end by itself after a while (the adapter lifts it)?"):
+        targeting["max_duration_seconds"] = int(asker.text("action_max_seconds", "    At most how many seconds",
+                                                           default="300", check=_seconds))
+    return targeting
+
+
+def ask_actions(asker: Asker, say: Callable[[str], None] = lambda text: None) -> list[dict[str, Any]]:
     """The controls Bounded Response may propose: each a fixed call to the app's admin API."""
     actions = []
     while asker.yes("more_actions", "Add a control Bounded Response may propose? (a fixed call to the app's admin API)"):
         name = asker.text("action_name", "  Its name", check=_name)
         kind = asker.choose("action_kind", "  What kind of control is it?", [(kind, "") for kind in KINDS])
-        action: dict[str, Any] = {
-            "name": name, "kind": kind, "target": asker.text("action_target", "  Its exact target (one account, "
-                                                                              "one flow, one host)"),
+        targeted = kind != "repair" and asker.yes(
+            "action_targeted", "  Does the request name its target (one client, one account), not one fixed target?")
+        action: dict[str, Any] = {"name": name, "kind": kind}
+        if targeted:
+            action.update(ask_targeting(asker))
+            say("  In the calls below, write {target} where the target goes, once: in the URL's path or as one value "
+                "of the body; and {name} for each number, as one value of the body.")
+        else:
+            action["target"] = asker.text("action_target", "  Its exact target (one account, one flow, one host)")
+        action.update({
             "disruption": int(asker.text("action_disruption", "  How disruptive, 1 (least) to 9", default="3",
                                          check=_disruption)),
             "description": asker.text("action_description", "  What it does, in one sentence"),
-            "apply": _call(asker, "apply", "The call that applies it")}
+            "apply": _call(asker, "apply", "The call that applies it")})
         if kind != "repair":
             action["reversal"] = asker.text("action_reversal", "  The name of its undo", default=f"undo_{name}",
                                             check=_name)
@@ -556,7 +616,7 @@ def plan(location: Location, asker: Asker, say: Callable[[str], None], system: s
         "secrets": {"read_token": "/run/secrets/agent_read_token", "control_token": "/run/secrets/agent_control_token"},
         "state_dir": "/state", "health": health, "logs": logs,
         "counters": counters, "functions": asker.answers.get("functions", []),
-        "actions": [] if labeled else asker.answers["actions"] if "actions" in asker.answers else ask_actions(asker),
+        "actions": [] if labeled else asker.answers["actions"] if "actions" in asker.answers else ask_actions(asker, say),
         "probes": asker.answers.get("probes", [])}
     if config["actions"] or config["probes"]:
         config["secrets"]["admin_token"] = "/run/secrets/app_admin_token"

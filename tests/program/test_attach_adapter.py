@@ -5,6 +5,7 @@ built or started, and the app's admin token comes from a file and is never print
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -191,7 +192,7 @@ def test_the_patterns_and_controls_can_be_typed_at_the_terminal(home):
     assert rules["request"] == {"event_type": "web_request", "source_asset": "api",
                                 "detail": {"method": "method", "path": "path", "client": "client", "status": "status"},
                                 "outcome_field": "status", "outcomes": {"200": "allowed"}}
-    replies = iter(["y", "suspend_ops", "4", "ops", "5", "Suspend ops.", "4", "http://api:8000/admin/ops/off", "n",
+    replies = iter(["y", "suspend_ops", "4", "n", "ops", "5", "Suspend ops.", "4", "http://api:8000/admin/ops/off", "n",
                     "undo_suspend_ops", "", "4", "http://api:8000/admin/ops/on", "n",
                     "1", "http://api:8000/admin/ops", "off", "true", "n"])
     asker = Asker(interactive=True, read=lambda question: next(replies), write=lambda text: None)
@@ -199,6 +200,31 @@ def test_the_patterns_and_controls_can_be_typed_at_the_terminal(home):
     assert actions[0]["kind"] == "disable_account" and actions[0]["disruption"] == 5
     assert actions[0]["apply"] == {"method": "PATCH", "url": "http://api:8000/admin/ops/off"}
     assert actions[0]["state"] == {"method": "GET", "url": "http://api:8000/admin/ops", "field": "off", "equals": True}
+
+
+def test_a_targeted_temporary_control_can_be_typed_and_its_state_reads_are_left_out_of_the_access_log(home):
+    """FIX-4: attach asks for a control whose request names its target: its type and format, the targets it never acts
+    on, its bounded numbers and how long it lasts; its calls put them in fixed places, and the template accepts it."""
+    replies = iter(["y", "rate_limit_logins", str(adapter.KINDS.index("rate_limit") + 1), "y",
+                    "client", "1", "", "127.0.0.1", "y", "per_minute", "1", "30", "attempts a minute", "n",
+                    "y", "300", "1", "Limit one client's sign-ins.",
+                    "2", "http://api:8000/admin/limits", "y", '{"client": "{target}", "per_minute": "{per_minute}"}',
+                    "lift_login_limit", "", "5", "http://api:8000/admin/limits/{target}", "n",
+                    "1", "http://api:8000/admin/limits/{target}", "limited", "true", "n"])
+    said = []
+    asker = Asker(interactive=True, read=lambda question: next(replies), write=lambda text: None)
+    (action,) = adapter.ask_actions(asker, said.append)
+    assert "target" not in action and (action["target_type"], action["target_format"]) == ("client", "ip_address")
+    assert action["target_description"] == "one client" and action["protected_targets"] == ["127.0.0.1"]
+    assert action["parameters"] == {"per_minute": [1, 30, "attempts a minute"]} and action["max_duration_seconds"] == 300
+    assert action["apply"]["body"] == {"client": "{target}", "per_minute": "{per_minute}"}
+    assert any("{target}" in line for line in said)
+    config = json.loads((TEMPLATE / "adapter.example.json").read_text(encoding="utf-8"))
+    config["actions"] = [action]
+    adapter.check_config(config)  # the template's adapter builds with it
+    log = adapter.access_log("api", ["/admin/limits/{target}"])
+    line = '172.18.0.1 - - [19/Nov/2026:10:00:00 +0000] "GET /admin/limits/192.0.2.4 HTTP/1.1" 200 12'
+    assert not any(re.search(item["regex"], line) for item in log["patterns"])  # its own state reads
 
 
 # ----- Q18c: the log format from the logs (D38) -----

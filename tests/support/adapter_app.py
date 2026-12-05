@@ -25,14 +25,27 @@ class App:
 
     def __init__(self):
         self.calls, self.denied, self.disabled, self.up = [], False, False, {"web": True, "exporter": True}
+        self.limits, self.bodies, self.refuse_lift = {}, [], False  # FIX-4: the sign-in limits, by client
 
     def __call__(self, *, method, url, token, body=None, timeout=5):
         self.calls.append((method, url, token))
+        self.bodies.append(body)
         if url.endswith("/healthz"):
             service = "web" if "web:" in url else "exporter"
             return (200 if self.up[service] else 503), None
         if token != ADMIN:
             return 401, None
+        if url == "http://web:8080/admin/login-limits" and method == "POST":
+            self.limits[body["client"]] = body["per_minute"]
+            return 201, None
+        if url.startswith("http://web:8080/admin/login-limits/"):
+            client = url.rsplit("/", 1)[1]
+            if method == "DELETE":
+                if self.refuse_lift:
+                    return 503, None
+                self.limits.pop(client, None)
+                return 204, None
+            return 200, {"limited": client in self.limits}
         if url.endswith("/backup-job/deny"):
             self.denied = True
         elif url.endswith("/backup-job/allow"):

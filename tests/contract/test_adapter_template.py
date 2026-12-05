@@ -209,3 +209,114 @@ def test_the_kit_vendors_with_hashes_that_a_check_verifies(tmp_path):
     (copy_dir / "system.py").write_text("tampered", encoding="utf-8")
     (copy_dir / "extra.py").write_text("", encoding="utf-8")
     assert vendor_kit.check(tmp_path) == ["system.py changed", "extra.py isn't in SOURCE.json"]
+
+
+# ----- FIX-4: targeted controls through an adapter -----
+
+LIMIT = {"parameters": {"per_minute": 3}, "duration_seconds": 120}
+
+
+def test_a_targeted_control_puts_its_target_and_parameters_in_their_fixed_places(wiki):
+    adapter, app, _, _ = wiki
+    run = adapter.contract.run_id
+    capabilities = get(adapter, "/capabilities")[1]
+    limit = next(item for item in capabilities["actions"] if item["name"] == "rate_limit_logins")
+    assert (limit["target_type"], limit["target_format"], limit["protected_targets"]) == ("client", "ip_address",
+                                                                                          ["127.0.0.1"])
+    assert limit["max_duration_seconds"] == 300
+    applied = post(adapter, "/controls/rate_limit_logins", {"operation_id": "OP-000000000011", "target": "192.0.2.4",
+                                                            "run_id": run, **LIMIT})[1]
+    assert applied["status"] == "applied" and app.limits == {"192.0.2.4": 3}
+    assert ("POST", "http://web:8080/admin/login-limits", ADMIN) in app.calls
+    assert {"client": "192.0.2.4", "per_minute": 3} in app.bodies  # the body, with only its placeholders filled
+    held = get(adapter, "/controls")[1]["controls"]["rate_limit_logins"]["targets"]
+    assert [item["target"] for item in held] == ["192.0.2.4"]
+    for number, (target, body) in enumerate((
+            ("127.0.0.1", LIMIT), ("not-an-address", LIMIT),  # protected; not of its format
+            ("192.0.2.5", {"parameters": {"per_minute": 99}, "duration_seconds": 120}),  # out of its bounds
+            ("192.0.2.5", {"parameters": {"per_minute": 3}, "duration_seconds": 9999}))):  # longer than its limit
+        status, answer = post(adapter, "/controls/rate_limit_logins", {"operation_id": f"OP-0000000000{20 + number}",
+                                                                       "target": target, "run_id": run, **body})
+        assert status >= 400 or answer["status"] == "refused", (target, answer)
+    assert set(app.limits) == {"192.0.2.4"}  # nothing else reached the app
+    lifted = post(adapter, "/controls/lift_login_limit", {"operation_id": "OP-000000000031", "target": "192.0.2.4",
+                                                          "run_id": run})[1]
+    assert lifted["status"] == "applied" and app.limits == {}
+    assert ("DELETE", "http://web:8080/admin/login-limits/192.0.2.4", ADMIN) in app.calls
+
+
+def test_a_temporary_control_is_lifted_by_the_adapters_own_clock_and_at_its_next_start(wiki):
+    adapter, app, _, config = wiki
+    now = [adapter.contract.clock()]
+    adapter.contract.clock = lambda: now[0]
+    post(adapter, "/controls/rate_limit_logins", {"operation_id": "OP-000000000041", "target": "192.0.2.4",
+                                                  "run_id": adapter.contract.run_id, **LIMIT})
+    adapter.poll()
+    assert app.limits == {"192.0.2.4": 3}
+    from datetime import timedelta
+    now[0] += timedelta(seconds=121)
+    adapter.poll()  # no request needed: the adapter's poll lifts it when its time is up
+    assert app.limits == {}
+    assert get(adapter, "/events")[1]["events"][-1]["event_type"] == "control_changed"
+    # Applied, then the adapter stops before its time is up: its next start lifts it (the new run holds nothing)
+    post(adapter, "/controls/rate_limit_logins", {"operation_id": "OP-000000000042", "target": "192.0.2.6",
+                                                  "run_id": adapter.contract.run_id, **LIMIT})
+    assert app.limits == {"192.0.2.6": 3}
+    secrets = {"/run/secrets/agent_read_token": READ, "/run/secrets/agent_control_token": CONTROL,
+               "/run/secrets/app_admin_token": ADMIN}
+    app.refuse_lift = True
+    adapter_module.Adapter(config, call=app, secret=secrets.__getitem__)
+    assert app.limits == {"192.0.2.6": 3}  # the app refused: still listed for the next start
+    app.refuse_lift = False
+    adapter_module.Adapter(config, call=app, secret=secrets.__getitem__)
+    assert app.limits == {}
+    assert json.loads((adapter.state_dir / adapter_module.TEMPORARY).read_text(encoding="utf-8")) == {
+        "rate_limit_logins": []}
+
+
+def test_a_targeted_actions_calls_are_strict(wiki):
+    _, app, _, config = wiki
+    secrets = {"/run/secrets/agent_read_token": READ, "/run/secrets/agent_control_token": CONTROL,
+               "/run/secrets/app_admin_token": ADMIN}
+
+    def limit(c):
+        return next(action for action in c["actions"] if action["name"] == "rate_limit_logins")
+    for change in (lambda c: limit(c)["apply"].update(body={"client": "fixed", "per_minute": "{per_minute}"}),  # no target
+                   lambda c: limit(c)["apply"].update(url="http://web:8080/admin/{target}/x/{target}"),  # twice
+                   lambda c: limit(c)["apply"].update(body={"client": "{target}"}),  # a parameter left out
+                   lambda c: limit(c)["apply"].update(body={"client": "{target}", "per_minute": "{other}"}),
+                   lambda c: limit(c)["lift"].update(url="http://web:8080/admin/{target}?{x}"),
+                   lambda c: limit(c)["state"].update(url="https://evil.example/{target}"),
+                   lambda c: limit(c).update(target_format="anything"),
+                   lambda c: limit(c).update(protected_targets=["not-an-address"]),
+                   lambda c: limit(c).update(parameters={"per_minute": [1, 30]}),
+                   lambda c: limit(c).update(kind="repair")):
+        broken = copy.deepcopy(config)
+        change(broken)
+        with pytest.raises(ValueError):
+            adapter_module.Adapter(broken, call=app, secret=secrets.__getitem__)
+
+
+def test_the_system_check_passes_an_adapter_with_a_targeted_control(wiki, tmp_path):
+    """The contract's conformance checks (`bounded-agent verify-system`) cover the adapter's targeted controls."""
+    from urllib.parse import urlsplit
+
+    from integrations.contract.client import ContractClient
+    from integrations.contract.conformance import verify
+    from integrations.contract.settings import ContractSettings
+
+    adapter, _, log, _ = wiki
+    write(log, {"kind": "login", "user": "bo", "result": "bad_password", "client": {"ip": "192.0.2.4"}})
+    adapter.poll_logs()
+    (tmp_path / "read.token").write_text(READ + "\n", encoding="utf-8")
+    (tmp_path / "control.token").write_text(CONTROL + "\n", encoding="utf-8")
+    settings = ContractSettings(system="wiki", read_url="http://127.0.0.1:8790", control_url="http://127.0.0.1:8791",
+                                read_token_file=tmp_path / "read.token", control_token_file=tmp_path / "control.token")
+
+    def transport(method, url, headers, body):
+        parts = urlsplit(url)
+        return adapter.contract.handle(method, parts.path + (f"?{parts.query}" if parts.query else ""), headers, body)
+    checks = {check.name: check for check in verify(settings, ContractClient(settings, transport))}
+    failed = {name: check.detail for name, check in checks.items() if check.status == "FAIL"}
+    assert failed == {}
+    assert "1 targeted, 1 temporary" in checks["Actions"].detail

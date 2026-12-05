@@ -14,7 +14,11 @@ project. The adapter then:
 - **polls** the app's health URLs on the project's internal network for `/health`;
 - **controls** the app only through the fixed admin calls the configuration names for each action
   (method, URL and JSON body, all written here, never chosen by Bounded Response), with the app's admin
-  token, which stays inside the project; and reads each control's state the same way.
+  token, which stays inside the project; and reads each control's state the same way. A targeted action
+  (FIX-4) takes its target from the request: one of its type and format, never a protected one, put in one
+  fixed place of its calls (`{target}`, once in the URL's path or as one value of the body), with each
+  bounded integer parameter as one value of the body (`{name}`). A temporary one is lifted by the
+  adapter's own clock when its time is up, and on the adapter's next start if it stopped first.
 
 Bounded Response's read and control tokens, and the app's admin token, are files Compose mounts as
 secrets. Nothing is ever printed. Standard library and `contract_kit` only.
@@ -32,13 +36,14 @@ import secrets
 import socket
 import threading
 import urllib.error
+import urllib.parse
 import urllib.request
 import zlib
 from pathlib import Path
 from typing import Any, Callable
 
 from contract_kit.listener import serve
-from contract_kit.system import Action, ContractSystem, Health, Probe, Refused
+from contract_kit.system import Action, ContractSystem, Health, Probe, Refused, TargetedAction
 
 CONFIG = Path(os.environ.get("ADAPTER_CONFIG", "/adapter/adapter.json"))
 POLL_SECONDS = float(os.environ.get("ADAPTER_POLL_SECONDS", "2"))
@@ -52,6 +57,9 @@ LOG_KEYS = {"path", "gelf", "type_field", "map", "patterns"}
 METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE"}
 LOOPBACK_OR_SERVICE = re.compile(r"^http://[a-z0-9][a-z0-9.-]{0,62}(:[0-9]{1,5})?/[A-Za-z0-9/_.~-]{0,200}$")
 SERVICE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$")
+TARGET = "{target}"  # FIX-4: where a targeted action's calls put its target
+PARAMETER = re.compile(r"^\{([a-z][a-z0-9_]{0,39})\}$")
+TEMPORARY = "temporary.json"  # in the state folder: the temporary controls in effect, lifted at the next start
 
 
 def read_secret(path: str) -> str:
@@ -90,6 +98,43 @@ def _call(spec: dict[str, Any]) -> None:
             raise ValueError(f"An admin call needs {key}.")
     if spec["method"] not in METHODS or not LOOPBACK_OR_SERVICE.fullmatch(spec["url"]):
         raise ValueError("An admin call is GET, POST, PUT, PATCH or DELETE to an http:// URL on the project's network.")
+
+
+def _leaves(value: Any) -> list[Any]:
+    """A JSON body's values, depth first."""
+    if type(value) is dict:
+        return [leaf for item in value.values() for leaf in _leaves(item)]
+    if type(value) is list:
+        return [leaf for item in value for leaf in _leaves(item)]
+    return [value]
+
+
+def _targeted_call(spec: dict[str, Any], parameters: set[str]) -> None:
+    """FIX-4: a targeted action's call. Its target goes in one fixed place: once in the URL's path, or as one whole
+    value of the body; each of `parameters` goes as one whole value of the body; nothing else in it varies."""
+    if type(spec.get("url")) is not str:
+        raise ValueError("An admin call needs url.")
+    _call({**spec, "url": spec["url"].replace(TARGET, "x")})
+    leaves = _leaves(spec.get("body"))
+    placed = [leaf for leaf in leaves if type(leaf) is str and PARAMETER.fullmatch(leaf)]
+    named = sorted(leaf[1:-1] for leaf in placed if leaf != TARGET)
+    if (spec["url"].count(TARGET) + leaves.count(TARGET) != 1 or "{" in spec["url"].replace(TARGET, "")
+            or named != sorted(parameters)):
+        raise ValueError("A targeted action's call puts {target} in one place (once in the URL's path, or as one value "
+                         "of its body), and each of its parameters as one value of the body: "
+                         f"{', '.join(sorted(parameters)) or 'none here'}.")
+
+
+def _filled(value: Any, target: str, parameters: dict[str, int]) -> Any:
+    """A body with its target and parameters in their places."""
+    if type(value) is dict:
+        return {key: _filled(item, target, parameters) for key, item in value.items()}
+    if type(value) is list:
+        return [_filled(item, target, parameters) for item in value]
+    if value == TARGET:
+        return target
+    found = PARAMETER.fullmatch(value) if type(value) is str else None
+    return parameters[found.group(1)] if found and found.group(1) in parameters else value
 
 
 def _patterns(log: dict[str, Any]) -> list[tuple[re.Pattern[str], str]]:
@@ -140,7 +185,9 @@ class Adapter:
         tokens = {name: secret(path) for name, path in config["secrets"].items()}
         self.admin_token = tokens.get("admin_token")
         state = Path(config.get("state_dir", "/state"))
+        self.state_dir = state
         self.deployment_id = self._deployment_id(state)
+        self.temporary: dict[str, list[str]] = {}  # FIX-4: action name -> targets under a temporary control
         self.health_status: dict[str, bool] = {item["service"]: False for item in config["health"]}
         self.business_count = 0
         self.offsets: dict[str, int] = {}
@@ -162,6 +209,7 @@ class Adapter:
             event_types=sorted(mapped | {"health_condition"}))
         for spec in config["actions"]:
             self._add_action(spec)
+        self._lift_left_over()
         for spec in config.get("probes", []):
             _call(spec["call"])
             self.contract.add_probe(Probe(spec["name"], spec["description"], self._prober(spec)))
@@ -188,6 +236,9 @@ class Adapter:
     # ----- controls: fixed admin calls -----
 
     def _add_action(self, spec: dict[str, Any]) -> None:
+        if "target_type" in spec:
+            self._add_targeted(spec)
+            return
         for key in ("apply", "lift", "state"):
             if key in spec:
                 _call(spec[key])
@@ -208,8 +259,71 @@ class Adapter:
                                         spec["disruption"], switch, state, spec.get("reversal"),
                                         spec.get("reversal_description", "Lift the control.")))
 
-    def _request(self, spec: dict[str, Any]) -> dict[str, Any]:
-        return {"method": spec["method"], "url": spec["url"], "token": self.admin_token, "body": spec.get("body")}
+    def _add_targeted(self, spec: dict[str, Any]) -> None:
+        """FIX-4: a control whose target the request names, within its type, format and protected targets, which the
+        kit checks before any call; its parameters bounded; a temporary one lifted when its time is up."""
+        bounds = spec.get("parameters", {})
+        if type(bounds) is not dict or not all(
+                type(item) is list and len(item) == 3 and type(item[0]) is int and type(item[1]) is int
+                and type(item[2]) is str for item in bounds.values()):
+            raise ValueError("A targeted action's parameters map each name to [minimum, maximum, description].")
+        _targeted_call(spec["apply"], set(bounds))
+        for key in ("lift", "state"):
+            _targeted_call(spec[key], set())
+        temporary = spec.get("max_duration_seconds") is not None
+
+        def switch(on: bool, target: str, parameters: dict[str, int]) -> None:
+            status, _ = self.call(**self._request(spec["apply" if on else "lift"], target, parameters))
+            if not 200 <= status < 300:
+                raise Refused("app_refused")
+            if temporary:
+                self._keep_temporary(spec["name"], target, on)
+
+        def state(target: str) -> bool:
+            status, answer = self.call(**self._request(spec["state"], target))
+            if status != 200:
+                raise ValueError("The app's control state is unavailable.")
+            return _dig(answer, spec["state"].get("field", "")) == spec["state"].get("equals", True)
+        self.contract.add_action(TargetedAction(
+            spec["name"], spec["kind"], spec["target_type"], spec["target_format"], spec["target_description"],
+            spec["description"], spec["disruption"], switch, state,
+            parameters={name: (low, high, text) for name, (low, high, text) in bounds.items()},
+            max_duration_seconds=spec.get("max_duration_seconds"), reversal=spec.get("reversal"),
+            reversal_description=spec.get("reversal_description", "Lift the control."),
+            protected_targets=tuple(spec.get("protected_targets", ()))))
+
+    def _keep_temporary(self, name: str, target: str, on: bool) -> None:
+        """What is under a temporary control, in the adapter's volume, so the next start lifts what a stop left."""
+        held = [item for item in self.temporary.get(name, []) if item != target] + ([target] if on else [])
+        self.temporary[name] = held[-256:]
+        try:
+            (self.state_dir / TEMPORARY).write_text(json.dumps(self.temporary), encoding="utf-8")
+        except OSError:
+            pass
+
+    def _lift_left_over(self) -> None:
+        """A temporary control the adapter applied before it stopped has no clock left to end it: lifted now, before
+        the new run (a new run starts with nothing of the last one in effect). One the app refuses to lift stays listed
+        for the next start."""
+        try:
+            left = json.loads((self.state_dir / TEMPORARY).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        actions = {spec["name"]: spec for spec in self.config["actions"] if "target_type" in spec}
+        self.temporary = {name: [str(target) for target in targets] for name, targets in
+                          (left.items() if type(left) is dict else ()) if name in actions and type(targets) is list}
+        for name, targets in list(self.temporary.items()):
+            for target in list(targets):
+                status, _ = self.call(**self._request(actions[name]["lift"], target))
+                if 200 <= status < 300:
+                    self._keep_temporary(name, target, False)
+
+    def _request(self, spec: dict[str, Any], target: str | None = None,
+                 parameters: dict[str, int] | None = None) -> dict[str, Any]:
+        if target is None:
+            return {"method": spec["method"], "url": spec["url"], "token": self.admin_token, "body": spec.get("body")}
+        return {"method": spec["method"], "url": spec["url"].replace(TARGET, urllib.parse.quote(target, safe="")),
+                "token": self.admin_token, "body": _filled(spec.get("body"), target, parameters or {})}
 
     def _prober(self, spec: dict[str, Any]) -> Callable[[], str]:
         def run() -> str:
@@ -312,6 +426,7 @@ class Adapter:
         return 1
 
     def poll(self) -> None:
+        self.contract.sweep()  # FIX-4: a temporary control whose time is up is lifted by the adapter's own clock
         self.poll_health()
         self.poll_logs()
 

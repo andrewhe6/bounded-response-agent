@@ -145,3 +145,34 @@ together with the others, if its request is rejected or expires. Recorded as
 which lists it on the page's data, the overview and the terminal; another client at another account is analyzed; a
 rejection re-raises the joined flags as one analysis whose Response agent gets the rejected option; an expiry
 re-raises them; an approval drops them. `tests/js/dashboard.test.mjs`: the card and the inbox carry the joined line.
+
+## Targeted controls through an adapter (FIX-4, 2026-12-04)
+
+**What was wrong.** An app attached through the adapter template could offer only controls with one exact target,
+fixed in `adapter.json`: no rate limit on whichever client the evidence names, nothing aimed at what a flag names,
+so Bounded Response could only propose monitoring or a fixed control for it.
+
+**What changed.**
+
+- The template's adapter (`templates/adapter/adapter.py`) serves a **targeted** action, as the contract kit's
+  `TargetedAction` (agent contract 1.1.0 and 1.2.0, no new version): `target_type`, `target_format`,
+  `target_description`, `protected_targets`, bounded integer `parameters` and, for a temporary one,
+  `max_duration_seconds`. Its apply, lift and state calls write `{target}` exactly once (in the URL's path,
+  URL-encoded, or as one value of the body) and `{name}` for each parameter as one value of the body; the adapter
+  refuses any other shape at start, and the kit checks the target's format, the protected targets and the bounds
+  before any call reaches the app.
+- A temporary control is lifted by the adapter's own clock (each poll runs the kit's sweep), whether an instance
+  runs or not. The adapter's volume lists what is under a temporary control, so a control left in effect when the
+  adapter stopped is lifted at its next start, before the new run; one the app refuses to lift stays listed.
+- `bounded-agent attach` asks, for a control, whether the request names its target, and then for its type, format,
+  protected targets, numbers and duration, and says where `{target}` and `{name}` go; the template checks the
+  result before it is written. The adapter's own state reads of a targeted control are left out of a service's
+  access lines, as its fixed ones are.
+- The example configuration and the template's README show one (`rate_limit_logins` on a client address).
+
+**Checks.** `tests/contract/test_adapter_template.py`: the target and parameters reach only their fixed places, a
+protected or malformed target, a parameter out of bounds and a duration past its limit never reach the app, the
+lift, the adapter's own clock and the next start lift a temporary control, every malformed call is refused at
+start, and the contract's system check (`bounded-agent verify-system`'s checks) passes the adapter with its
+targeted, temporary control. `tests/program/test_attach_adapter.py`: a targeted, temporary control typed at the
+terminal, accepted by the template, and its state reads left out of the access log.

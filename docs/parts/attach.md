@@ -34,7 +34,9 @@ flowchart LR
    is a contract system. `401` with the contract's error is one that wants a read token first.
 3. **Write an adapter**, if nothing answers. The adapter is one more container in the project. It reads
    the services' output through Docker's GELF driver, polls their health URLs, and makes only the fixed
-   admin calls you approve. Attach proposes each service's log format from its last 50 lines.
+   admin calls you approve. Attach proposes each service's log format from its last 50 lines. A control may
+   take its target from the request (one client, one account): attach asks its type, format, protected
+   targets, bounded numbers and how long it lasts, and its calls put them in fixed places (FIX-4).
 4. **Make the tokens**, if they are needed. A read token and a control token, random, kept in the
    system's private folder, and mounted through an override. A system whose reads are open is watched
    with no token and no restart.
