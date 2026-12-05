@@ -19,6 +19,7 @@ missing. Two rules shape the layout:
 | `manifests/` | Shipped manifests, references and maps, pinned in `lock.json` |
 | `reference/` | The warehouse lab's reference and policy; `reference/attack/`, the vetted subset of ATT&CK and D3FEND |
 | `skills/` | The skills (D66): the reviewed instructions the agents that use a model read, pinned by digest |
+| `recipes/` | The reviewed attach recipes for well-known apps (USE-4, D76), pinned by digest in `bounded_agent/recipes.py` |
 | `templates/adapter/` | The adapter: code, Dockerfile, override and examples |
 | `deploy/` | The container image and its override |
 | `install/` | The installers |
@@ -139,6 +140,7 @@ missing. Two rules shape the layout:
 | `draft_comparison.py` | The draft's comparison, from what the system declares and its recent events; the review adds it once confirmed (FIX-3) |
 | `review.py` | `review`: pins and lets Bounded Response act |
 | `verify_system.py` | `verify-system` |
+| `recipes.py` | The reviewed recipes for well-known apps: their pins, matching an image, how the adapter reads the app, what the draft gets (USE-4) |
 | `why.py` | What keeps an attached system's instance from acting, for `check`, `status` and the hub, running or not (USE-2) |
 | `agents.py` | Instances in the background |
 | `autostart.py` | Starting when you log in |

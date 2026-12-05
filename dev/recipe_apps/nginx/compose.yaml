@@ -1,0 +1,8 @@
+# USE-4's live check: nginx's official image with its default page and no data of its own, attached through the
+# nginx recipe. Its port is on loopback only. Start it with `docker compose up -d` here, then `bounded-agent attach`.
+name: recipe-nginx
+services:
+  web:
+    image: nginx:1.27-alpine
+    ports:
+      - "127.0.0.1:8810:80"

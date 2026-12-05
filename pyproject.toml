@@ -8,7 +8,7 @@
 # and `pipx install --python 3.14 <wheel>` works too.
 #
 # The wheel carries everything Bounded Response reads at run time: its packages, the dashboard's static
-# files, the contract kit, the committed manifests and references, the skills, the adapter template, the
+# files, the contract kit, the committed manifests and references, the skills, the recipes, the adapter template, the
 # agent's container files and the settings templates. Then `bounded-agent setup`, `bounded-agent
 # attach` and `bounded-agent version`. In a clone, `.venv\Scripts\python.exe -m pip install -e .`
 # installs the same command into Bounded Response's virtual environment. The runtime pins match
@@ -47,7 +47,7 @@ py-modules = ["server"]
 # module finds them at the same place in a clone and in an installed wheel (product/paths.py).
 [tool.setuptools.packages.find]
 include = ["product*", "integrations*", "webapp*", "contract_kit*", "bounded_agent*",
-           "manifests*", "reference*", "skills*", "templates*", "deploy*", "config*"]
+           "manifests*", "reference*", "skills*", "templates*", "deploy*", "config*", "recipes*"]
 namespaces = true
 
 [tool.setuptools.package-data]
@@ -61,6 +61,7 @@ skills = ["*.json", "*.md", "*/SKILL.md"]
 templates = ["adapter/*.json", "adapter/*.md", "adapter/*.yaml", "adapter/Dockerfile"]
 deploy = ["Dockerfile", "*.yaml"]
 config = ["*.example.toml", "requirements.lock"]
+recipes = ["*.json", "*.md"]
 
 # The offline suite: python -m pytest -q -p no:cacheprovider. Shared helpers are in tests/support/.
 [tool.pytest.ini_options]

@@ -422,6 +422,10 @@ def manifest_step(record: Attached, say: Callable[[str], None], *, client=None, 
     comparison: dict[str, Any] = {}
     manifest, reference = draft.draft(client or ContractClient(contract_settings_for(record)), ask_target=ask_target,
                                       seen=seen, comparison=comparison)
+    if record.recipes:  # USE-4 (D76): what each recipe adds to the draft, which the review pins or not
+        from bounded_agent import recipes
+        for line in recipes.draft_parts(manifest, reference, record.recipes):
+            say(f"Recipe for {line}")
     validate(manifest)
     if manifest["system"] != record.system:
         raise Stop(f"The system now calls itself {manifest['system']}, not {record.system}.")

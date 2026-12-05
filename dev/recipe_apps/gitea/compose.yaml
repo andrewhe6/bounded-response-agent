@@ -1,0 +1,13 @@
+# USE-4's live check: Gitea's official image with an empty SQLite database and no user, attached through the gitea
+# recipe. Its port is on loopback only; the installer is locked, so the synthetic instance serves at once.
+name: recipe-gitea
+services:
+  gitea:
+    image: gitea/gitea:1.22
+    environment:
+      GITEA__security__INSTALL_LOCK: "true"
+      GITEA__database__DB_TYPE: sqlite3
+      GITEA__server__ROOT_URL: http://127.0.0.1:8811/
+      GITEA__log__LEVEL: Info
+    ports:
+      - "127.0.0.1:8811:3000"

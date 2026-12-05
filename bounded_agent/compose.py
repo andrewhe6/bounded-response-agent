@@ -16,8 +16,8 @@ wrote, run only once the person answered yes (`up`). All three are fixed argumen
 shell, and run only against this computer's engine (`integrations/contract/docker_local.py`: no
 `DOCKER_HOST`, a local context, never from inside a container). `docker compose config` resolves
 the project's environment too, which can hold the app's own passwords: only the summary below
-leaves this module (services, their published ports, health checks, networks, logging driver and
-labels), and nothing of it is printed whole or stored.
+leaves this module (services, their published ports, health checks, networks, logging driver, labels
+and image names, the last only to match a reviewed recipe, D76), and nothing of it is printed whole or stored.
 """
 
 from __future__ import annotations
@@ -34,6 +34,7 @@ from integrations.contract import docker_local
 
 PROJECT = re.compile(r"^[a-z0-9][a-z0-9_-]{0,62}$")
 SERVICE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$")
+IMAGE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,199}$")  # an image reference: a registry, a name, a tag
 MAX_OUTPUT = 4 * 1024 * 1024
 LIST = ["docker", "compose", "ls", "--all", "--format", "json"]
 UP_TIMEOUT = 900  # seconds: an adapter's first build pulls its base image
@@ -77,6 +78,7 @@ class Service:
     networks: tuple[str, ...] = ()
     logging: str = "json-file"
     labels: dict[str, str] = field(default_factory=dict)
+    image: str = ""  # USE-4 (D76): only to match a reviewed recipe
 
 
 @dataclass(frozen=True)
@@ -295,10 +297,12 @@ def summarize(data: Any) -> Summary:
         labels = spec.get("labels") or {}
         given = spec.get("logging")
         logging: dict[str, Any] = given if type(given) is dict else {}
+        image = spec.get("image")
         services[service] = Service(
             name=service, ports=tuple(ports),
             health_test=test, networks=tuple(sorted(networks)) if type(networks) in (dict, list) else (),
             logging=str(logging.get("driver") or "json-file")[:40],
-            labels={str(key)[:100]: str(value)[:200] for key, value in labels.items()} if type(labels) is dict else {})
+            labels={str(key)[:100]: str(value)[:200] for key, value in labels.items()} if type(labels) is dict else {},
+            image=image if type(image) is str and IMAGE.fullmatch(image) else "")
     networks = data.get("networks") or {}
     return Summary(name, services, tuple(sorted(networks)) if type(networks) is dict else ())

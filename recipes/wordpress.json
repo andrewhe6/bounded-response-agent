@@ -1,0 +1,77 @@
+{
+  "recipe_version": 1,
+  "name": "wordpress",
+  "title": "WordPress",
+  "images": [
+    "wordpress"
+  ],
+  "log": {
+    "requests": "access"
+  },
+  "health": {
+    "port": 80,
+    "path": "/license.txt"
+  },
+  "standard": [
+    "repeated_refused_requests"
+  ],
+  "rules": [
+    {
+      "kind": "alert",
+      "title": "repeated sign-in attempts at WordPress",
+      "match": {
+        "event_type": "http_request",
+        "detail.method": "POST",
+        "detail.path": [
+          "/wp-login.php",
+          "/xmlrpc.php"
+        ]
+      },
+      "threshold": {
+        "count": 5,
+        "seconds": 60,
+        "by": "detail.client"
+      },
+      "summary": "{repeat_count} sign-in attempts at {detail.path} from {detail.client} within {repeat_seconds} s",
+      "techniques": [
+        "T1110"
+      ]
+    },
+    {
+      "kind": "alert",
+      "title": "requests for files a site never serves",
+      "match": {
+        "event_type": "http_request",
+        "detail.path": [
+          "/.env",
+          "/.git/config",
+          "/.git/HEAD",
+          "/.aws/credentials",
+          "/.htpasswd",
+          "/server-status",
+          "/phpinfo.php",
+          "/config.php.bak"
+        ]
+      },
+      "threshold": {
+        "count": 3,
+        "seconds": 60,
+        "by": "detail.client"
+      },
+      "summary": "{repeat_count} requests for files like {detail.path} from {detail.client} within {repeat_seconds} s",
+      "techniques": [
+        "T1595.003"
+      ]
+    }
+  ],
+  "protected": {
+    "client": [
+      "127.0.0.1",
+      "::1"
+    ],
+    "account": [
+      "admin"
+    ]
+  },
+  "notes": "The official image runs Apache, which writes the combined access format. A failed sign-in answers 200, so the rule counts sign-in posts. The health URL is a static file, so the sign-in page's own requests stay in the evidence."
+}

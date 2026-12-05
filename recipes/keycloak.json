@@ -1,0 +1,35 @@
+{
+  "recipe_version": 1,
+  "name": "keycloak",
+  "title": "Keycloak",
+  "images": [
+    "keycloak/keycloak"
+  ],
+  "log": {
+    "logins": [
+      {
+        "outcome": "denied",
+        "regex": "type=\\\"?LOGIN_ERROR\\\"?,.{0,600}?ipAddress=\\\"?(?P<address>[0-9A-Fa-f.:]{2,45})\\\"?.{0,600}?username=\\\"?(?P<user>[A-Za-z0-9._@-]{1,40})\\\"?"
+      }
+    ]
+  },
+  "health": {
+    "port": 8080,
+    "path": "/realms/master"
+  },
+  "standard": [
+    "repeated_failed_logins",
+    "one_account_many_addresses"
+  ],
+  "rules": [],
+  "protected": {
+    "client": [
+      "127.0.0.1",
+      "::1"
+    ],
+    "account": [
+      "admin"
+    ]
+  },
+  "notes": "Keycloak's event logger writes each failed sign-in (LOGIN_ERROR) with its address and the user name tried; it writes no access lines."
+}
