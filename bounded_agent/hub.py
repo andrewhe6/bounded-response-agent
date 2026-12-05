@@ -60,7 +60,7 @@ def describe(record: systems.Attached, agent: terminal.Agent | None) -> dict[str
     row: dict[str, Any] = {"system": record.system, "state": "not running", "mode": None, "waiting": [],
                            "link": None, "problem": None, "notice": None, "expired": [],
                            "options": [], "undo": [], "analyzing": False, "mapping": False, "timing": None,
-                           "watch": False, "autostart": autostarts(record.system), "blockers": []}
+                           "watch": False, "autostart": autostarts(record.system), "blockers": [], "trends": None}
     from bounded_agent import why
     if agent is None:
         row["state"] = "disabled, not running" if paused(record) else "not running"
@@ -72,6 +72,11 @@ def describe(record: systems.Attached, agent: terminal.Agent | None) -> dict[str
         row.update(state="not answering", problem=str(problem), blockers=[])
         return row
     row["blockers"] = [item.view() for item in why.blockers(record, overview=overview)]  # USE-2, in its own words
+    try:  # USE-6: the last week's trends, the numbers its dashboard and `trends` show
+        found = agent.get("/api/trends?days=7")
+        row["trends"] = found if found.get("available") else None
+    except terminal.Unreachable:
+        row["trends"] = None
     row["state"] = "paused" if overview.get("paused") else "watching"
     row["mode"] = (overview.get("autonomy") or {}).get("mode")
     row["headless"] = bool((overview.get("watch") or {}).get("analyze_headless"))

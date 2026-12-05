@@ -47,3 +47,16 @@ suggestion that names no client, account or flow (it would quiet the whole rule)
 target, is listed as refused, with why. Only a person adds one to the reviewed baseline and pins it with
 `bounded-agent review <system>` (D27); a manifest that ships with this build changes only by a reviewed pull request
 (threat-model T53).
+
+## Trends
+
+The dashboard's *Trends*, the hub's view of each system (*The last 7 days*) and `bounded-agent trends <system>
+[--days N]` show, over days (USE-6): flags by rule and anomalies by series; how requests ended (ran automatically,
+approved, rejected, expired unanswered, a recommendation, denied by the Policy Gate); the average time from a flag to
+a proposal and from a request to its answer; the follow-ups' findings; and the model's calls and tokens. No daily
+model budget is set yet: each analysis has its own cap, and the hourly cap holds the watch. A rule whose flags are
+mostly marked expected is named, with its suggested exception in the Policy view.
+
+The numbers come from each day's counts in the store, which trusted code adds to as things happen; RUN-1's pruning of
+old incidents, requests and decisions leaves them, for 400 days. They hold counts and times only: no secret, label or
+event text.

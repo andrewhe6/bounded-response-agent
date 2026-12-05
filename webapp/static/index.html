@@ -33,6 +33,7 @@
         <li><a href="#history" data-view="history">History</a></li>
         <li><a href="#evidence" data-view="evidence">Evidence</a></li>
         <li><a href="#audit" data-view="audit">Audit</a></li>
+        <li><a href="#trends" data-view="trends">Trends</a></li>
       </ul>
       <p class="side-group" id="nav-system">Settings</p>
       <ul class="side-nav" aria-labelledby="nav-system">
@@ -192,6 +193,18 @@
             <div class="table-wrap"><table class="table" id="audit-table"></table></div>
             <p class="explain">The append-only audit journal: every proposal, approval, authorization, execution step and
               mode change.</p>
+          </div>
+        </section>
+
+        <section class="view" id="view-trends" aria-labelledby="view-trends-title" hidden>
+          <h2 class="view-title" id="view-trends-title" tabindex="-1">Trends</h2>
+          <div class="panel">
+            <p class="filters"><label for="trends-days">Days</label>
+              <select id="trends-days"><option value="7" selected>7</option><option value="30">30</option><option value="90">90</option></select>
+              <span class="command">bounded-agent trends &lt;system&gt; --days N</span></p>
+            <div id="trends"></div>
+            <p class="explain">Each day's counts, kept when old records are pruned: flags by rule, how requests ended, the
+              times, the follow-ups' findings and the model's use. The hub and the terminal show the same numbers.</p>
           </div>
         </section>
 

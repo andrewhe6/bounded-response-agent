@@ -486,7 +486,7 @@ class Analysis(Stage):
         # An analysis shares one model budget between Investigation and Response (decision 0002, P2.4d); an
         # automatic one also gets a tight round cap per stage. The Response task inherits both,
         # because tasks copy the context they start in.
-        self.app.state.analysis_budget = investigation.RunBudget()
+        self.app.state.analysis_budget = investigation.RunBudget(on_spend=self.count_model_use)
         budget_token = investigation.RUN_BUDGET.set(self.app.state.analysis_budget)
         cap_token = investigation.ROUND_CAP.set(watch_loop.AUTO_ROUNDS) if auto else None
         try:

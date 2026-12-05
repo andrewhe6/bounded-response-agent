@@ -230,6 +230,12 @@ def parser() -> argparse.ArgumentParser:
     marking.add_argument("event_id", nargs="?", metavar="EVENT-ID", help="the flagged event's ID")
     marking.add_argument("--reason", help="why it is normal, in at most 300 characters (asked when missing)")
     folder_options(marking, runtime=False)
+    trending = commands.add_parser("trends", help="over days: flags by rule, how requests ended, the times, the "
+                                                  "follow-ups and the model's use")
+    trending.add_argument("system")
+    trending.add_argument("--days", type=int, default=7, metavar="N", help="how many days, up to today (default: 7, "
+                                                                            "at most 90)")
+    folder_options(trending, runtime=False)
     drafting = commands.add_parser("policy", help="its policy's editable values, or a draft of them (review pins it)")
     drafting.add_argument("system")
     drafting.add_argument("--set", action="append", default=[], metavar="FIELD=VALUE",
@@ -406,6 +412,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     if command == "expected":
         from bounded_agent import terminal_views
         return terminal_views.expected(args.system, args.event_id, args.reason, asker=asker_for(args))
+    if command == "trends":
+        from bounded_agent import terminal_views
+        return terminal_views.trends(args.system, args.days)
     if command == "report":
         from bounded_agent import terminal_views
         return terminal_views.report(args.system, args.incident, as_json=args.json, output=args.output)

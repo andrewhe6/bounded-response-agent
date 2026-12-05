@@ -44,6 +44,7 @@ and what waits for you, the records (*History*, *Evidence*, *Audit*) and the set
 | `relearn` | The counters' rates learned again | Controls: *Learn the rates again* | | `POST /api/detection` |
 | `incidents` | The incidents, or one with its timeline, steps and times | System panel: *Incidents*; History; an incident's drawer | | `GET /api/incidents` |
 | `report` | An incident's report, as Markdown or JSON (USE-3) | An incident's drawer: *Report (Markdown)*, *Report (JSON)* | | `GET /api/incidents/{incident_id}/report` |
+| `trends` | Over days: flags by rule and series, how requests ended, the times, the follow-ups, the model's use (USE-6) | Trends | A system's view: *The last 7 days* | `GET /api/trends` |
 | `evidence` | The run's events, or one | Evidence | | `GET /api/evidence` |
 | `audit` | The audit entries | Audit | | `GET /api/audit` |
 | `usage` | The model use | Model use | | `GET /api/model-use` |

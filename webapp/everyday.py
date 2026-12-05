@@ -6,6 +6,10 @@ in the history and in every count, and no option, rank, tier, check, grant or an
 lists the marks and what they suggest: for each rule and each exact flow, client or account its marked flags share, an
 exception the reviewed baseline could add, with the flags in the window it would have left out; one that would cover a
 protected target is refused. Only `bounded-agent review` pins one (D27).
+
+`GET /api/trends?days=N` (USE-6) shows, over days, the counts trusted code adds as things happen
+(product/trends.py): flags by rule and anomalies by series, how requests ended, the times from a flag to a proposal and
+from a request to its answer, the follow-ups' findings, the model's calls and tokens, and the flags marked expected.
 """
 
 from __future__ import annotations
@@ -27,7 +31,49 @@ VIEW_SECONDS = 15  # the overview's view of the suggestions is worked out at mos
 
 
 class Everyday(Stage):
-    """USE-5's routes and the overview's view of them."""
+    """USE-5's and USE-6's routes, and the overview's view of them."""
+
+    # ----- each day's counts (USE-6) -----
+
+    def count_trend(self, key: str, amount: int = 1) -> None:
+        """One more of `key` in today's counts; a count that can't be written changes nothing else."""
+        try:
+            self.store.count_day(key, amount)
+        except Exception:  # noqa: BLE001 - counting never stops what it counts
+            pass
+
+    def count_model_use(self, calls: int, tokens: int) -> None:
+        """A model call and its tokens, as the analysis's budget charged them."""
+        self.count_trend("model:calls", calls)
+        self.count_trend("model:tokens", tokens)
+
+    def count_time(self, name: str, seconds: Any) -> None:
+        """A time for the day's average: its milliseconds and one more of it."""
+        if type(seconds) in (int, float) and seconds >= 0:
+            self.count_trend(f"time:{name}:ms", int(round(seconds * 1000)))
+            self.count_trend(f"time:{name}:n", 1)
+
+    def trends_view(self, days: int = 7) -> dict[str, Any]:
+        """USE-6: the trends over `days` days, from the day's counts only."""
+        from product import trends
+        today = datetime.now(timezone.utc).date()
+        listed = trends.days_of(today, days)
+        daily = self.store.daily(listed[0]) if self.store.available else None
+        if daily is None:
+            return {"available": False, "why": "The day's counts can't be read: the store is unavailable."}
+        return {"available": True, **trends.view(daily, today=today, days=days,
+                                                 hourly_cap=self.watch.settings.model_calls_per_hour)}
+
+    async def trends_route(self, request: Request) -> Any:
+        """`GET /api/trends?days=N` (1 to 90, 7 by default): what `bounded-agent trends` and the hub show."""
+        if not self.authorized(request):
+            return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
+        raw = request.query_params.get("days", "7")
+        if not raw.isdigit() or not 1 <= int(raw) <= 90:
+            return JSONResponse({"error": "days is a whole number from 1 to 90."}, status_code=400)
+        return JSONResponse(self.trends_view(int(raw)), headers=NO_STORE)
+
+    # ----- flags marked expected (USE-5) -----
 
     def flagged_in_window(self) -> list[tuple[dict[str, Any], str]]:
         """The run's flagged events within the analysis window, each with its rule, as the Evidence view classifies
@@ -105,6 +151,7 @@ class Everyday(Stage):
                                now=datetime.now(timezone.utc))
         if not self.store.save_mark(record):
             return JSONResponse({"error": "The mark couldn't be kept: the store is unavailable."}, status_code=503)
+        self.count_trend(f"marked:{rule}")  # USE-6
         deps.RuntimeJournal().append("audit", {
             "audit_id": "AUD-" + secrets.token_hex(6).upper(), "created_at": record["created_at"],
             "event_type": "flag_marked_expected", "subject_id": record["mark_id"],

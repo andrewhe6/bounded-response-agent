@@ -2,7 +2,7 @@
 // can be linked to and the browser's Back button goes to the last one. DASH-12: the System panel (`#now`, once named
 // Now) holds the incidents, the map and the terminal; History holds every incident with its decisions.
 
-export const VIEW_NAMES = ['now', 'history', 'evidence', 'audit', 'controls', 'policy', 'map', 'model', 'connection'];
+export const VIEW_NAMES = ['now', 'history', 'evidence', 'audit', 'trends', 'controls', 'policy', 'map', 'model', 'connection'];
 
 // A part of a view a link may name, and the view it is in; older names lead where their content went (`system` is the
 // old System tab's, `incidents` and `activity` the views DASH-12 folded into History and the System panel).

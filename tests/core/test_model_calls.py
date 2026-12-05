@@ -270,7 +270,7 @@ def test_the_analysis_budget_is_shared_by_investigation_and_response(dashboard, 
     browser, app, _, reports, _ = dashboard
     reports["model"] = model_for(risk_level="needs_review", response_review=True)
     monkeypatch.setattr(response, "load_api_key", lambda *_: "offline-key")
-    monkeypatch.setattr(investigation, "RunBudget", lambda: RunBudget(calls=1))
+    monkeypatch.setattr(investigation, "RunBudget", lambda **options: RunBudget(calls=1, **options))
     state = analyze(browser, app)
     assert browser.get("/api/investigation").json()["status"] == "completed"
     assert state["status"] == "budget_exhausted" and state["proposal"] is None

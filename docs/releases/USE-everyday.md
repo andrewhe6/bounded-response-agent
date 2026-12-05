@@ -78,3 +78,26 @@ what they would have left out, and refuse a protected target or a whole rule; ma
 breaking it until a reseal), `tests/webapp/test_expected_flags.py` (the sign-in app in process: a flag marked from
 the page changes nothing else and suggests its exception; only a flag of the evidence, with a reason; the terminal's
 mark, list and suggestions), and the drawer's and the Policy view's models in `tests/js/dashboard.test.mjs`.
+
+## Trends (USE-6, 2026-12-04)
+
+**What was missing.** What happened over days was only in the records themselves, and RUN-1 prunes them: nothing
+said how many flags a rule raised this week, how requests ended, or how long a person took to answer.
+
+**What changed.** The store keeps each day's counts (`daily_counts`, schema 11, 400 days), which trusted code adds
+to as things happen and RUN-1's pruning leaves in place: a flag by its rule and an anomaly by its series (the watch),
+a request by how it ended (ran automatically, approved, rejected, expired unanswered, a recommendation, denied by the
+Policy Gate) with the time from its incident's flag to the proposal and from the request to its answer (the decision
+history's hooks), a follow-up by its finding, a flag marked expected by its rule, and each model call with its
+tokens (an analysis's or a mapping's budget now tells its spender, `RunBudget(on_spend=...)`). `product/trends.py`
+turns them into one view: per day and in total, with the rules whose flags are mostly marked expected named.
+`GET /api/trends?days=N` serves it; the dashboard has a *Trends* view under Records, the hub a *The last 7 days*
+group in each system's view, and `bounded-agent trends <system> [--days N]` prints it: the same numbers in each.
+They hold counts and times only, never a secret, a label or an event's text. MODEL-2 isn't merged, so there is no
+daily model budget to set them against; the view says so and names the hourly cap.
+
+**Checks.** `tests/core/test_trends.py` (the day's counts add up and the oldest go; the view's days, totals, averages
+and mostly-expected rules; the terminal's lines; a budget tells its spender each call, and a failing count stops
+nothing), `tests/webapp/test_daily_trends.py` (the sign-in app in process: a flag, model calls and a rejected request
+counted, the route, the terminal and the hub alike; pruning the records leaves the counts), and the view's model in
+`tests/js/dashboard.test.mjs`.

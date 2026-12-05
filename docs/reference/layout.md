@@ -87,6 +87,7 @@ missing. Two rules shape the layout:
 | `aliases.py` | Aliases for client addresses, account names and document names, in what a model reads |
 | `reference_store.py` | Reads a reviewed reference |
 | `expected.py` | Flags marked expected, and the baseline additions they suggest (USE-5) |
+| `trends.py` | The trends over days, from each day's counts (USE-6) |
 | `report.py` | An incident's report, as JSON or Markdown, from Bounded Response's own records (USE-3) |
 | `readiness.py` | What keeps an instance from watching, analyzing or acting, and the one command that fixes each (USE-2) |
 | `policy_draft.py` | The policy editor's draft: what can change, the code's limits, the difference (DASH-8) |
@@ -116,7 +117,7 @@ missing. Two rules shape the layout:
 | `watch_wiring.py` | What the watch may read and ask for |
 | `history.py` | The decision history's records, and its read routes |
 | `overview.py` | The page's read routes; an incident's report (USE-3) |
-| `everyday.py` | Flags marked expected, and the baseline additions they suggest (USE-5) |
+| `everyday.py` | Flags marked expected and the baseline additions they suggest (USE-5); each day's counts and the trends (USE-6) |
 | `permanence.py` | Which changes have no undo, and which undo the system no longer allows, for the page to mark (DASH-12) |
 | `mcp_tools.py` | The MCP server |
 

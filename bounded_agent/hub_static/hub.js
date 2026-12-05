@@ -203,6 +203,26 @@ function blockerList(blockers) {
       h('span', { class: 'muted' }, 'Fix: '), h('code', null, item.fix)))));
 }
 
+// USE-6: the last week's trends, the same numbers as its dashboard's Trends and `bounded-agent trends`.
+const ENDINGS = { automatic: 'ran automatically', approved: 'approved', rejected: 'rejected', expired: 'expired unanswered',
+  recommendation: 'a recommendation', denied: 'denied by the Policy Gate' };
+
+function trendList(trends) {
+  if (!trends) return null;
+  const totals = trends.totals || {};
+  const pairs = (counts) => Object.entries(counts || {}).map(([name, count]) => `${name} ${count}`).join(', ') || 'none';
+  const seconds = (value) => (value === null || value === undefined ? '–' : `${value} s on average`);
+  return group(`The last ${(trends.days || []).length} days`,
+    h('ul', null,
+      h('li', null, `Flags by rule: ${pairs(totals.flags)}`),
+      h('li', null, `Requests: ${Object.entries(ENDINGS).map(([kind, words]) => `${words} ${(totals.ended || {})[kind] || 0}`).join(', ')}`),
+      h('li', null, `Flag to a proposal: ${seconds((totals.times || {}).to_proposal)}; request to its answer: ${seconds((totals.times || {}).to_answer)}`),
+      h('li', null, `Follow-ups: ${pairs(totals.follow_ups)}`),
+      h('li', null, `Model: ${(totals.model || {}).calls || 0} call(s), ${(totals.model || {}).tokens || 0} token(s)`),
+      (trends.mostly_expected || []).map((rule) => h('li', null, `Rule ${rule}: most of its flags are marked expected`))),
+    h('p', { class: 'muted' }, h('code', null, 'bounded-agent trends <system> --days N'), ' shows each day.'));
+}
+
 // One system's own view: what waits, its mode, its analyses, its instance, its review and detaching it.
 function systemView(row) {
   const running = row.state === 'watching' || row.state === 'paused';
@@ -227,6 +247,7 @@ function systemView(row) {
         running ? h('p', null, h('button', { type: 'button', class: 'ghost', onclick: () => post('/api/pause',
           { system: row.system, paused: row.state !== 'paused' }) }, row.state === 'paused' ? 'Enable' : 'Disable')) : null,
         lifecycle(row, running)),
+      trendList(row.trends),
       group('Review and pin', reviewing(row)),
       group('Detach', ...detach(row))),
   ];

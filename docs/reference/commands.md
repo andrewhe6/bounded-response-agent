@@ -64,6 +64,7 @@ Each reads the route its dashboard tab reads; nothing changes.
 | --- | --- |
 | `incidents <system> [<incident>]` | The incidents, newest first, or one with its timeline, each agent's steps and its times |
 | `report <system> [<incident>]` | An incident's report (the newest incident's when none is named), as Markdown: what was flagged, the business functions the pinned map ties to it, what the Investigation agent found, the options and the Policy Gate's outcome, who answered from where and why, what ran and was verified, the follow-up and what is still in effect (USE-3). Options: `--json`, `--output FILE` |
+| `trends <system>` | Over the last days, from each day's counts (which RUN-1's pruning leaves): flags by rule and anomalies by series; how requests ended (automatic, approved, rejected, expired unanswered, a recommendation, denied); the average time from a flag to a proposal and from a request to its answer; the follow-ups' findings; the model's calls and tokens; and a rule whose flags are mostly marked expected (USE-6). Option: `--days N` (7 by default, at most 90) |
 | `evidence <system> [<event-id>]` | The run's events as the watch last read them, flagged ones marked, or one in full |
 | `audit <system>` | The newest audit entries |
 | `usage <system>` | The model use: this analysis, the last hour, the automatic actions |

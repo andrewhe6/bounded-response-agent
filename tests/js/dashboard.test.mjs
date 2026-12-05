@@ -22,6 +22,7 @@ import { foldLines, foldWords } from '../../webapp/static/tabs/activity.js';
 import { boardModel, incidentRow, stageWords, waitingByIncident } from '../../webapp/static/board.js';
 import { historyRows } from '../../webapp/static/tabs/history.js';
 import { markChoices, reportLinks } from '../../webapp/static/drawer.js';
+import { trendsModel } from '../../webapp/static/tabs/trends.js';
 import { additionsModel, flowmapModel, historyModel, readinessItems, storageRows, systemModel } from '../../webapp/static/tabs/system.js';
 
 // A connector's map as the overview carries it (N9): the topology, and the state now and after.
@@ -293,6 +294,24 @@ test('a flag is marked expected from its incident, and the Policy view shows wha
   assert.match(row.words, /^Add to rule S2's except list: /);
   assert.match(refused.words, /^Not suggested: it names no client/);
   assert.deepEqual(additionsModel(undefined), []);
+});
+
+test('Trends show each day and the total, as the terminal does (USE-6)', () => {
+  const model = trendsModel({ days: ['2026-12-03', '2026-12-04'], flags: { S1: [2, 3] }, anomalies: {},
+    ended: { automatic: [0, 1], approved: [1, 0], rejected: [0, 0], expired: [0, 1], recommendation: [0, 0], denied: [0, 0] },
+    times: { to_proposal: [12.5, null], to_answer: [null, 40] }, follow_ups: { activity_stopped: [0, 1] },
+    model: { calls: [4, 6], tokens: [9000, 12000], note: 'No daily model budget is set.' },
+    totals: { ended: { automatic: 1, approved: 1, expired: 1 }, times: { to_proposal: 12.5, to_answer: 40 }, model: { calls: 10, tokens: 21000 } },
+    mostly_expected: ['S1'] });
+  assert.deepEqual(model.head, ['', '12-03', '12-04', 'Total']);
+  assert.deepEqual(model.flags, [['S1', '2', '3', '5']]);
+  assert.deepEqual(model.ended[0], ['ran automatically', '0', '1', '1']);
+  assert.deepEqual(model.ended[3], ['expired unanswered', '0', '1', '1']);
+  assert.deepEqual(model.times[0], ['Flag to a proposal', '12.5 s', '–', '12.5 s']);
+  assert.deepEqual(model.followUps, [['activity stopped', '0', '1', '1']]);
+  assert.deepEqual(model.model[0], ['Calls', '4', '6', '10']);
+  assert.deepEqual(model.mostly, ['S1']);
+  assert.deepEqual(trendsModel(undefined).flags, []);
 });
 
 test('an option that may cut an unreviewed flow says so, and one that cuts none says nothing', () => {

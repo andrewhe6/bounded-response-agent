@@ -329,3 +329,24 @@ def report(system: str, incident: str | None = None, say: Say = print, *, as_jso
         return 1
     say(f"{data['incident']['incident_id']}'s report: {path}")
     return 0
+
+
+def trends(system: str, days: int = 7, say: Say = print, *, agent: Agent | None = None) -> int:
+    """USE-6: `trends <system> [--days N]`: over the last N days (7 by default, at most 90), flags by rule and series,
+    how requests ended, the times, the follow-ups, the model's use and the flags marked expected; the numbers the
+    dashboard and the hub show."""
+    from product import trends as found_trends
+
+    if not 1 <= days <= found_trends.MAX_DAYS:
+        say(f"--days is from 1 to {found_trends.MAX_DAYS}.")
+        return 1
+    agent = _agent(system, say, agent)
+    data = _read(agent, f"/api/trends?days={days}", say) if agent else None
+    if data is None:
+        return 1
+    if not data.get("available"):
+        say(data.get("why") or "The trends can't be read.")
+        return 1
+    for line in found_trends.lines(data):
+        say(line)
+    return 0

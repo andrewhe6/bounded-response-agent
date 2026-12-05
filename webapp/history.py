@@ -149,6 +149,7 @@ class DecisionHistory(Stage):
     def history_request(self, proposal: dict[str, Any], state: str, fields: dict[str, Any]) -> None:
         """An action request's new state (webapp/autonomy_wiring.py `note_request`), on its decision."""
         now = datetime.now(timezone.utc).isoformat()
+        self.trend_request(proposal, state)  # USE-6
         change: dict[str, Any] = {"state": state}
         gate = proposal.get("gate") or {}
         if state in ("automatic", "approval", "denied", "recommendation") and gate.get("outcome"):
@@ -163,6 +164,24 @@ class DecisionHistory(Stage):
             change["caution"] = {"kind": decision_history.REJECTED, "at": now}
         self.settle_decision(proposal.get("proposal_id"), change, proposal)
 
+    def trend_request(self, proposal: dict[str, Any], state: str) -> None:
+        """USE-6: how a request ended, and its times, in the day's counts. A proposal judged by the Policy Gate (its
+        request made, or denied, or saved as a recommendation) gives the time from its incident's flag; an answer, the
+        time from the request."""
+        if state in ("approval", "automatic", "denied", "recommendation"):
+            decision_id = proposal.get("proposal_id")
+            kept = self.store.decision(decision_id) if type(decision_id) is str else None
+            timed = self.incidents.timing_of(kept["incident_id"]) if kept and kept.get("incident_id") else None
+            self.count_time("to_proposal", (timed or {}).get("to_decision"))
+        if state in ("denied", "recommendation", "approved", "rejected", "expired"):
+            self.count_trend(f"ended:{state}")
+        if state in ("approved", "rejected"):
+            decision_id = proposal.get("proposal_id")
+            kept = self.store.decision(decision_id) if type(decision_id) is str else None
+            asked = decision_history.when((kept or {}).get("created_at"))
+            if asked is not None:
+                self.count_time("to_answer", (datetime.now(timezone.utc) - asked).total_seconds())
+
     def history_automatic(self, proposal: dict[str, Any], result: dict[str, Any]) -> None:
         """What the automatic checks said; an authorization is the decision's answer."""
         now = datetime.now(timezone.utc).isoformat()
@@ -171,6 +190,7 @@ class DecisionHistory(Stage):
             "failed": [item["check"] for item in result.get("checks") or [] if not item["passed"]]}}
         if result["authorized"]:
             change["answer"] = {"choice": "automatic", "by": "policy", "at": now, "source": None, "reason": None}
+            self.count_trend("ended:automatic")  # USE-6
         self.settle_decision(proposal.get("proposal_id"), change, proposal)
 
     def history_outcome(self, proposal: dict[str, Any], status: str, result: dict[str, Any]) -> None:
@@ -226,6 +246,8 @@ class DecisionHistory(Stage):
         if entry.get("kind") != "control":
             return
         now = datetime.now(timezone.utc).isoformat()
+        if type(finding) is str and finding.replace("_", "").isalpha() and len(finding) <= 40:
+            self.count_trend(f"follow_up:{finding}")  # USE-6
         change: dict[str, Any] = {"follow_up": {"finding": finding, "at": now}}
         if flagged:
             change["came_back"] = {"at": now, "seen_by": "follow_up"}

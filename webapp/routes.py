@@ -109,6 +109,7 @@ class Dashboard(Answers, SideBySide, Contain, Analysis, Review, Execution, Resto
                 Route("/api/incidents/{incident_id}/report", self.incident_report_route),  # USE-3
                 Route("/api/expected", self.expected_list),  # USE-5
                 Route("/api/expected", self.expected_mark, methods=["POST"]),
+                Route("/api/trends", self.trends_route),  # USE-6
                 Route("/api/history", self.history_list),
                 Route("/api/history/export", self.history_export),
                 Route("/api/history/{decision_id}", self.history_detail),
