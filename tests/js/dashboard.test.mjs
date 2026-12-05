@@ -414,6 +414,16 @@ test('DASH-2: the agents’ steps, as rows of plain text', () => {
   assert.deepEqual(stepRows(null), []);
 });
 
+test('FIX-13: a request lists the flags that joined it, on the card and in the inbox', () => {
+  const proposal = { action_id: 'OP-1', proposal_id: 'DEC-1', action: 'block_client', target: '198.51.100.20',
+    approval_required: true, expires_at: '2099-01-01T00:00:00Z' };
+  const joined = { count: 3, units: ['198.51.100.21', 'carol'], line: '3 flagged event(s) joined it since' };
+  const items = turnItems({
+    response: { status: 'completed', proposal, operator_choice: null, joined },
+    inbox: { waiting: [{ action_id: 'OP-2', action: 'disable_account', target: 'dana', joined: null }] } });
+  assert.deepEqual(items.map((item) => [item.id, item.joined]), [['OP-1', joined], ['OP-2', null]]);
+});
+
 test('DASH-4: everything that waits, in one place, and the theme switch', () => {
   const proposal = { action_id: 'OP-1', proposal_id: 'DEC-1', action: 'disable_account', target: 'dana', approval_required: true,
     expires_at: '2099-01-01T00:00:00Z' };

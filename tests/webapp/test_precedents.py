@@ -117,8 +117,8 @@ def test_what_came_of_it_before_is_shown_on_the_card_in_the_terminal_on_the_hub_
     assert any(line.strip() == lines[0] for line in said)
     assert hub.describe(RECORD, agent_for(s))["waiting"][0]["past"] == lines
     s.system.tick(61)
-    s.system.failures(ATTACKER, 6, user="erin")  # new activity: the waiting request moves to the inbox
-    s.choice.update(action="rate_limit_logins", target=ATTACKER)
+    s.system.failures("198.51.100.66", 6, user="erin")  # new activity: the waiting request moves to the inbox
+    s.choice.update(action="rate_limit_logins", target="198.51.100.66")
     analyze(s)
     waiting = s.browser.get("/api/inbox").json()["waiting"]
     assert [item["past"] for item in waiting if item["target"] == "dana"] == [lines], waiting

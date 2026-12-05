@@ -30,20 +30,24 @@ def propose_a_disable(s):
     return made
 
 
+OTHER = "198.51.100.66"  # another client, which the waiting request's analysis never weighed
+
+
 def keep_failing(s, **choice):
-    """The client goes on for another minute, at another account: a new flag, and a new analysis. (The same
-    account's failures would join the request that waits, with no analysis: FIX-7.)"""
+    """Another client fails for another minute, at another account: new activity, a new flag and a new analysis.
+    (The same account's or the same client's failures would join the request that waits, with no analysis: FIX-7,
+    FIX-13.)"""
     s.choice.clear()
-    s.choice.update(choice)
-    s.system.failures(ATTACKER, 65, user="erin")
+    s.choice.update({"target": OTHER, **choice})  # the scripted Response limits that client, unless told otherwise
+    s.system.failures(OTHER, 65, user="erin")
     return analyze(s)
 
 
 def test_a_waiting_request_lets_the_agent_go_on_and_is_approved_later(s):
     made = propose_a_disable(s)
-    overview = keep_failing(s)  # Response now picks the rate limit, and bounded autonomy applies it
+    overview = keep_failing(s)  # another client: Response picks its rate limit, which waits too (the first is open)
     assert s.calls == ["investigation", "response", "investigation", "response"]
-    assert overview["execution"]["status"] == "verified" and s.system.limits == {ATTACKER: 3}
+    assert overview["response"]["proposal"]["action"] == "rate_limit_logins" and s.system.limits == {}
     inbox = waiting(s)
     assert [(item["action_id"], item["action"], item["target"]) for item in inbox] == [
         (made["action_id"], "disable_account", "dana")]
@@ -53,9 +57,10 @@ def test_a_waiting_request_lets_the_agent_go_on_and_is_approved_later(s):
     reply = s.browser.post("/api/inbox/review", json={"action_id": made["action_id"], "choice": "approve"})
     assert reply.status_code == 200, reply.text
     s.browser.portal.call(lambda: s.app.state.executor_task)
-    assert s.system.disabled == {"dana"} and waiting(s) == []
+    assert s.system.disabled == {"dana"}
+    assert [item["action"] for item in waiting(s)] == ["rate_limit_logins"]  # the card's request moved to the inbox
     states = {item["operation"]: item["state"] for item in s.app.state.store.requests()}
-    assert states == {"disable_account": "applied", "rate_limit_logins": "applied"}
+    assert states == {"disable_account": "applied", "rate_limit_logins": "waiting"}
 
 
 def test_a_rejected_request_changes_nothing_and_a_newer_one_keeps_the_olders_id(s):
@@ -189,8 +194,9 @@ def test_an_approval_given_while_a_stage_runs_is_taken_at_once_and_runs_after_it
     runs before the watch's next scan once the analysis ended; meanwhile no new analysis or follow-up starts (found
     live with the range: flags kept coming, and each analysis began within a scan of the last one's end)."""
     made = propose_a_disable(s)
-    keep_failing(s)  # it moves to the inbox; a rate limit answers the new flag, and its follow-up is due later
+    keep_failing(s)  # it moves to the inbox; another client's rate limit waits on the card
     dashboard = s.app.state.dashboard
+    dashboard.schedule_follow_up("control", "rate_limit_logins", OTHER, {}, {"status": "verified"})  # one is due later
     body = {"action_id": made["action_id"], "choice": "approve"}
     s.app.state.analysis_task = Running()
     reply = s.browser.post("/api/inbox/review", json=body)

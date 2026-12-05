@@ -46,7 +46,8 @@ def test_an_undo_approved_while_an_analysis_runs_runs_after_it(s):
 def test_a_rejection_given_while_a_stage_runs_is_taken_at_once(s):
     waiting_disable(s)
     s.choice.clear()
-    s.system.failures(ATTACKER, 65, user="erin")
+    s.choice.update(target="198.51.100.66")
+    s.system.failures("198.51.100.66", 65, user="erin")  # another client: new activity (FIX-13: the same would join)
     analyze(s)  # the disable moves to the inbox
     entry = s.browser.get("/api/inbox").json()["waiting"][0]
     s.app.state.analysis_budget = None  # no model call left for a re-think: the rejection is recorded as it is

@@ -112,3 +112,36 @@ A system that names someone else's event as Bounded Response's own is threat-mod
 listing names it) and the undo-probe test, whose next analysis no longer finds the restriction supported by the
 undo's own probe; `tests/contract/test_carried.py` (what is frozen and bound, the engine's units without its own
 events, and the sign-in app's next capture naming its own control event to the model).
+
+## Flags on another unit of an answered activity (FIX-13, 2026-12-04)
+
+**What was wrong.** Found live in the FIX checks ([record](FIX-checks.md#what-the-checks-found)): S2 flagged carol's
+sign-ins from one address after another while `block_client -> 198.51.100.20` waited; each flag named carol and a
+new address rather than the request's target, so each started an analysis that proposed the same block again,
+about three model calls a minute. A broader join was tried then and reverted: nothing said what a joined flag is
+owed if its request isn't approved.
+
+**The decision first.** Person A chose, on 2026-12-04, before it was built: a joined flag is analyzed again,
+together with the others, if its request is rejected or expires. Recorded as
+[D75](../decisions/0010-fix-gaps.md), amending D64, with threat-model T61.
+
+**What changed.**
+
+- A request remembers the units its analysis weighed: its target and every target its comparison's targeted
+  options named. A flag on one of them, by a rule and techniques that analysis covered, joins the request with no
+  model call; a flag on units it never weighed is analyzed as before.
+- The request lists what joined it (how many, by which rules, on which units) on the dashboard's card and in the
+  inbox, in `bounded-agent requests` and on the hub, and says that a rejection or an expiry analyzes them again.
+- A rejection (from any place) or an expiry re-raises the joined flags as one analysis together: they never join
+  again, the hourly cap still bounds it, and after a rejection that analysis's Response agent is shown the rejected
+  option as a re-think is and may not pick it again. An approval drops them: its control's follow-up covers what goes
+  on after it.
+- What it costs, said in D75 and T61: an automatic action a joined unit might have had waits for the person's answer
+  or the request's expiry; contain first still answers a named rule's flag at once.
+- Tests that used the same client at another account as new activity now use another client, since D75 joins the
+  former.
+
+**Checks.** `tests/webapp/test_one_activity.py`: the same client at another account joins the waiting request,
+which lists it on the page's data, the overview and the terminal; another client at another account is analyzed; a
+rejection re-raises the joined flags as one analysis whose Response agent gets the rejected option; an expiry
+re-raises them; an approval drops them. `tests/js/dashboard.test.mjs`: the card and the inbox carry the joined line.

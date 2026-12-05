@@ -133,6 +133,7 @@ class Overview(Stage):
                          "approval_request": deepcopy(self.response_state.get("approval_request")),
                          "effect": self.proposal_effect(),
                          "past": self.past_lines(self.response_state.get("proposal")),
+                         "joined": self.joined_view(self.response_state.get("proposal")),  # FIX-13
                          "api_rounds": self.response_state.get("api_rounds", 0)},
             "execution": {"status": self.executor_state["status"], "message": self.executor_state.get("message", ""),
                           "authorized_by": self.executor_state.get("authorized_by"),

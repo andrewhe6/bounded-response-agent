@@ -45,7 +45,8 @@ flowchart LR
    call left, or the system changed since), the incident says which.
 5. **Or it expires**: after its 15 minutes, when the system changes under it, when the reference changes, on a
    restart, when you switch to **Observe only**, when you disable the instance, or when its incident closes (the
-   follow-up found the activity contained, say): what it answered is over.
+   follow-up found the activity contained, say): what it answered is over. The flags that joined it while it waited
+   (its card lists them) are analyzed again together once it is rejected or expires, without a rejected option (D75).
 6. **What expired unanswered is listed** until you dismiss it, at most 24 hours: on the dashboard, in
    `requests` and on the hub. An undo that expired is listed too, and you can ask for it again.
 

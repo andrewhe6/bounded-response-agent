@@ -73,6 +73,7 @@ line for each decision in force.
   is done, the agents' steps on the page, and every action in both places
 - [0008](decisions/0008-tier-2.md): tier 2's build: agent contract 1.4.0, events as they arrive, and contain first
 - [0009](decisions/0009-permanent-changes.md): proposed: changes with no undo, never automatic, ranked last
+- [0010](decisions/0010-fix-gaps.md): what a flag that joined a waiting request is owed: analyzed again if it is rejected or expires
 
 [CHECKLIST.md](../CHECKLIST.md) is the plan: open work only, by priority.
 

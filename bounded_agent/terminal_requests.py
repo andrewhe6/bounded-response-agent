@@ -40,14 +40,15 @@ def waiting(system: str, response: dict[str, Any], inbox: dict[str, Any], restor
                      "past": card_lines(proposal.get("precedents"), proposal["action"], proposal["target"]),
                      "techniques": countermeasures.lines(proposal),
                      "events": [*proposal.get("event_ids", []), *proposal.get("anomaly_ids", [])][:5],
-                     "expires_at": proposal.get("expires_at"), "deciding": response.get("deciding")})
+                     "expires_at": proposal.get("expires_at"), "deciding": response.get("deciding"),
+                     "joined": (response.get("joined") or {}).get("line")})
     for item in inbox.get("waiting") or []:
         rows.append({"system": system, "id": item["action_id"], "where": "inbox", "proposal": item,
                      "action": item["action"], "target": item["target"], "values": _values(item),
                      "why": "; ".join(item.get("why") or []) or "it needs your exact approval",
                      "past": list(item.get("past") or []), "techniques": list(item.get("techniques") or []),
                      "events": list(item.get("event_ids") or [])[:5], "expires_at": item.get("expires_at"),
-                     "deciding": item.get("deciding")})
+                     "deciding": item.get("deciding"), "joined": (item.get("joined") or {}).get("line")})
     undo = restore.get("proposal")
     if restore.get("status") == "proposed" and undo:
         rows.append({"system": system, "id": undo["rollback_id"], "where": "undo", "proposal": undo,
@@ -75,6 +76,8 @@ def show(row: dict[str, Any], say: Callable[[str], None]) -> None:
     for line in row.get("techniques") or []:  # T8: what it counters, from D3FEND
         say(f"  {line}")
     say(f"  evidence: {', '.join(row['events']) or 'none named'}; expires {row['expires_at'] or 'with its evidence'}")
+    if row.get("joined"):  # FIX-13 (D75): flags that joined it, analyzed again if it is rejected or expires
+        say(f"  joined: {row['joined']}")
     if (row.get("proposal") or {}).get("renewed"):  # DASH-11: read again after its approval
         say(f"  note: {row['proposal']['renewed']}")
 

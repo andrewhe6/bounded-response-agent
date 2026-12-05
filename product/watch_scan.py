@@ -60,6 +60,15 @@ class WatchScan(WatchState):
         """Flagged activity, or Bounded Response's own second look, waits for an analysis."""
         self.pending.append({"id": identifier, "event": event, "at": self.clock().isoformat(), **fields})
 
+    def reraise(self, items: list[dict[str, Any]], words: str) -> None:
+        """FIX-13 (D75): the flags that joined a request that was then rejected or expired wait for one analysis
+        together; they never join a request again."""
+        have = {item["id"] for item in self.pending}
+        back = [{**item, "reraised": True} for item in items if item.get("id") not in have]
+        if back:
+            self.pending.extend(back)
+            self.note("agent", words)
+
     def look_again(self, identifier: str, words: str) -> None:
         """DASH-11: Bounded Response's own second look, asked by the server (a request whose approval found the system
         changed under it); once for each request."""

@@ -106,8 +106,8 @@ def test_no_button_decides_while_the_response_agent_works(dash, page, monkeypatc
             await asyncio.sleep(0.05)
         return await original(*args)
     monkeypatch.setattr(deps, "run_live_response", slow)
-    dash.choice.update(action="rate_limit_logins", target=ATTACKER)
-    dash.system.failures(ATTACKER, 65, user="erin")  # the same incident goes on, and is decided again
+    dash.choice.update(action="rate_limit_logins", target="198.51.100.66")
+    dash.system.failures("198.51.100.66", 65, user="erin")  # another client in the same incident: decided again
     for _ in range(2):
         dash.run(dash.app.state.watch.tick())
     inbox = page.locator("#your-turn")
@@ -116,7 +116,7 @@ def test_no_button_decides_while_the_response_agent_works(dash, page, monkeypatc
         expect(inbox.get_by_role("button", name=name)).to_have_count(0)
     expect(page.locator("#nav-waiting")).to_be_hidden()  # nothing to answer yet
     gate.set()
-    expect(inbox.get_by_role("button", name="Approve")).to_be_enabled(timeout=15000)
+    expect(inbox.get_by_role("button", name="Approve").first).to_be_enabled(timeout=15000)
     assert page.problems == []
 
 

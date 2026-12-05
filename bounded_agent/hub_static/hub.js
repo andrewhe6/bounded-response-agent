@@ -54,6 +54,7 @@ function request(system, item) {
     (item.past || []).length ? h('ul', { class: 'muted' }, item.past.map((line) => h('li', null, line))) : null,
     (item.techniques || []).length ? h('ul', { class: 'muted' }, item.techniques.map((line) => h('li', null, line))) : null,
     item.renewed ? h('p', { class: 'notice' }, item.renewed) : null,
+    item.joined ? h('p', { class: 'notice' }, item.joined) : null,
     item.answered ? h('p', { class: 'notice' }, item.answered === 'approve'  // DASH-11: taken, it runs after this step
       ? 'Approved: it runs as soon as the current step ends.' : 'Rejected: Bounded Response takes it as soon as the current step ends.')
       : h('p', null,
