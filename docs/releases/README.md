@@ -26,7 +26,8 @@ with its ticks and evidence links, is in the checklist it merged with.
 
 Revision 15 (D56–D67) named its tasks by area. Each area below is built as far as its tasks are listed; [revision
 15's last checklist][rev15] has them with their ticks and evidence links, and the open ones moved as revision 16 says
-[below](#where-the-old-task-ids-went).
+[below](#where-the-old-task-ids-went). Revision 16's done tasks (D68–D76) are in [its checklist before they were
+taken off][rev16], with their ticks and evidence links.
 
 | Area | What it built | Agent pull request | Lab pull request and releases | Record |
 | --- | --- | --- | --- | --- |
@@ -37,9 +38,11 @@ Revision 15 (D56–D67) named its tasks by area. Each area below is built as far
 | EASE. A first run in one sitting | EASE-1 to EASE-4, EASE-6 to EASE-8 and USE-1 (D67): setup and the review ask less, one yes to attach, attach ends in the review, an adapter in one confirmation, controls from `adapter.json`, and `bounded-agent demo` | #32 (`e9c801b`) | #16 (`43985b3`): the warehouse adapter's label, tagged by SHIP-7 | None yet: its live check is LIVE-12 |
 | DEMO. The 10-minute demo | No checklist task: `demo.py up --fresh`, the fixes four live rehearsals found, and an approval that waits for a running analysis goes before the next one | #33 (`6111074`), #34 (`ff1bacd`) | None | [DEMO-rehearsal.md](DEMO-rehearsal.md) |
 | CODE. Checks that find mistakes first | CODE-1 to CODE-5: types, branch coverage of the deciding code, the suite on Linux, and the largest modules split | #35 (`b74ae3d`) | None | [CODE-health.md](CODE-health.md) |
-| SPEED. Faster detection, analysis and response | SPEED-1, SPEED-2, SPEED-3a/b/d, SPEED-4 (an approval at the next boundary), SPEED-5 (contain first, D73), SPEED-6 (D72): stage times, agent contract 1.4.0's waiting read, requests that cache, a correction for a broken field, contain first, measured live | #37 (open) | #17 (`62ff785`): `portal-v1.2.0`, `signin-v1.2.0`, `range-v1.1.0`, `warehouse-v3.4.0` | [SPEED-timing.md](SPEED-timing.md) |
-| DASH. A dashboard that shows its work | DASH-1 to DASH-10 (D69–D71): browser checks, the agents' steps, decide once the Response agent is done, Your turn on a cleaner page, states and keys and accessibility, every action in both places, attach and review from the hub, a policy editor that only drafts; DASH-9, measured live; DASH-10, a sidebar for the dashboard and the hub | #37 (open) | None | [DASH-dashboard.md](DASH-dashboard.md) |
-| USE. Everyday use | USE-2 to USE-6 (D76): why an instance isn't acting, incident reports, recipes for well-known apps, flags marked expected, and trends | #41 | None | [USE-everyday.md](USE-everyday.md) |
+| SPEED. Faster detection, analysis and response | SPEED-1 to SPEED-6 (D72, D73): stage times, agent contract 1.4.0's waiting read, evidence in the first request, requests that cache, the Response agent's input ready early, a correction for a broken field, an approval at the next boundary and analyses side by side, contain first, measured live | #37 (`c0072ee`) | #17 (`62ff785`): `portal-v1.2.0`, `signin-v1.2.0`, `range-v1.1.0`, `warehouse-v3.4.0` | [SPEED-timing.md](SPEED-timing.md) |
+| DASH. A dashboard that shows its work | DASH-1 to DASH-12 (D69–D71): browser checks, the agents' steps, decide once the Response agent is done, Your turn on a cleaner page, states and keys and accessibility, every action in both places, attach and review from the hub, a policy editor that only drafts; DASH-9, measured live; DASH-10, a sidebar for the dashboard and the hub; DASH-11, answers taken at once; DASH-12, a console that shows every incident, and History | #37 (`c0072ee`), #38 (`c0ccd3b`) | None | [DASH-dashboard.md](DASH-dashboard.md) |
+| RUN. Weeks unattended, and an answer to every fault | RUN-1, RUN-2 and RUN-4 to RUN-6: bounded storage, upgrades that keep everything, and a tested answer to a system, a computer and a model that misbehave | #39 (`c8833fe`) | None | None yet: RUN-3's week is its record |
+| FIX. The gaps that were left | FIX-3, FIX-4 and FIX-13 to FIX-18 (D75): a drafted comparison, targeted controls through an adapter, flags that join a waiting request, a rejection while another stage runs, its own control events left out, activity beside a waiting undo, one owner for an undo's proposal, and the map's labels | #40 (`6d73dc7`) | None | [FIX-gaps.md](FIX-gaps.md) |
+| USE. Everyday use | USE-2 to USE-6 (D76): why an instance isn't acting, incident reports, recipes for well-known apps, flags marked expected, and trends | #41 (`7a9a719`) | None | [USE-everyday.md](USE-everyday.md) |
 
 ## Releases
 
@@ -73,7 +76,8 @@ were written.
 | [The demo record's "Found, and left"](DEMO-rehearsal.md#found-and-left) | FIX-15 to FIX-18; its refused replies, SPEED-3d |
 | New in revision 16 | SHIP-8, SPEED-1 to SPEED-6, DASH-1 to DASH-6 and DASH-9 |
 
-Every other open task kept its ID. Revision 15 (D57) gave every open task a new ID: its area and a number, which it
+Every other open task kept its ID. On 2026-12-05 the tasks revision 16 finished were taken off the checklist (the
+areas above list them); none moved. Revision 15 (D57) gave every open task a new ID: its area and a number, which it
 keeps when it moves between tiers. [Revision 14's checklist][rev14] has the old tasks as they were written.
 
 | Old ID | New ID |
@@ -124,5 +128,6 @@ it][warehouse-v1]) and the orders platform's revision 3 draft ([at the same comm
 [h-full]: https://github.com/andrewhe6/bounded-response-agent/blob/d6e07a28157fa9be9e29ba18003ec03387ea7878/CHECKLIST.md#h-hardening
 [rev14]: https://github.com/andrewhe6/bounded-response-agent/blob/d6e07a28157fa9be9e29ba18003ec03387ea7878/CHECKLIST.md
 [rev15]: https://github.com/andrewhe6/bounded-response-agent/blob/b74ae3de4034555f140cf1765f1b2cd47aa19d94/CHECKLIST.md
+[rev16]: https://github.com/andrewhe6/bounded-response-agent/blob/7a9a719a4a3e5eff78bdd7993074d8aabff85f24/CHECKLIST.md
 [warehouse-v1]: https://github.com/andrewhe6/bounded-response-agent/tree/d6e07a28157fa9be9e29ba18003ec03387ea7878/docs/contracts/warehouse-v1
 [orders-v1]: https://github.com/andrewhe6/bounded-response-agent/tree/d6e07a28157fa9be9e29ba18003ec03387ea7878/docs/contracts/orders-v1
