@@ -1,7 +1,8 @@
 """Incidents: one stretch of flagged activity, or one need to restore the system, with its timeline (M1d).
 
 An incident opens when the watch flags activity, or when Bounded Response first proposes an undo or a
-repair with nothing open. Every later step joins it: the Investigation report, the proposal, the
+repair with nothing open; activity flagged while such a restore incident is open opens its own, and the
+restore's stays open beside it (FIX-16). Every later step joins it: the Investigation report, the proposal, the
 operator's choice or the policy's authorization, the execution and its verification, the undo or
 repair. It closes when the episode ends:
 
@@ -143,6 +144,12 @@ class IncidentLog:
         if here is not None and run_id and here.get("run_id") and here["run_id"] != run_id:
             self.close("run_changed", "the system started a new run")
         incident = self._here()
+        if (incident is not None and incident is self.current and open_as == "activity" and not ACTIVE.get()
+                and incident.get("kind") == "restore"):
+            # FIX-16: flagged activity while an undo or a repair waits is an incident of its own; the restore's stays
+            # open beside it, with its title, until its undo or repair is answered
+            self.side[incident["incident_id"]] = incident
+            self.current = incident = None
         if incident is None:
             if open_as is None or ACTIVE.get():  # a side task never opens an incident (SPEED-4)
                 return None

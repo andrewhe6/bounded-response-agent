@@ -188,7 +188,8 @@ def test_rollback_stays_requestable_after_a_later_automatic_analysis(lab, watche
 
 def test_an_undo_waiting_when_a_new_control_runs_is_withdrawn_and_says_so(lab, watched):
     """Found in the demo's rehearsal: an undo offered, then new activity approved and applied; the undo was
-    cleared without a word, and the incident still asked for an answer to it."""
+    cleared without a word, and the incident still asked for an answer to it. Since FIX-16 an undo stays offered
+    while a control on another target runs, and is withdrawn once that control needs it or hides it, as here."""
     browser, app, caps, choices = watched
     choices.extend(["restrict_network_flow", "disable_account"])
     tick(browser, app)
@@ -213,7 +214,7 @@ def test_an_undo_waiting_when_a_new_control_runs_is_withdrawn_and_says_so(lab, w
     browser.portal.call(lambda: app.state.executor_task)
     state = browser.get("/api/rollback").json()
     assert state["status"] != "proposed" and state["proposal"] is None
-    why = "disable_account -> svc-warehouse-helper runs first"
+    why = "disable_account -> svc-warehouse-helper ran, and needs it or hides it"  # FIX-16: checked once it ran
     assert any(f"the proposed {undo['action']} was withdrawn unanswered: {why}" in text for text in log(browser, "info"))
     incident = app.state.incidents.get(app.state.incidents.current["incident_id"])
     withdrawn = [entry for entry in incident["timeline"] if entry["kind"] == "undo_withdrawn"]

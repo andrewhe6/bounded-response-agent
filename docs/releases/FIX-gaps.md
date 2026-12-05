@@ -59,3 +59,24 @@ only once its own incident is decided, as before.
 **Checks.** `tests/webapp/test_inbox.py`: a rejection while another analysis runs is queued, still waits at that
 analysis's boundary, and once it ends re-thinks on its own analysis's budget although the last analysis's is spent;
 each reason is said as it is; a request whose analysis has no call left says so on the incident.
+
+## Activity flagged while an undo waits (FIX-16, 2026-12-04)
+
+**What was wrong.** Found in the demo's first rehearsal: when Bounded Response proposed an undo with no incident open,
+the undo opened an incident of its own ("Restore the system: ..."), and activity flagged while it waited joined
+that incident, under its title. And any new control withdrew the waiting undo unanswered, whatever it held.
+
+**What changed.** Activity flagged while a restore incident is open opens an incident of its own; the restore
+incident stays open beside it, with its title, and every later step of its undo or repair (approved, restored,
+rejected, expired or withdrawn) is recorded on it, and closes it. The board lists it among the open incidents, with
+its undo under Your turn. A waiting undo now stays offered while a new control on another target runs; once that
+control is verified, the undo is checked again against what the system offers, and withdrawn, saying why, when the
+new control needs it or hides it, or the system no longer offers it. An undo of a control on the same target, and
+a repair, are withdrawn when the new control runs, as before. Its approval still checks the system again before
+anything is sent.
+
+**Checks.** `tests/webapp/test_undo.py`: on the sign-in app, an undo waits on its own incident, new activity is
+flagged, analyzed and approved on another account; it opens its own incident, the undo stays offered, and its
+approval closes its own incident as restored while the activity's stays open; which waiting undo a new control
+keeps. `tests/webapp/test_dashboard_watch.py`: on the warehouse, an undo of the flow restriction is withdrawn once
+`disable_account` runs, because the connector says the new control needs it or hides it.

@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import secrets
 from collections import deque
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
 from time import monotonic
@@ -368,6 +368,7 @@ class State:
         def start_execution(self, proposal: dict[str, Any], *, authorized_by: str = "operator") -> None: ...
         # Restore
         def restore_candidates(self) -> list[dict[str, Any]]: ...
+        def undo_incident(self, undo: dict[str, Any] | None) -> AbstractContextManager[None]: ...
         def sync_restore(self) -> None: ...
         async def propose_rollback(self, proposed_by: str, key: str | None = None, *,
                                    cleanup: bool = False) -> tuple[int, str | None]: ...

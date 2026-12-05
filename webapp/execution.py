@@ -249,9 +249,10 @@ class Execution(Stage):
                                         "control_event_id": result["control_event_id"],
                                         "references": evidence.references})
                 self.persist_controls()
-                self.rollback_state.update({"status": "idle", "proposal": None, "result": None,
-                                            "message": f"Verified {entry.name} can be undone with {entry.reversal} "
-                                                  "after an exact operator approval."})
+                if self.rollback_state["status"] != "proposed":  # FIX-16: an undo kept offered stays
+                    self.rollback_state.update({"status": "idle", "proposal": None, "result": None,
+                                                "message": f"Verified {entry.name} can be undone with {entry.reversal} "
+                                                      "after an exact operator approval."})
         except Exception:
             # No exception text, credentials or control responses enter dashboard traces.
             self.executor_state.update({"status": "failed", "message": "Outcome unknown; inspect the system.",
@@ -264,6 +265,7 @@ class Execution(Stage):
             self.record_finished("executor", self.executor_state, self.control_runs["execution"])
             self.note_execution_outcome(proposal)
             self.note_autonomy_outcome(proposal)
+            self.recheck_kept_undo(proposal)
             if self.executor_state["status"] == "verified" and proposal.get("plan_next"):
                 self.continue_plan(proposal)
             elif self.executor_state["status"] == "verified" and len(proposal.get("steps") or []) > 1:
@@ -315,9 +317,9 @@ class Execution(Stage):
             self.incident("execution_" + status, f"Execution: {status}: {self.executor_state.get('message', '')}",
                           refs=refs)
 
-    def withdraw_restore(self, undo: dict[str, Any], proposal: dict[str, Any]) -> None:
+    def withdraw_restore(self, undo: dict[str, Any], proposal: dict[str, Any], why: str | None = None) -> None:
         """Record an undo or repair proposal withdrawn unanswered because a new control runs first."""
-        why = f"{proposal['action']} -> {proposal['target']} runs first"
+        why = why or f"{proposal['action']} -> {proposal['target']} runs first"
         try:
             self.store.save_request({"action_id": undo["rollback_id"], "connector": served_system(self.connector),
                                      "operation": undo["action"], "target": undo["target"], "parameters": {},
@@ -327,8 +329,32 @@ class Execution(Stage):
             pass
         self.watch.note("info", f"the proposed {undo['action']} was withdrawn unanswered: {why}, so it no longer "
                                 "describes the system; it can be asked for again")
-        self.incident("undo_withdrawn", f"{undo['rollback_id']} ({undo['action']}) was withdrawn unanswered: {why}",
-                      refs={"proposals": [undo["rollback_id"]]})
+        with self.undo_incident(undo):
+            self.incident("undo_withdrawn", f"{undo['rollback_id']} ({undo['action']}) was withdrawn unanswered: {why}",
+                          refs={"proposals": [undo["rollback_id"]]})
+            if undo.get("incident_id") in self.incidents.side:  # FIX-16: its own incident, beside: nothing of it waits
+                self.close_incident("closed", "the undo or repair it proposed was withdrawn unanswered")
+
+    def keeps_undo(self, undo: dict[str, Any], proposal: dict[str, Any]) -> bool:
+        """FIX-16: an undo stays offered while a new control runs on another target; a repair, or an undo of a control
+        on the same target, is withdrawn as before. Its approval checks the system again before anything is sent."""
+        return undo.get("kind") != "repair" and undo.get("target") != proposal.get("target")
+
+    def recheck_kept_undo(self, proposal: dict[str, Any]) -> None:
+        """After a new control: an undo kept offered (FIX-16) that the system no longer offers, or that the new control
+        now needs, is withdrawn, and says why."""
+        undo = self.rollback_state.get("proposal")
+        if self.rollback_state["status"] != "proposed" or not undo or undo.get("kind") == "repair":
+            return
+        candidate = next((item for item in self.restore_candidates()
+                          if item["key"] == undo.get("control_event_id")), None)
+        if candidate is not None and not candidate.get("needed_by"):
+            return
+        self.rollback_state.update({"status": "idle", "proposal": None, "result": None,
+                                    "message": "Nothing to undo or repair."})
+        self.withdraw_restore(undo, proposal, f"{proposal['action']} -> {proposal['target']} ran, and "
+                                              + ("needs it or hides it" if candidate is not None
+                                                 else "the system no longer offers it"))
 
     def start_execution(self, proposal: dict[str, Any], *, authorized_by: str = "operator") -> None:
         """Called under review_lock after an exact approval, or bounded autonomy's policy
@@ -338,8 +364,11 @@ class Execution(Stage):
         # withdrawn unanswered, and the incident and the watch say so (found in the demo's rehearsal, where
         # the incident still asked for an answer to an undo that was gone).
         pending = self.rollback_state["proposal"] if self.rollback_state["status"] == "proposed" else None
-        self.rollback_state.update({"status": "idle", "proposal": None, "result": None,
-                                    "message": "Nothing to undo or repair."})
+        if pending is not None and self.keeps_undo(pending, proposal):
+            pending = None  # FIX-16: it stays offered; checked again once the new control ends
+        else:
+            self.rollback_state.update({"status": "idle", "proposal": None, "result": None,
+                                        "message": "Nothing to undo or repair."})
         if pending is not None:
             self.withdraw_restore(pending, proposal)
         self.executor_state.update({"status": "running", "message": f"Checking {self.connector.id} approval and readiness.",

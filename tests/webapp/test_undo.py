@@ -267,3 +267,44 @@ def test_the_log_says_nothing_is_lifted_without_an_answer(s):
     quiet(s)
     assert any("proposes its undo, for your approval" in line for line in log(s.browser, "agent"))
     assert s.system.disabled == {"dana"}
+
+
+def test_activity_flagged_while_an_undo_waits_is_an_incident_of_its_own_and_the_undo_stays_offered(s):
+    """FIX-16: found in the demo's first rehearsal, activity flagged while an undo waited joined that undo's incident
+    and took its title, and the undo was withdrawn when the new control ran. Now the activity opens an incident of its
+    own, the undo's stays open beside it, and the undo stays offered: the new control holds another target."""
+    incidents = s.app.state.incidents
+    disable(s, "dana", "198.51.100.8")
+    incidents.close("contained", "closed by the test: the follow-up found it contained")
+    quiet(s)
+    first = s.browser.get("/api/rollback").json()["proposal"]
+    restore = first["incident_id"]
+    assert first["target"] == "dana" and incidents.get(restore)["kind"] == "restore"
+    assert incidents.get(restore)["title"].startswith("Restore the system")
+    disable(s, "bob", "198.51.100.9")  # new activity, analyzed and approved while the undo waits
+    activity = incidents.current
+    assert activity["incident_id"] != restore and activity["title"].startswith("Flagged")
+    assert restore in incidents.side and incidents.get(restore)["status"] == "open"
+    assert incidents.get(restore)["title"].startswith("Restore the system")  # its own title kept
+    assert not any(entry["kind"] == "flagged" for entry in incidents.get(restore)["timeline"])
+    state = s.browser.get("/api/rollback").json()
+    assert state["status"] == "proposed" and state["proposal"]["rollback_id"] == first["rollback_id"]  # still offered
+    assert not any("withdrawn" in line for line in log(s.browser, "info"))
+    assert s.browser.get("/api/incidents").json()["beside"] == [restore]
+    reply = s.browser.post("/api/rollback/review", json={**{k: first[k] for k in ("rollback_id", "action", "target")},
+                                                         "choice": "approve"})
+    assert reply.status_code == 202, reply.text
+    s.browser.portal.call(lambda: s.app.state.rollback_task)
+    record = incidents.get(restore)  # answered on its own incident, which closes as restored
+    assert record["status"] == "closed" and record["outcome"] == "restored"
+    assert [entry["kind"] for entry in record["timeline"]][-3:] == ["undo_approved", "restored", "closed"]
+    assert incidents.current["incident_id"] == activity["incident_id"]  # the activity's stays as it was
+    assert s.system.disabled == {"bob"}
+
+
+def test_an_undo_of_the_new_controls_target_or_a_repair_is_withdrawn_when_it_runs(s):
+    dashboard = s.app.state.dashboard
+    control = {"action": "disable_account", "target": "dana"}
+    assert dashboard.keeps_undo({"kind": "rollback", "target": "bob"}, control)
+    assert not dashboard.keeps_undo({"kind": "rollback", "target": "dana"}, control)
+    assert not dashboard.keeps_undo({"kind": "repair", "target": "web"}, control)
