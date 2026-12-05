@@ -49,6 +49,7 @@ Start with the [README](../README.md). Every word used here is in the
 | [Action catalog](reference/action-catalog.md) | Every action, its tier and its business impact |
 | [Threat model](reference/threat-model.md) | What could go wrong, and what stops it |
 | [What the model sees](reference/model-inputs.md) | The fields each agent sends to the model's provider, and what never leaves |
+| [Making a release](reference/releasing.md) | The gate, a release's files, the bill of materials and the audit |
 
 ## Systems
 
@@ -76,6 +77,7 @@ line for each decision in force.
 - [0009](decisions/0009-permanent-changes.md): proposed: changes with no undo, never automatic, ranked last
 - [0010](decisions/0010-fix-gaps.md): what a flag that joined a waiting request is owed: analyzed again if it is rejected or expires
 - [0011](decisions/0011-everyday-use.md): what a recipe for a well-known app and a flag marked expected may change
+- [0012](decisions/0012-trust.md): operators and their roles, signed releases, and a bill of materials
 
 [CHECKLIST.md](../CHECKLIST.md) is the plan: open work only, by priority.
 

@@ -44,6 +44,8 @@ GOOD = [(("pytest",), 0, "....\n2417 passed in 150.00s\n"),
         (("ruff",), 0, "All checks passed!\n"),
         (("mypy",), 0, "Success: no issues found in 130 source files\n"),
         (("lock.py", "--check"), 0, "config/requirements.lock is current: sha256 abc.\n"),
+        (("sbom.py", "--check"), 0, "Bill of materials: 33 packages from config/requirements.lock, each with what "
+                                    "needs it.\n"),
         (("lock.py", "--audit"), 0, "No known vulnerabilities found\n"),
         (("rev-parse",), 0, "abc1234\n")]
 
@@ -78,9 +80,10 @@ def test_the_steps_run_in_order_and_each_prints_its_count(no_wheel, capsys):
     assert "bounded-response-agent" in printed and "abc1234" in printed
     lines = [line for line in printed.splitlines() if line.startswith("[")]
     assert [line.split("]")[1].split(":")[0].strip() for line in lines] == [
-        "offline suite", "coverage", "ruff", "types", "lock", "audit", "wheel"]
+        "offline suite", "coverage", "ruff", "types", "lock", "bill of materials", "audit", "wheel"]
     assert "2417 passed" in lines[0] and "230 of 230 branches run" in lines[1]
-    assert "no issues found in 130 source files" in lines[3] and "No known vulnerabilities found" in lines[5]
+    assert "no issues found in 130 source files" in lines[3] and "33 packages" in lines[5]
+    assert "No known vulnerabilities found" in lines[6]
     assert fake.ran("coverage", "run", "-m", "pytest")  # the suite runs once, under coverage.py
     assert printed.rstrip().endswith("Release check passed.")
 

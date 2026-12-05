@@ -7,12 +7,14 @@
 `--check` says what is wrong and exits 1: a direct pin of pyproject.toml missing or another version, an entry
 without a hash, or an installed package that isn't the locked version. `--audit` runs pip-audit (dev-only,
 pinned in requirements.txt) on the lock's exact versions with their hashes, sending the package names and
-versions only; a known vulnerability with a fix holds the release until the lock moves.
+versions only; a known vulnerability with a fix holds the release until the lock moves, and one with no fix yet is
+listed for the release record (D77).
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import shutil
 import subprocess
@@ -66,10 +68,36 @@ def write() -> int:
     return 0
 
 
-def audit() -> int:
-    done = subprocess.run([sys.executable, "-m", "pip_audit", "--requirement", str(LOCK), "--require-hashes",
-                           "--disable-pip", "--progress-spinner", "off"], cwd=ROOT)
-    return done.returncode
+def findings(report: dict) -> list[tuple[str, str, str, list[str]]]:
+    """Each known vulnerability in pip-audit's JSON report: (package, version, its ID, the versions that fix it)."""
+    return [(item["name"], item["version"], vuln["id"], list(vuln.get("fix_versions") or []))
+            for item in report.get("dependencies", []) for vuln in item.get("vulns") or []]
+
+
+def audit(runner=subprocess.run) -> int:
+    """pip-audit on the lock (H3b, D77): a known vulnerability with a fix holds the release until the lock moves; one
+    with no fix yet is listed and doesn't hold it. Every line goes in the release record."""
+    done = runner([sys.executable, "-m", "pip_audit", "--requirement", str(LOCK), "--require-hashes", "--disable-pip",
+                   "--progress-spinner", "off", "--format", "json"], cwd=ROOT, capture_output=True, text=True)
+    try:
+        report = json.loads(done.stdout)
+        found = findings(report)
+    except (ValueError, TypeError, KeyError, AttributeError):
+        print((done.stderr or done.stdout or "").strip())
+        print("The audit didn't run (its message is above), so the release waits for it.")
+        return done.returncode or 1
+    for name, version, ident, fixes in found:
+        print(f"{name} {version}: {ident}, " + (f"fixed in {', '.join(fixes)}" if fixes else "no fix yet"))
+    held = sum(1 for *_, fixes in found if fixes)
+    checked = len(report.get("dependencies", []))
+    if not found:
+        print(f"No known vulnerabilities found in {checked} packages.")
+    elif held:
+        print(f"{len(found)} known vulnerabilities, {held} with a fix: the release waits until the lock moves.")
+    else:
+        print(f"{len(found)} known vulnerabilities, none with a fix yet: listed in the release record; "
+              "the release may go.")
+    return 1 if held else 0
 
 
 def main(argv: list[str] | None = None) -> int:
