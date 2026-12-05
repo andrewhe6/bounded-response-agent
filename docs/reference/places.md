@@ -43,6 +43,7 @@ and what waits for you, the records (*History*, *Evidence*, *Audit*) and the set
 | `watch` | Its watch on or off | Controls: *Switch the watch off/on* | A system's view: *Watch off*, *Watch on* | `POST /api/watch` |
 | `relearn` | The counters' rates learned again | Controls: *Learn the rates again* | | `POST /api/detection` |
 | `incidents` | The incidents, or one with its timeline, steps and times | System panel: *Incidents*; History; an incident's drawer | | `GET /api/incidents` |
+| `report` | An incident's report, as Markdown or JSON (USE-3) | An incident's drawer: *Report (Markdown)*, *Report (JSON)* | | `GET /api/incidents/{incident_id}/report` |
 | `evidence` | The run's events, or one | Evidence | | `GET /api/evidence` |
 | `audit` | The audit entries | Audit | | `GET /api/audit` |
 | `usage` | The model use | Model use | | `GET /api/model-use` |

@@ -2,7 +2,7 @@
 // incident shows live (its stages, decision, result and the agents' steps, as the System panel drew them); any other shows
 // its record: the timeline, the steps, and each decision with what came of it.
 
-import { get } from './api.js';
+import { download, get } from './api.js';
 import { byId, fill, h, show } from './dom.js';
 import { actionLabel, humanize, localTime, readable, seconds } from './format.js';
 import { incidentRow, rowChips } from './board.js';
@@ -29,6 +29,7 @@ export function setupDrawer() {
 
 export function closeIncident() {
   chosen = null;
+  reportFor = null;
   loadedFor = null;
   show(byId('incident-drawer'), false);
   document.body.classList.remove('drawer-open');
@@ -57,6 +58,7 @@ export function renderDrawer(overview, { refresh = false } = {}) {
   const current = ((overview && overview.incident) || {}).incident_id || null;
   const live = chosen === current;
   byId('drawer-title').textContent = chosen;
+  renderReport(chosen, overview);
   show(byId('drawer-live'), live);
   show(byId('drawer-record'), !live);
   if (live) {
@@ -66,6 +68,26 @@ export function renderDrawer(overview, { refresh = false } = {}) {
   if (loadedFor === chosen && !refresh) return;
   loadedFor = chosen;
   loadRecord(chosen);
+}
+
+// Pure (USE-3): the incident's report, as `report <system> <incident>` writes it: its downloads and its command.
+export function reportLinks(id, system) {
+  const path = `/api/incidents/${encodeURIComponent(id)}/report`;
+  return { markdown: `${path}?format=md`, json: `${path}?format=json`,
+    command: `bounded-agent report ${system || '<system>'} ${id}` };
+}
+
+let reportFor = null;
+
+function renderReport(id, overview) {
+  if (reportFor === id) return;  // drawn once per incident: a button keeps its focus across polls
+  reportFor = id;
+  const links = reportLinks(id, (overview || {}).served_system);
+  const box = byId('drawer-report');
+  const save = (path) => download(path).catch((error) => box.append(h('span', { class: 'muted' }, ` ${error.message}`)));
+  fill(box, h('button', { type: 'button', class: 'ghost small', onclick: () => save(links.markdown) }, 'Report (Markdown)'), ' ',
+    h('button', { type: 'button', class: 'ghost small', onclick: () => save(links.json) }, 'Report (JSON)'), ' ',
+    h('span', { class: 'command' }, links.command));
 }
 
 let recordKey = null;

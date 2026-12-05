@@ -105,6 +105,7 @@ class Dashboard(Answers, SideBySide, Contain, Analysis, Review, Execution, Resto
                 Route("/api/overview", self.overview),
                 Route("/api/incidents", self.incidents_list),
                 Route("/api/incidents/{incident_id}", self.incident_detail),
+                Route("/api/incidents/{incident_id}/report", self.incident_report_route),  # USE-3
                 Route("/api/history", self.history_list),
                 Route("/api/history/export", self.history_export),
                 Route("/api/history/{decision_id}", self.history_detail),

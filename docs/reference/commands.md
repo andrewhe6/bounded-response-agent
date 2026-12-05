@@ -63,6 +63,7 @@ Each reads the route its dashboard tab reads; nothing changes.
 | Command | What it shows |
 | --- | --- |
 | `incidents <system> [<incident>]` | The incidents, newest first, or one with its timeline, each agent's steps and its times |
+| `report <system> [<incident>]` | An incident's report (the newest incident's when none is named), as Markdown: what was flagged, the business functions the pinned map ties to it, what the Investigation agent found, the options and the Policy Gate's outcome, who answered from where and why, what ran and was verified, the follow-up and what is still in effect (USE-3). Options: `--json`, `--output FILE` |
 | `evidence <system> [<event-id>]` | The run's events as the watch last read them, flagged ones marked, or one in full |
 | `audit <system>` | The newest audit entries |
 | `usage <system>` | The model use: this analysis, the last hour, the automatic actions |

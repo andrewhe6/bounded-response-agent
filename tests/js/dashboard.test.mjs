@@ -21,6 +21,7 @@ import { elapsed, isPermanent, mentionsPermanent, setPermanent } from '../../web
 import { foldLines, foldWords } from '../../webapp/static/tabs/activity.js';
 import { boardModel, incidentRow, stageWords, waitingByIncident } from '../../webapp/static/board.js';
 import { historyRows } from '../../webapp/static/tabs/history.js';
+import { reportLinks } from '../../webapp/static/drawer.js';
 import { flowmapModel, historyModel, readinessItems, storageRows, systemModel } from '../../webapp/static/tabs/system.js';
 
 // A connector's map as the overview carries it (N9): the topology, and the state now and after.
@@ -270,6 +271,12 @@ test('Controls say what keeps the instance from acting, with the one command tha
   assert.deepEqual(readinessItems({ readiness: { blockers: [{ key: 'approval_only', stops: 'acting automatically',
     words: 'its mode is Approval only', fix: 'bounded-agent mode shop bounded' }] } }),
   [{ title: 'Not acting automatically', words: 'its mode is Approval only', fix: 'bounded-agent mode shop bounded' }]);
+});
+
+test('an incident’s report downloads as the report command writes it (USE-3)', () => {
+  assert.deepEqual(reportLinks('INC-0A1B2C3D', 'signin'), { markdown: '/api/incidents/INC-0A1B2C3D/report?format=md',
+    json: '/api/incidents/INC-0A1B2C3D/report?format=json', command: 'bounded-agent report signin INC-0A1B2C3D' });
+  assert.equal(reportLinks('INC-1', undefined).command, 'bounded-agent report <system> INC-1');
 });
 
 test('an option that may cut an unreviewed flow says so, and one that cuts none says nothing', () => {

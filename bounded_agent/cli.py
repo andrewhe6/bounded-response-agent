@@ -217,6 +217,13 @@ def parser() -> argparse.ArgumentParser:
         if extra:
             viewing.add_argument(extra, nargs="?")
         folder_options(viewing, runtime=False)
+    reporting = commands.add_parser("report", help="an incident's report, as Markdown or JSON (the newest incident's "
+                                                   "when none is named)")
+    reporting.add_argument("system")
+    reporting.add_argument("incident", nargs="?", metavar="INC-ID")
+    reporting.add_argument("--json", action="store_true", help="JSON instead of Markdown")
+    reporting.add_argument("--output", type=Path, metavar="FILE", help="write it to FILE instead of printing it")
+    folder_options(reporting, runtime=False)
     drafting = commands.add_parser("policy", help="its policy's editable values, or a draft of them (review pins it)")
     drafting.add_argument("system")
     drafting.add_argument("--set", action="append", default=[], metavar="FIELD=VALUE",
@@ -390,6 +397,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     if command == "policy":
         from bounded_agent import terminal_views
         return terminal_views.policy(args.system, args.set)
+    if command == "report":
+        from bounded_agent import terminal_views
+        return terminal_views.report(args.system, args.incident, as_json=args.json, output=args.output)
     if command in {"incidents", "evidence", "audit", "usage", "suggestions"} or (command == "map" and args.show):
         from bounded_agent import terminal_views
         if command == "incidents":

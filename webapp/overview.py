@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from starlette.requests import Request
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, Response
 
 from product import policy_draft, techniques
 from product.integration import served_system
@@ -374,6 +374,39 @@ class Overview(Stage):
         return JSONResponse({**incident, "decisions": decisions,
                              "permanent": permanence.applied(self.connector.catalog, incident)},
                             headers=NO_STORE)
+
+    def incident_report(self, incident_id: str) -> dict[str, Any] | None:
+        """USE-3: the incident's report (product/report.py), from Bounded Response's own records; None if unknown."""
+        from product import report
+        incident = self.incidents.get(incident_id)
+        if incident is None:
+            return None
+        decisions = [item for item in self.store.decisions() or [] if item.get("incident_id") == incident["incident_id"]]
+        try:
+            kept = deps.RuntimeJournal().tail("reports", 500)
+        except (OSError, ValueError):
+            kept = []
+        wanted = set((incident.get("refs") or {}).get("reports") or [])
+        return report.build(incident, decisions, system=served_system(self.connector).split("/")[-1],
+                            now=datetime.now(timezone.utc), reports=[item for item in kept if item.get("report_id") in wanted],
+                            reviewed_map=self.reviewed_map(), candidates=self.rollback_state.get("candidates") or [])
+
+    async def incident_report_route(self, request: Request) -> Any:
+        """USE-3: `GET /api/incidents/{id}/report?format=md|json` as a download; `report <system>` reads the same."""
+        if not self.authorized(request):
+            return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
+        from product import report
+        wanted = request.query_params.get("format", "md")
+        if wanted not in {"md", "json"}:
+            return JSONResponse({"error": "format is md or json."}, status_code=400)
+        found = self.incident_report(request.path_params.get("incident_id", ""))
+        if found is None:
+            return JSONResponse({"error": "Unknown incident."}, status_code=404)
+        name = f"{found['system']}-{found['incident']['incident_id']}-report.{wanted}"
+        body, media = ((report.as_json(found), "application/json") if wanted == "json"
+                       else (report.markdown(found), "text/markdown; charset=utf-8"))
+        return Response(body, media_type=media, headers={"Content-Disposition": f'attachment; filename="{name}"',
+                                                         "Cache-Control": "no-store"})
 
     async def audit(self, request: Request) -> Any:
         """The newest audit entries, newest first: all, or one proposal's, or one incident's."""

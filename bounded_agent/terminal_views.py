@@ -241,3 +241,38 @@ def policy(system: str, sets: list[str] | None = None, say: Say = print, *, agen
         for line in data["difference"]:
             say(f"  {line}")
     return 0
+
+
+def report(system: str, incident: str | None = None, say: Say = print, *, as_json: bool = False,
+           output: Any = None, agent: Agent | None = None) -> int:
+    """USE-3: `report <system> [<incident>] [--json] [--output FILE]`: an incident's report (the newest incident's when
+    none is named), as Markdown or JSON, printed or written to FILE. The same route as the dashboard's download."""
+    from pathlib import Path
+
+    from product import report as reports
+
+    agent = _agent(system, say, agent)
+    if agent is None:
+        return 1
+    if incident is None:
+        listed = (_read(agent, "/api/incidents", say) or {}).get("incidents") or []
+        if not listed:
+            say("No incident yet.")
+            return 1
+        incident = str(listed[0].get("incident_id"))
+    data = _read(agent, f"/api/incidents/{incident}/report?format=json", say)
+    if data is None:
+        return 1
+    text = reports.as_json(data) if as_json else reports.markdown(data)
+    if output is None:
+        for line in text.rstrip("\n").splitlines():
+            say(line)
+        return 0
+    path = Path(output)
+    try:
+        path.write_text(text, encoding="utf-8", newline="\n")
+    except OSError as error:
+        say(f"Not written: {path} ({type(error).__name__}).")
+        return 1
+    say(f"{data['incident']['incident_id']}'s report: {path}")
+    return 0

@@ -29,3 +29,25 @@ instance's own list as the mode and the model change, the terminal's headless no
 files, the start command, the tokens-mounted look with a recorded `docker compose ls`, and `check <system>`'s
 section), `tests/program/test_hub.py::test_status_says_one_line_per_system`, and the Controls' list in
 `tests/js/dashboard.test.mjs`.
+
+## Incident reports (USE-3, 2026-12-04)
+
+**What was missing.** An incident's story was spread over its drawer, the decision history, the audit journal and
+the reports journal. Nothing wrote it out for a ticket or a colleague.
+
+**What changed.** `product/report.py` builds one incident's report from Bounded Response's own records: its flagged
+events, flag counts, anomalies and techniques; the business functions the pinned map ties to the flagged units (or
+says there is no pinned map); what the Investigation agent found, from its structured report; each decision's options,
+the chosen one with its Policy Gate outcome and what the automatic checks said; who approved or rejected it, from
+which place and why; what the Execution agent did and verified; the follow-up's finding; and what is still in effect,
+with the command that undoes it. It holds no capture, prompt, raw model reply, grant or token, and every text passes
+the decision history's filters, so a value that looks like a secret or names a scenario or its answer reads
+`[removed]` (threat-model T44, new). `GET /api/incidents/{id}/report?format=md|json` serves it as a download; an
+incident's drawer has *Report (Markdown)* and *Report (JSON)* with its command beside them; `bounded-agent report
+<system> [<incident>] [--json] [--output FILE]` prints or writes the same report, the newest incident's when none is
+named.
+
+**Checks.** `tests/core/test_report.py` (every part the task names, from a synthetic incident; a secret and a label
+replaced; a control whose time ran out no longer in effect; the Markdown), `tests/program/test_report_command.py`
+(the sign-in app in process: a request rejected from the terminal with its reason, then the page's downloads and the
+command's output, which match), and the drawer's links in `tests/js/dashboard.test.mjs`.
