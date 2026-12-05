@@ -21,7 +21,7 @@ import { elapsed, isPermanent, mentionsPermanent, setPermanent } from '../../web
 import { foldLines, foldWords } from '../../webapp/static/tabs/activity.js';
 import { boardModel, incidentRow, stageWords, waitingByIncident } from '../../webapp/static/board.js';
 import { historyRows } from '../../webapp/static/tabs/history.js';
-import { flowmapModel, historyModel, storageRows, systemModel } from '../../webapp/static/tabs/system.js';
+import { flowmapModel, historyModel, readinessItems, storageRows, systemModel } from '../../webapp/static/tabs/system.js';
 
 // A connector's map as the overview carries it (N9): the topology, and the state now and after.
 const TOPOLOGY = {
@@ -263,6 +263,13 @@ test('the system tab shows what the runtime folder keeps, by part, and the limit
   assert.deepEqual(rows[4], ['Kept', '12 incidents, 30 requests, 7 decisions']);
   assert.match(rows[5][1], /^incidents 200 kept; requests 500 kept; journals 10 MB a file; log 5 MB a file$/);
   assert.equal(systemModel({ store: {} }).storage[0][0], 'Storage');
+});
+
+test('Controls say what keeps the instance from acting, with the one command that fixes each (USE-2)', () => {
+  assert.deepEqual(readinessItems({}), []);
+  assert.deepEqual(readinessItems({ readiness: { blockers: [{ key: 'approval_only', stops: 'acting automatically',
+    words: 'its mode is Approval only', fix: 'bounded-agent mode shop bounded' }] } }),
+  [{ title: 'Not acting automatically', words: 'its mode is Approval only', fix: 'bounded-agent mode shop bounded' }]);
 });
 
 test('an option that may cut an unreviewed flow says so, and one that cuts none says nothing', () => {

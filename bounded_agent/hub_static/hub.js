@@ -195,6 +195,14 @@ function waitingFor(row, running) {
   lapsed(row)];
 }
 
+// USE-2: what keeps its instance from watching, analyzing or acting, each with the one command that fixes it.
+function blockerList(blockers) {
+  if (!blockers || !blockers.length) return null;
+  return group('What keeps it from acting',
+    h('ul', null, blockers.map((item) => h('li', null, h('strong', null, `Not ${item.stops}: `), `${item.words}. `,
+      h('span', { class: 'muted' }, 'Fix: '), h('code', null, item.fix)))));
+}
+
 // One system's own view: what waits, its mode, its analyses, its instance, its review and detaching it.
 function systemView(row) {
   const running = row.state === 'watching' || row.state === 'paused';
@@ -208,6 +216,7 @@ function systemView(row) {
       'Open its dashboard'), h('span', { class: 'muted' }, ' its incidents, records, map and controls')) : null,
     row.problem ? h('p', { class: 'problem' }, row.problem) : null,
     row.notice ? h('p', { class: 'problem' }, row.notice) : null,
+    blockerList(row.blockers),
     h('div', { class: 'groups' },
       group('Waiting for you', ...waitingFor(row, running)),
       watching ? group('Mode', modes(row)) : null,

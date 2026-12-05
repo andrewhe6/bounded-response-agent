@@ -60,15 +60,18 @@ def describe(record: systems.Attached, agent: terminal.Agent | None) -> dict[str
     row: dict[str, Any] = {"system": record.system, "state": "not running", "mode": None, "waiting": [],
                            "link": None, "problem": None, "notice": None, "expired": [],
                            "options": [], "undo": [], "analyzing": False, "mapping": False, "timing": None,
-                           "watch": False, "autostart": autostarts(record.system)}
+                           "watch": False, "autostart": autostarts(record.system), "blockers": []}
+    from bounded_agent import why
     if agent is None:
         row["state"] = "disabled, not running" if paused(record) else "not running"
+        row["blockers"] = [item.view() for item in why.blockers(record)]  # USE-2, from its files
         return row
     try:
         overview = agent.get("/api/overview?log_after=0")
     except terminal.Unreachable as problem:
-        row.update(state="not answering", problem=str(problem))
+        row.update(state="not answering", problem=str(problem), blockers=[])
         return row
+    row["blockers"] = [item.view() for item in why.blockers(record, overview=overview)]  # USE-2, in its own words
     row["state"] = "paused" if overview.get("paused") else "watching"
     row["mode"] = (overview.get("autonomy") or {}).get("mode")
     row["headless"] = bool((overview.get("watch") or {}).get("analyze_headless"))

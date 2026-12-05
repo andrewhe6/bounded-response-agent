@@ -112,6 +112,7 @@ counts against its option (D49) is never pruned.
 | `BRA_RUNTIME_DIR` | One instance's runtime folder |
 | `BRA_RUNTIME_ROOT` | The folder above the attached systems' runtime folders |
 | `BRA_SYSTEM` | The attached system an instance runs for; `bounded-agent serve <system>` sets it |
+| `BRA_SYSTEM_START` | The command that starts the attached system with Bounded Response's override, as attach printed it; `bounded-agent start` and `serve <system>` set it, and the instance only shows it where the system doesn't answer (USE-2), never runs it |
 | `BRA_LOGIN_HOME` | Another home for the login entry |
 | `BRA_IN_CONTAINER` | Set in the container image: every Docker command is refused |
 | `BRA_AGENT_LOG` | Set by `bounded-agent start`: the instance writes `agent.log` itself and keeps it within `[storage]` |

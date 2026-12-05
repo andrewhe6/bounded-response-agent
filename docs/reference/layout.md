@@ -86,6 +86,7 @@ missing. Two rules shape the layout:
 | `storage.py` | What the runtime folder keeps and how much; `agent.log`'s rotation (RUN-1) |
 | `aliases.py` | Aliases for client addresses, account names and document names, in what a model reads |
 | `reference_store.py` | Reads a reviewed reference |
+| `readiness.py` | What keeps an instance from watching, analyzing or acting, and the one command that fixes each (USE-2) |
 | `policy_draft.py` | The policy editor's draft: what can change, the code's limits, the difference (DASH-8) |
 | `steps.py` | The agents' steps in words, from what trusted code records (DASH-2, D70) |
 | `timing.py` | Stage times: each incident's spans, what they add up to, and their words (SPEED-1) |
@@ -134,6 +135,7 @@ missing. Two rules shape the layout:
 | `draft_comparison.py` | The draft's comparison, from what the system declares and its recent events; the review adds it once confirmed (FIX-3) |
 | `review.py` | `review`: pins and lets Bounded Response act |
 | `verify_system.py` | `verify-system` |
+| `why.py` | What keeps an attached system's instance from acting, for `check`, `status` and the hub, running or not (USE-2) |
 | `agents.py` | Instances in the background |
 | `autostart.py` | Starting when you log in |
 | `history.py` | `history`: a system's decisions, and their export |

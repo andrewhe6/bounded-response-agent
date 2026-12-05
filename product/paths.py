@@ -42,6 +42,9 @@ RUNTIME_ROOT = Path.home() / ".bounded-response-runtime"
 RUNTIME_DEFAULT = ROOT / "runtime" if CLONE else RUNTIME_ROOT / "default"
 RUNTIME_ROOT_ENV = "BRA_RUNTIME_ROOT"
 SYSTEM_ENV = "BRA_SYSTEM"
+# USE-2: the command that starts an attached system with Bounded Response's override, which `bounded-agent start` hands
+# its instance, so the page names it where the system doesn't answer. Only shown, never run.
+START_ENV = "BRA_SYSTEM_START"
 SYSTEM_NAME = re.compile(r"^[a-z][a-z0-9_]{0,31}$")  # as a manifest names its system
 
 

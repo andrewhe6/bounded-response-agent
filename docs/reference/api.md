@@ -21,7 +21,7 @@ names every route.
 | `GET /`, `/static/{path:path}`, `/favicon.ico` | The dashboard's page and its files |
 | `GET /api/agent` | The version and the system; no token |
 | `POST /api/agent/pause` | Disables (`{"paused": true}`) or enables the instance |
-| `GET /api/overview` | One picture of everything the page shows: the stage, the mode, the proposal, the inbox, the log |
+| `GET /api/overview` | One picture of everything the page shows: the stage, the mode, the proposal, the inbox, the log, and `readiness`: what keeps the instance from watching, analyzing or acting, each with the one command that fixes it (USE-2) |
 | `GET /api/controls` | The controls this instance applied that are still in effect |
 | `GET /api/history`, `/api/history/{decision_id}` | The decisions, newest first (`?action=`, `?before=ID`, `?limit=`, at most 50), and one with its whole record |
 | `GET /api/history/export` | Every decision as JSONL, oldest first, as a download (`?captures=1` adds each kept capture) |

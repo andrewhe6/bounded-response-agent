@@ -100,6 +100,12 @@ def environment(record: Attached) -> dict[str, str]:
     env[paths.ENV] = str(paths.config_dir().resolve())
     env[paths.RUNTIME_ROOT_ENV] = str(paths.runtime_root().resolve())
     env[paths.SYSTEM_ENV] = record.system
+    from bounded_agent import why
+    start = why.start_command(record)  # USE-2: the page names it where the system doesn't answer; never run
+    if start:
+        env[paths.START_ENV] = start
+    else:
+        env.pop(paths.START_ENV, None)
     env["PYTHONUNBUFFERED"] = "1"
     if paths.CLONE:  # a clone run without `pip install -e .`: its packages are beside paths.ROOT
         env["PYTHONPATH"] = os.pathsep.join([str(paths.ROOT), *filter(None, [env.get("PYTHONPATH")])])

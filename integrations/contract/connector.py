@@ -148,6 +148,10 @@ class ContractConnector:
                 "pinned": self.manifest.pinned, "business": dict(self.manifest.data["business"]),
                 # Q4b: which lock pins the manifest (the committed one, or a person's local review).
                 "lock": self.manifest.lock_name if self.manifest.pinned else None,
+                # USE-2: why it may not act, for the list of what keeps it from acting
+                "pin_problem": None if self.manifest.pinned else self.manifest.problem,
+                "shipped": self.settings.manifest != "local", "actions": len(self.manifest.actions),
+                "control_token": self.settings.control_via == "exec" or self.settings.control_token_file is not None,
                 "runtime": None if self.runtime is None else {
                     "project": self.runtime.project, "status": self.runtime.problem or "read, read-only"},
                 "mission": self.manifest.data["mission"], "labels": labels}

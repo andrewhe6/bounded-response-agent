@@ -104,6 +104,13 @@ export function storageRows(usage) {
   return rows;
 }
 
+// Pure (USE-2): what keeps this instance from watching, analyzing or acting, each with the one command that fixes it,
+// in the instance's own words (product/readiness.py), the same as `check <system>` and `status` print.
+export function readinessItems(overview) {
+  return (((overview || {}).readiness || {}).blockers || []).map((item) => ({
+    title: `Not ${item.stops}`, words: item.words, fix: item.fix }));
+}
+
 // Pure: the tab's sections.
 export function systemModel(overview) {
   const connector = overview.connector || {};
@@ -174,7 +181,13 @@ export function loadSystem(overview, actions) {
   const on = watch.enabled !== false && overview.stage !== 'off';
   const analyzing = Boolean(overview.analysis && overview.analysis.running);
   renderPlaces(overview);
+  const blockers = readinessItems(overview);
   fill(byId('controls'),
+    group('What keeps it from acting',
+      blockers.length ? h('ul', { class: 'checks' }, blockers.map((item) => h('li', null, h('strong', null, `${item.title}: `),
+        `${item.words}. `, h('span', { class: 'muted' }, 'Fix: '), command(item.fix))))
+        : h('p', { class: 'muted' }, 'Nothing: it watches, analyzes and acts as its mode allows.'),
+      h('p', null, command(`bounded-agent check ${name}`))),
     group('Analyses',
       h('p', { class: 'group-note' }, 'Flagged activity is analyzed once it settles. You can ask for an analysis of the run now.'),
       h('p', null, h('button', { type: 'button', class: 'ghost', disabled: analyzing, onclick: () => actions.analyze() },

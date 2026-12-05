@@ -145,5 +145,9 @@ def test_status_says_one_line_per_system(s, two, capsys):
     said = []
     agents = {"alpha": agent_for(s), "beta": None}
     assert terminal.status(said.append, connect=lambda record: agents.get(record.system)) == 0
-    assert said[0].startswith("alpha  enabled  mode Bounded autonomy  0 waiting")
-    assert said[1] == "beta  not running  no dashboard"
+    systems_said = [line for line in said if not line.startswith("  ")]
+    assert systems_said[0].startswith("alpha  enabled  mode Bounded autonomy  0 waiting")
+    assert systems_said[1] == "beta  not running  no dashboard"
+    # USE-2: below each, what keeps it from acting and the one command that fixes it
+    beta = said[said.index(systems_said[1]) + 1:]
+    assert beta[0] == "  not watching: its instance isn't running on this computer. Fix: bounded-agent start beta"

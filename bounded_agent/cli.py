@@ -453,6 +453,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     if port is None:
         record = attached(args.system) if args.system else None
         port = record.port if record and record.port else 8000
+    else:
+        from bounded_agent import systems
+        try:
+            record = systems.load(args.system) if args.system else None
+        except ValueError:
+            record = None
+    if record is not None and not os.environ.get(paths.START_ENV):
+        from bounded_agent import why
+        start = why.start_command(record)  # USE-2: shown where the system doesn't answer, never run
+        if start:
+            os.environ[paths.START_ENV] = start
     return serve(port)
 
 

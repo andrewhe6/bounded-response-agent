@@ -11,7 +11,7 @@ Every command but `list` and `version` takes `--config-dir DIR` (the private fol
 | Command | What it does |
 | --- | --- |
 | `setup` | Creates the private folder, asks for a model, and checks this computer. Options: `--base-url`, `--model`, `--key-file FILE`, `--no-model`, `--offer-attach` |
-| `check [<system>]` | Checks this computer's setup, or one system's. It prints no secret, and says how to fix each problem. `--no-lab` skips the live checks; `--runtime-dir DIR` |
+| `check [<system>]` | Checks this computer's setup, or one system's. It prints no secret, and says how to fix each problem. With a system, it ends with what keeps its instance from watching, analyzing or acting (USE-2), each with the one command that fixes it, and whether its project runs with its tokens mounted. `--no-lab` skips the live checks; `--runtime-dir DIR` |
 | `version` | Prints the version, the private folder, the runtime folder and the dependency lock's digest |
 | `demo [attack\|stop]` | Try it with no Docker: runs a synthetic copy of the lab's sign-in app on loopback (127.0.0.1:8771, its web app on 8773), attaches to it with the manifest this build ships, and opens the dashboard. `attack` sends failed sign-ins from a test client; `stop` detaches it, stops the app and removes what the demo wrote |
 
@@ -37,7 +37,7 @@ Attach's steps, each a command of its own:
 | --- | --- |
 | `list` | The attached systems, their instances, the version each instance last ran (RUN-2) and their pin state |
 | `history <system> [<DEC-ID>]` | Its decisions and what came of each, newest first; with an ID, that decision's whole record. Reads the store, whether or not the instance runs. Options: `--limit N`, `--export FILE` (every record as JSONL), `--captures` (with `--export`: the kept captures too, which hold the system's own events); the export says whether the history's chain holds. `--reseal` (after you looked at a broken chain: a new chain begins with the records as they are; `--yes` asks nothing) |
-| `status` | One line for each attached system: enabled, disabled or not running, its mode, what waits, what expired unanswered, and its stage; when a failed analysis is tried again; and the newest incident's times, from its flag to a decision and to a verified control |
+| `status` | One line for each attached system: enabled, disabled or not running, its mode, what waits, what expired unanswered, and its stage; when a failed analysis is tried again; and the newest incident's times, from its flag to a decision and to a verified control; below it, what keeps the instance from watching, analyzing or acting, each with the one command that fixes it (USE-2) |
 | `start <system>`, `stop <system>` | Starts or stops one instance in the background. `start --port N`; `stop --all` stops every one; `start --again` starts the same ones again; `start --at-login` starts those that start when you log in |
 | `serve [<system>]` | Runs an instance in this terminal. Options: `--port N`, `--runtime-dir DIR` |
 | `disable <system>`, `enable <system>` | Disables an instance in place (offering to undo what it left), or enables it. Option of `disable`: `--answers FILE` |
