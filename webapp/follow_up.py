@@ -16,8 +16,9 @@ check becomes `continuing`, with the reason; a `continuing` that fails its check
 Detection agent's check alone would decide. With the analysis's budget spent
 (or no model), Detection's check alone decides, and says so. Then: contained closes the incident (a
 lasting control is offered for undo after the quiet period, as before); continuing lets Response
-propose the next step through the gate; a side effect has the undo proposed, which waits for an
-exact approval like any undo. One follow-up per action and at most three per incident; disabling
+propose the next step through the gate; a side effect has the undo proposed by the watch at its next scan,
+without the quiet period, which waits for an exact approval like any undo (FIX-17: the watch alone proposes
+undos; its quiet period never offers one while the follow-up's analysis runs). One follow-up per action and at most three per incident; disabling
 drops a due one with a note; Observe only applies nothing, so nothing follows up.
 """
 
@@ -41,6 +42,7 @@ class FollowUp(Stage):
         self.following: dict[str, Any] | None = None    # the follow-up running now (Q25's stage)
         self.follow_up_counts: dict[str, int] = {}      # per incident
         self.last_follow_up: dict[str, Any] | None = None
+        self.undo_due: set[str] = set()                  # FIX-17: undos a side effect calls for, proposed next
 
     def follow_up_seconds(self) -> int:
         return int(getattr(self.watch.settings, "follow_up_seconds", 30))
@@ -244,10 +246,20 @@ class FollowUp(Stage):
             return False
         if finding == "side_effect":
             if entry.get("control_event_id") and entry["kind"] == "control":
-                async with self.review_lock:
-                    status, error = await self.propose_rollback("agent", entry["control_event_id"])
-                self.watch.note("wait" if error is None else "agent",
-                                f"the undo of {entry['action']} is proposed for your approval" if error is None
-                                else f"the undo of {entry['action']} couldn't be proposed: {error}")
+                self.undo_next(entry)
             return False
         return True
+
+    def undo_next(self, entry: dict[str, Any]) -> None:
+        """FIX-17: a side effect calls for its control's undo. The watch alone proposes undos: it proposes this one
+        at its next scan once this analysis has ended, without waiting for the quiet period. Found in the demo's
+        rehearsals: the follow-up proposed it itself while its own analysis still ran, was refused as busy, and
+        logged that refusal two seconds before the quiet period proposed the same undo."""
+        key, undo = entry["control_event_id"], self.rollback_state.get("proposal") or {}
+        if self.rollback_state["status"] in {"proposed", "running"} and undo.get("control_event_id") == key:
+            self.watch.note("agent", f"the follow-up found a side effect of {entry['action']}: its undo already "
+                                     "waits for your approval")
+            return
+        self.undo_due.add(key)
+        self.watch.note("agent", f"the follow-up found a side effect of {entry['action']}: Bounded Response proposes "
+                                 "its undo next, for your approval")

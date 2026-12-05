@@ -236,13 +236,17 @@ class WatchSettle(WatchState):
                 or snap["response"].get("awaiting")):
             return
         # Z4a: each lasting control's undo once, newest first, one at a time; one that a later control needs
-        # waits for that, and a temporary one is never proposed by itself.
-        candidate = next((item for item in rollback.get("candidates") or []
-                          if item["key"] not in self.offered and item.get("auto", True)), None)
+        # waits for that, and a temporary one is never proposed by itself. FIX-17: the watch alone proposes
+        # undos (never while an analysis runs, a follow-up's included); one a follow-up found a side effect of
+        # goes first, without the quiet period.
+        candidates = rollback.get("candidates") or []
+        due = next((item for item in candidates if item.get("due")), None)
+        candidate = due or next((item for item in candidates if item["key"] not in self.offered
+                                 and item.get("auto", True)), None)
         if candidate is None:
             return
         quiet = int((now - self.quiet_since).total_seconds()) if self.quiet_since else 0
-        if candidate["kind"] != "repair" and not urgent and quiet < self.undo_quiet.total_seconds():
+        if candidate["kind"] != "repair" and not urgent and due is None and quiet < self.undo_quiet.total_seconds():
             return
         self.offered.add(candidate["key"])
         if self.store is not None and self.scanner.run_id:
@@ -256,6 +260,9 @@ class WatchSettle(WatchState):
             self.note("agent", self.words.repair_needed)
         elif urgent:
             self.note("agent", self.words.mission_stopped(reverses))
+        elif due is not None:
+            self.note("agent", f"the follow-up found a side effect of {reverses}: Bounded Response proposes its undo, "
+                               "for your approval")
         elif candidate["origin"] == "outside":
             self.note("agent", f"{reverses} was applied outside Bounded Response, and nothing has been flagged for "
                                f"{quiet} seconds: Bounded Response proposes lifting it, for your approval")

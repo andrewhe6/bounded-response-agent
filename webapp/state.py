@@ -86,6 +86,7 @@ class State:
     autonomy_mode: str  # AutonomyWiring
     paused: bool  # Pause
     last_follow_up: dict[str, Any] | None  # FollowUp
+    undo_due: set[str]  # FollowUp (FIX-17)
     # SPEED-4: what one analysis holds, its own in a slot (the page's is the primary one)
     investigation_state = _in_slot("investigation_state")
     response_state = _in_slot("response_state")

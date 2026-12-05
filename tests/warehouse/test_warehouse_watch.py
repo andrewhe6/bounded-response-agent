@@ -852,6 +852,35 @@ def test_an_undo_that_cannot_be_proposed_is_said_once():
                                     "Rollback unavailable: denied_foreign_control."]
 
 
+def test_the_quiet_period_waits_for_a_follow_up_and_a_side_effect_has_its_undo_proposed_by_the_watch():
+    """FIX-17: one owner for an undo's proposal. Found in the demo's rehearsals: the follow-up proposed a side effect's
+    undo itself, was refused as busy while its own analysis ran, and the quiet period proposed it two seconds later."""
+    reads, server, clock, watch = make()
+    verified_restriction(reads, server, clock, watch)
+    server.analysis_running = True  # the control's follow-up runs
+    for _ in range(8):
+        tick(watch, clock)
+    assert server.undo_requests == 0  # 40 quiet seconds, and still nothing offered
+    server.analysis_running = False
+    server.rollback["candidates"][0]["due"] = True  # the follow-up found a side effect
+    tick(watch, clock, seconds=2)
+    assert server.proposed == ["evt-000008"]
+    assert texts(watch, "agent")[-1] == ("the follow-up found a side effect of \"restrict the helper's archive flow\": "
+                                         "Bounded Response proposes its undo, for your approval")
+    assert texts(watch, "warn") == []  # neither said the other's proposal was a refusal
+
+
+def test_a_side_effects_undo_goes_without_the_quiet_period_even_once_offered():
+    reads, server, clock, watch = make()
+    verified_restriction(reads, server, clock, watch)
+    server.rollback["candidates"][0]["due"] = True
+    tick(watch, clock)  # 5 quiet seconds: a side effect's undo doesn't wait for 30
+    assert server.undo_requests == 1
+    server.rollback["status"] = "rejected"  # the operator kept it; a later side effect calls for it again
+    tick(watch, clock)
+    assert server.undo_requests == 2  # the server clears `due` once proposed; this fake keeps it
+
+
 def test_without_an_undo_hook_nothing_is_proposed():
     reads, server, clock, watch = make()
     watch.propose_undo = None

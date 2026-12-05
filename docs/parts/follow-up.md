@@ -50,7 +50,7 @@ flowchart LR
 | --- | --- |
 | **contained** | The incident closes. A lasting control is offered for undo after the quiet period. What was flagged there before the control is [answered](response.md#activity-already-answered) |
 | **continuing** | The Response agent proposes the next step, through the Policy Gate |
-| **side effect** | The undo is proposed, and waits for your approval |
+| **side effect** | The undo is proposed at the watch's next scan, without the quiet period, and waits for your approval |
 | **unchecked** | Its evidence couldn't be captured, so nothing is said of the action. The incident stays open |
 
 Without a model, or with the budget spent, the Detection agent's check alone decides, and the record says

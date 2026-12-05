@@ -100,7 +100,9 @@ class WatchWiring(Stage):
                              "reverses": undo.get("reverses"), "expires_at": undo.get("expires_at"),
                              # What could be proposed next, most urgent first (see restore_candidates).
                              "candidates": [{**{key: item[key] for key in ("key", "kind", "origin", "action", "reverses")},
-                                             "auto": item.get("auto", True) and not item.get("needed_by")}
+                                             "auto": item.get("auto", True) and not item.get("needed_by"),
+                                             # FIX-17: a follow-up found a side effect; proposed next
+                                             "due": item["key"] in self.undo_due}
                                             for item in self.rollback_state["candidates"]]},
                 # The execution or rollback that finished last reported the mission requirement unmet.
                 "mission_failed": bool((self.finished["last"] or {}).get("mission_failed")),
@@ -135,6 +137,7 @@ class WatchWiring(Stage):
     async def watch_propose_undo(self, key: str) -> str | None:
         """The watch's request for one possible undo or repair's proposal: None, or why not."""
         async with self.review_lock:
+            self.undo_due.discard(key)  # proposed once, whatever comes of it
             return (await self.propose_rollback("agent", key))[1]
 
     async def watch_status(self, request: Request) -> Any:
