@@ -1,11 +1,13 @@
 """A release's files (TRUST-3, D77), made from one commit, ready for Person A to upload. Run it from a clone:
 
-    python dev/release_assets.py v5.1.0         the files for the commit that tag (or any ref) names
-    python dev/release_assets.py HEAD --out F   from the commit checked out, into the folder F
+    python dev/release_assets.py v5.1.0 --sign  the files for the commit that tag (or any ref) names, signed
+    python dev/release_assets.py HEAD --out F   from the commit checked out, into the folder F, unsigned
 
 From the commit's own files (`git archive`, never the working tree) it builds the wheel as the release gate does,
 and writes beside it both installers, the dependency lock, the bill of materials (`dev/sbom.py`, with the wheel's
-digest) and `SHA256SUMS`, the digest of each file. The folder (by default `build/release/v<version>/`, which git
+digest) and `SHA256SUMS`, the digest of each file; with `--sign`, `SHA256SUMS.sig` too, Person A's signature of it
+(`dev/release_sign.py`, TRUST-2), which asks for the key's passphrase. The installers refuse a release without it.
+The folder (by default `build/release/v<version>/`, which git
 ignores) must be empty or new. It uploads nothing: it prints the `gh release create` command, which stays Person
 A's step, as tagging does. The release gate (`dev/release_check.py`) runs first, on the same commit.
 """
@@ -29,11 +31,18 @@ if str(ROOT) not in sys.path:
 
 from bounded_agent import lockfile  # noqa: E402
 
-# dev/sbom.py by its file: dev/ on sys.path would shadow packages of the same name (dev/coverage.py, coverage.py's).
-_spec = importlib.util.spec_from_file_location("dev_sbom", ROOT / "dev" / "sbom.py")
-assert _spec is not None and _spec.loader is not None
-sbom = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(sbom)
+
+
+def load(name: str):
+    """A dev/ script by its file: dev/ on sys.path would shadow packages of the same name (dev/coverage.py)."""
+    spec = importlib.util.spec_from_file_location(f"dev_{name}", ROOT / "dev" / f"{name}.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+sbom, signing = load("sbom"), load("release_sign")
 
 COPIED = ("install/install.ps1", "install/install.sh", lockfile.LOCK)
 SUMS = "SHA256SUMS"
@@ -102,6 +111,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("ref", nargs="?", default="HEAD", help="the tag or commit to release (default HEAD)")
     parser.add_argument("--out", type=Path, help="an empty or new folder (default build/release/v<version>/)")
+    parser.add_argument("--sign", action="store_true", help="sign SHA256SUMS with the release key (asks its passphrase)")
+    parser.add_argument("--key", type=Path, metavar="FOLDER", help="the key's folder (default: the private folder's)")
     args = parser.parse_args(argv)
     with tempfile.TemporaryDirectory(prefix="bra-release-") as scratch:
         tree, built = Path(scratch) / "tree", Path(scratch) / "wheel"
@@ -118,9 +129,17 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{out} isn't empty: name another folder with --out, or empty it first.")
             return 1
         files = collect(tree, wheel, out)
+    if args.sign:
+        try:
+            files.append(signing.sign(out, args.key or signing.key_folder(), signing.ask_passphrase(twice=False)))
+        except ValueError as error:
+            print(f"The files are in {out}, unsigned: {error}. Sign them with dev/release_sign.py --sign {out}.")
+            return 1
     print(f"The release files for {version}, from commit {commit[:12]} ({args.ref}), in {out}:")
     for path in files:
         print(f"  {digest(path)}  {path.name}")
+    if not args.sign:
+        print("Unsigned: the installers refuse a release without SHA256SUMS.sig (dev/release_sign.py --sign).")
     print("Upload them (Person A's step, after the tag):")
     print(f"  gh release create v{version} --verify-tag --title v{version} "
           + " ".join(f'"{path}"' for path in files))

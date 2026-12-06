@@ -158,6 +158,7 @@ missing. Two rules shape the layout:
 | `ask.py` | Questions, or an answers file |
 | `vendoring.py` | Copies and checks the contract kit |
 | `lockfile.py` | The release's dependency lock: its entries, its digest, and what is installed differently |
+| `release_key.py` | The release key's public half, pinned (TRUST-2), and what the installer checked, for `version` |
 
 ## `integrations/contract/`: the contract connector
 
@@ -216,7 +217,8 @@ missing. Two rules shape the layout:
 | `dev/coverage.py` | Writes each shipped system's technique coverage to `docs/systems/coverage.md` (not the suite's: that is `dev/branch_coverage.py`) |
 | `dev/lock.py` | Writes the dependency lock, checks it offline, and audits it against known vulnerabilities: one with a fix holds a release (D77) |
 | `dev/sbom.py` | The bill of materials: a CycloneDX 1.6 document from the lock alone (TRUST-3) |
-| `dev/release_assets.py` | A release's files from one commit: the wheel, both installers, the lock, the bill of materials and `SHA256SUMS` (TRUST-3) |
+| `dev/release_assets.py` | A release's files from one commit: the wheel, both installers, the lock, the bill of materials and `SHA256SUMS` (TRUST-3), signed with `--sign` (TRUST-2) |
+| `dev/release_sign.py` | The release key (TRUST-2, D77): makes it, pins its public half and the installers' release check, signs a release's `SHA256SUMS` and checks one |
 | `dev/linux_suite.py` | The offline suite on Linux, in a throwaway `python:3.14` container, with no network and as an ordinary user (CODE-3) |
 | `dev/branch_coverage.py` | The suite's branch coverage by area, and every branch of the trusted code that decides run or explained (CODE-2) |
 | `dev/release_check.py` | The release gate (D62): the suite and its coverage (CODE-2), ruff, the types (CODE-1), the lock, its bill of materials, its audit, the wheel installed in a scratch folder, and each lab's checks |

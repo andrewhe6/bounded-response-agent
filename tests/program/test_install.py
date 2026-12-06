@@ -277,7 +277,8 @@ def test_the_installers_install_this_version_with_uv_and_nothing_else():
     for text, version in ((sh, "VERSION"), (ps1, "Version")):
         # This version's wheel, by the name the build gives it, on this version's release.
         assert (f'{"VERSION=" if text is sh else "$Version = "}"{__version__}"' in text
-                and f"/releases/download/v${version}/bounded_response_agent-${version}-py3-none-any.whl" in text
+                and f"/releases/download/v${version}" in text
+                and f"\"bounded_response_agent-${version}-py3-none-any.whl\"" in text
                 and '"https://github.com/andrewhe6/bounded-response-agent"' in text)
         assert "uv tool install --force --python 3.14" in text and "bounded-agent setup" in text
         # An upgrade stops the running instances first (found live: Windows won't replace files in use),

@@ -72,10 +72,11 @@ def test_the_command_prints_its_version_and_runs_the_checker_and_the_server(monk
     monkeypatch.delenv(paths.ENV, raising=False)
     monkeypatch.delenv(paths.RUNTIME_ENV, raising=False)
     assert cli.main(["version"]) == 0
-    from bounded_agent import lockfile
+    from bounded_agent import lockfile, release_key
     assert capsys.readouterr().out.splitlines() == [f"bounded-response-agent {product.__version__}",
                                                     "private folder: ~/.bounded-response-conf",
-                                                    "runtime folder: runtime/", lockfile.summary()]  # H3a
+                                                    "runtime folder: runtime/", lockfile.summary(),  # H3a
+                                                    release_key.summary(product.__version__)]  # TRUST-2
     checked = []
     monkeypatch.setattr(check_setup, "main", lambda argv: checked.append(argv) or 3)
     assert cli.main(["check", "--no-lab"]) == 3 and cli.main(["check"]) == 3 and checked == [["--no-lab"], []]

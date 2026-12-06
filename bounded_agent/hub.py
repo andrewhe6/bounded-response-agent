@@ -367,10 +367,10 @@ class Hub:
 
 def version_lines() -> list[str]:
     """D71: what `bounded-agent version` prints, for the hub's page: never a secret."""
-    from bounded_agent import lockfile
+    from bounded_agent import lockfile, release_key
     from product import __version__
     return [f"bounded-response-agent {__version__}", f"private folder: {paths.config_hint()}",
-            f"runtime folder: {paths.runtime_hint()}", lockfile.summary()]
+            f"runtime folder: {paths.runtime_hint()}", lockfile.summary(), release_key.summary(__version__)]
 
 
 def create_app(hub: Hub) -> Any:

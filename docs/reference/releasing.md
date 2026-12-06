@@ -3,17 +3,37 @@
 How Person A makes a release of Bounded Response, from a commit on `main`. Nothing is published to a registry
 (D24): a release is a tag on GitHub with its files. Each step runs on this computer; there is no CI (D12).
 
+## Once: the release key
+
+A release is signed with Person A's Ed25519 key (TRUST-2, D77), and both installers refuse one that isn't. Make it
+once, at a terminal:
+
+```
+python dev/release_sign.py --new-key
+python dev/release_sign.py --pin
+```
+
+`--new-key` asks for a passphrase (twice, at least 12 characters) and writes the key, encrypted with it, to the
+private folder's `release/signing-key.pem`, readable by this user alone, beside its public half
+(`signing-key.pub`). It never prints the key or the passphrase. **Keep a copy of that folder and the passphrase
+somewhere safe**: every installer released so far pins this key, so without it no installer accepts a new release.
+`--pin` writes the public half into `bounded_agent/release_key.py` and both installers, with each installer's
+release check; commit them together. `python dev/release_sign.py --check` (a step of the gate) fails until a key is
+pinned, when the three places differ, or when an installer's release check isn't the one `release_sign.py` writes,
+which also follows the lock: after `dev/lock.py` moves `cryptography`, `cffi` or `pycparser`, run `--pin` again.
+
 ## The steps
 
 1. **The version.** Move it wherever the current version is named (`pyproject.toml`, `product/__init__.py`, both
    installers, the README, the install guide and the tests that check them), in the pull request that the release
    comes from.
 2. **The gate** (D62). On that commit, `python dev/release_check.py --linux --browser --labs ../bounded-response-docker
-   --docker`. It runs the suite, its coverage, ruff, the types, the lock, the bill of materials, the audit, the wheel
-   installed as the installers install it, and each lab's checks, and stops at the first that fails.
+   --docker`. It runs the suite, its coverage, ruff, the types, the lock, the bill of materials, the release key, the
+   audit, the wheel installed as the installers install it, and each lab's checks, and stops at the first that fails.
 3. **The tag.** `git tag v<version> <commit>` and `git push origin v<version>`: Person A's step.
-4. **The files.** `python dev/release_assets.py v<version>` writes them into `build/release/v<version>/` from the
-   tagged commit's own files (`git archive`), never the working tree:
+4. **The files.** `python dev/release_assets.py v<version> --sign` writes them into `build/release/v<version>/`
+   from the tagged commit's own files (`git archive`), never the working tree, and asks for the key's passphrase to
+   sign them:
 
    | File | What it is |
    | --- | --- |
@@ -22,11 +42,25 @@ How Person A makes a release of Bounded Response, from a commit on `main`. Nothi
    | `requirements.lock` | The dependency lock, with every package's hashes |
    | `bounded-response-agent-<version>.cdx.json` | The bill of materials |
    | `SHA256SUMS` | The digest of each file above, as `sha256sum --check` reads it |
+   | `SHA256SUMS.sig` | The release key's signature of `SHA256SUMS`: 64 bytes, base64 |
+
+   `python dev/release_sign.py --verify build/release/v<version>` checks the signature and every file again.
 
 5. **The upload.** The command `release_assets.py` prints, `gh release create v<version> --verify-tag ...` with
    every file: Person A's step.
 6. **The record.** `docs/releases/SHIP-v<version>.md`: what is in it, the gate's numbers, the audit's lines, and
-   each file's digest as downloaded back from the release.
+   each file's digest as downloaded back from the release, with `--verify` run on the downloaded folder.
+
+## What the installers check
+
+For the wheel they download, the installers download `SHA256SUMS` and `SHA256SUMS.sig` from the same release,
+install `cryptography` (with `cffi` and `pycparser`) into a scratch folder against the hashes they pin, verify the
+signature with the key they pin and the wheel's digest against `SHA256SUMS`, and only then install. Any failure
+installs nothing, and an upgrade stops no instance before the check passes. A wheel named on the command line or
+by `BRA_WHEEL`, or one built from a clone, isn't checked, and the installer says so; `BRA_RELEASE` names a folder or
+URL with a release's files, which are checked the same way. Afterwards they write what they checked beside the
+installed program, which `bounded-agent version` prints. [install.md](../guides/install.md#check-a-release-by-hand)
+says how a person checks the files by hand.
 
 ## The bill of materials
 

@@ -49,7 +49,7 @@ Start with the [README](../README.md). Every word used here is in the
 | [Action catalog](reference/action-catalog.md) | Every action, its tier and its business impact |
 | [Threat model](reference/threat-model.md) | What could go wrong, and what stops it |
 | [What the model sees](reference/model-inputs.md) | The fields each agent sends to the model's provider, and what never leaves |
-| [Making a release](reference/releasing.md) | The gate, a release's files, the bill of materials and the audit |
+| [Making a release](reference/releasing.md) | The release key, the gate, a release's signed files, the bill of materials and the audit |
 
 ## Systems
 
@@ -99,5 +99,6 @@ each old task ID went.
   [CODE: checks that find mistakes first](releases/CODE-health.md),
   [SPEED: stage times, before and after](releases/SPEED-timing.md),
   [DASH: a dashboard that shows its work](releases/DASH-dashboard.md),
-  [USE: everyday use](releases/USE-everyday.md)
+  [USE: everyday use](releases/USE-everyday.md),
+  [TRUST: operators, and releases you can check](releases/TRUST-checks.md)
 - [The scorecard](evaluation/scorecard.md): decisions with and without precedents, and prompt injection

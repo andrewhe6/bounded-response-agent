@@ -333,8 +333,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"bounded-response-agent {__version__}")
         print(f"private folder: {paths.config_hint()}")
         print(f"runtime folder: {paths.runtime_hint()}")
-        from bounded_agent import lockfile
+        from bounded_agent import lockfile, release_key
         print(lockfile.summary())
+        print(release_key.summary(__version__))
         return 0
     folders(args)
     command = args.command

@@ -53,10 +53,12 @@ Amends D59 and D61.
   signature with the pinned key and check the wheel's digest before anything is installed; any failure installs
   nothing. They verify with `cryptography` installed into a scratch environment against hashes pinned in the
   installer itself (the lock's versions, which a test holds), so nothing unchecked runs first. A wheel the person
-  names, or one built from a clone, isn't checked, and the installer says so.
-- **What `version` says.** The installer records what it checked in the private folder: the version, the wheel's
-  digest and whether its signature was verified, with the key's fingerprint, or why it wasn't. `bounded-agent
-  version` prints it.
+  names, or one built from a clone, isn't checked, and the installer says so. `BRA_RELEASE` may name another place
+  with the release's files (a folder or a URL); they are checked the same way.
+- **What `version` says.** The installer records what it checked beside the installed program, in its own
+  environment's folder, so the record goes with the install it describes: the version, the wheel's digest and
+  whether its signature was verified, with the key's fingerprint, or why it wasn't. `bounded-agent version` and the
+  hub print it.
 - **What it doesn't cover.** A one-line install trusts the place the installer comes from; the installers' own
   digests are in the signed `SHA256SUMS`, which a person can check by hand, as the install guide shows. A new key
   needs new installers. Threat-model T25's gap is closed for the wheel, and T66 names the installer's.

@@ -59,8 +59,8 @@ def test_a_lock_entry_and_its_marker_are_read_as_written():
 
 def test_version_names_the_locks_digest(capsys):
     assert cli.main(["version"]) == 0
-    line = capsys.readouterr().out.strip().splitlines()[-1]
-    assert line == f"dependency lock: {len(lockfile.entries(text()))} packages, sha256 {lockfile.digest()}"
+    lines = capsys.readouterr().out.strip().splitlines()
+    assert f"dependency lock: {len(lockfile.entries(text()))} packages, sha256 {lockfile.digest()}" in lines
 
 
 def test_check_warns_when_what_is_installed_isnt_the_lock(monkeypatch):

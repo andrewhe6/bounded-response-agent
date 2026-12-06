@@ -116,7 +116,7 @@ counts against its option (D49) is never pruned.
 | `BRA_LOGIN_HOME` | Another home for the login entry |
 | `BRA_IN_CONTAINER` | Set in the container image: every Docker command is refused |
 | `BRA_AGENT_LOG` | Set by `bounded-agent start`: the instance writes `agent.log` itself and keeps it within `[storage]` |
-| `BRA_WHEEL`, `BRA_NO_SETUP` | The installer's: a wheel to install; skip setup |
+| `BRA_WHEEL`, `BRA_RELEASE`, `BRA_NO_SETUP` | The installer's: a wheel to install, not checked; a folder or URL with a release's files, checked as the release is (TRUST-2); skip setup |
 
 ## Folders
 

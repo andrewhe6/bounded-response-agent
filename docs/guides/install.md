@@ -71,7 +71,10 @@ powershell -ExecutionPolicy ByPass -File install.ps1 .\bounded_response_agent-5.
 sh install.sh ./bounded_response_agent-5.0.0-py3-none-any.whl
 ```
 
-`BRA_WHEEL` names a wheel (a file or a URL) the same way. `BRA_NO_SETUP=1` skips the setup.
+`BRA_WHEEL` names a wheel (a file or a URL) the same way. `BRA_NO_SETUP=1` skips the setup. A wheel you name isn't
+checked against the release's signature, and the installer says so: check it by hand first, as
+[below](#check-a-release-by-hand). To have the installer check it, put the release's files in one folder and name
+the folder instead, with `BRA_RELEASE` (a folder or a URL); the wheel is then checked as a downloaded one is.
 
 ### By hand, with uv or pipx
 
@@ -87,12 +90,18 @@ Then run `bounded-agent setup`.
 ### What the installer does
 
 1. It installs uv, if this computer has none (a pinned version, from astral.sh).
-2. uv installs the wheel, with Python 3.14 if this computer has none, in a folder of its own. It
+2. It checks the release (TRUST-2). It downloads the wheel with the release's `SHA256SUMS` and `SHA256SUMS.sig`,
+   checks that `SHA256SUMS` is signed by the project's release key, which the installer pins, and that the wheel
+   has the digest it names. It checks with `cryptography`, installed into a scratch folder against hashes the
+   installer pins too, so nothing unchecked runs first. Any failure installs nothing. A wheel you named, or one
+   built from a clone, isn't checked, and it says so.
+3. uv installs the wheel, with Python 3.14 if this computer has none, in a folder of its own. It
    puts `bounded-agent` on your PATH. Every dependency is the version the release's lock names
    (`config/requirements.lock`, carried in the wheel), and each is then installed again, checked against the
-   lock's hash, so two installs of one release get the same bytes. A mismatch installs nothing.
-3. It checks that Docker with Compose v2 is there, and says so if it isn't.
-4. It runs `bounded-agent setup`. On a first install, when a Compose project is running, setup
+   lock's hash, so two installs of one release get the same bytes. A mismatch installs nothing. Beside the installed
+   program it writes what it checked, which `bounded-agent version` prints.
+4. It checks that Docker with Compose v2 is there, and says so if it isn't.
+5. It runs `bounded-agent setup`. On a first install, when a Compose project is running, setup
    names the projects that say how they attach (or the running ones) and offers to go on to
    `bounded-agent attach`; that one yes is attach's too.
 
@@ -105,7 +114,25 @@ bounded-response-agent 5.0.0
 private folder: ~/.bounded-response-conf
 runtime folder: C:\Users\<you>\.bounded-response-runtime\default
 dependency lock: 33 packages, sha256 <the lock's digest>
+release check: wheel sha256 <the wheel's digest>, signature verified with ed25519:<the key's fingerprint>
 ```
+
+### Check a release by hand
+
+Each release from `v5.1.0` on carries `SHA256SUMS`, the digest of each of its files, and `SHA256SUMS.sig`, the
+signature of it by the project's release key (Ed25519, decision D77). The installers check the wheel; to check the
+installers themselves, or a wheel you were given, download the files into one folder and, with Python 3.14:
+
+```sh
+python -m pip install cryptography
+python -c "import base64,sys; from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey as K; K.from_public_bytes(base64.b64decode(sys.argv[1])).verify(base64.b64decode(open('SHA256SUMS.sig','rb').read()), open('SHA256SUMS','rb').read()); print('signed')" <the release key>
+sha256sum --check SHA256SUMS
+```
+
+The release key is the `RELEASE_KEY` line of `install.sh` (and the `$ReleaseKey` line of `install.ps1`), and
+`bounded_agent/release_key.py` in the repository; check that they agree. On Windows,
+`Get-FileHash <file>` prints each digest to compare with `SHA256SUMS`. A one-line install trusts the place the
+installer comes from: this check is how to trust it less.
 
 ## 3. First run
 
