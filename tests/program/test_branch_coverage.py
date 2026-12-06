@@ -40,7 +40,7 @@ def test_it_holds_the_modules_the_type_checker_holds_strictly() -> None:
 def test_each_area_is_counted_and_has_no_percentage_to_meet() -> None:
     totals = cover.by_area(measured()["files"])
     assert totals["webapp"] == {"statements": 100, "lines": 80, "branches": 40, "taken": 20}
-    assert totals["integrations/contract"]["taken"] == 5 and totals["product"]["statements"] == 50
+    assert totals["integrations/contract"]["taken"] == 5 and totals["product"]["statements"] == 10 * len(cover.DECIDING)
     lines, ok = cover.report(measured())
     assert ok and any(line.strip().startswith("webapp") and "50% of" in line for line in lines)
 

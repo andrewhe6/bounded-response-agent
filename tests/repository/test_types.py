@@ -13,7 +13,8 @@ MYPY = PROJECT["tool"]["mypy"]
 
 # The trusted code that decides: the Policy Gate, the grants, the automatic checks, the operations journal and
 # the chains.
-DECIDING = {"product.gate", "product.grants", "product.autonomy", "product.operations", "product.chain"}
+DECIDING = {"product.gate", "product.grants", "product.autonomy", "product.operations", "product.chain",
+            "product.consent"}
 # What `mypy --strict` turns on that a module's own section can name.
 STRICT = {"disallow_any_generics", "disallow_subclassing_any", "disallow_untyped_calls", "disallow_untyped_defs",
           "disallow_incomplete_defs", "check_untyped_defs", "disallow_untyped_decorators", "warn_return_any",

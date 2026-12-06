@@ -97,10 +97,12 @@ warn_unused_configs = true
 warn_redundant_casts = true
 warn_unused_ignores = true
 
-# Strict: the Policy Gate, the grants, the automatic checks, the operations journal and the chains. mypy takes
-# `strict = true` for every module or none, so these are its flags, one by one (tests/repository/test_types.py).
+# Strict: the Policy Gate, the grants, the automatic checks, the operations journal, the chains and a system's
+# standing (REAL-1). mypy takes `strict = true` for every module or none, so these are its flags, one by one
+# (tests/repository/test_types.py).
 [[tool.mypy.overrides]]
-module = ["product.gate", "product.grants", "product.autonomy", "product.operations", "product.chain"]
+module = ["product.gate", "product.grants", "product.autonomy", "product.operations", "product.chain",
+          "product.consent"]
 disallow_any_generics = true
 disallow_subclassing_any = true
 disallow_untyped_calls = true

@@ -163,6 +163,8 @@ class Connector(Protocol):
     policy_id: str             # the reviewed response policy this connector's actions answer to
     baseline_id: str           # the reviewed baseline its detection rules read
     catalog: Any               # the action registry: MONITORING, REPAIR, REGISTRY, forward(), label(), ...
+    # Optional (REAL-1, D78): `synthetic_data`, true when the system's data is synthetic, and
+    # `standing()`, a product.consent.Standing; with neither, the private folder's consent record alone decides.
 
     def describe(self, scan: Mapping[str, Any] | None = None, problem: str | None = None) -> dict[str, Any]:
         """The connector's status for the dashboard, from the watch's latest scan and problem: id,

@@ -21,6 +21,7 @@ from integrations.warehouse.executor import needed_by
 from integrations.warehouse.impact import BaselineView, anomalous_flows, simulate_response, suspicious_flows
 from integrations.warehouse.watch import _sequence as sequence
 from integrations.warehouse.settings import SUPPORTED_CONTRACT, load_warehouse_settings
+from product import consent
 from product.carried import activity
 from product.techniques import limit_tags
 
@@ -38,6 +39,12 @@ class WarehouseConnector:
     transient_problems = frozenset(watch.TRANSIENT)
     # R6, a failed order service, is answered by the repair, never by an analysis.
     repair_rules = frozenset({"R6"})
+    # The warehouse lab: its data is synthetic (REAL-1a, D78). This connector reaches only the warehouse lab, so it is
+    # always one; a system that isn't a lab attaches through the agent contract.
+    synthetic_data = True
+
+    def standing(self) -> consent.Standing:
+        return consent.SYNTHETIC_STANDING
     analyze_at_once: frozenset[str] = frozenset()  # SPEED-2: every flag settles first
     wording = watch.Wording()
 

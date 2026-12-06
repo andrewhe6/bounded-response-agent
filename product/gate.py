@@ -142,6 +142,9 @@ def judge(request: Mapping[str, Any], *, catalog: Any, policy: Any, history: Ite
         return _outcome("denied", ["the reviewed policy is unavailable"])
     if operation not in (policy.get("allowed_actions") or []):
         return _outcome("denied", [f"the reviewed policy doesn't allow {operation}"])
+    consented = policy.get("consented_actions")  # a real system's (REAL-1b, D78): what its owner agreed to
+    if consented is not None and operation not in consented:
+        return _outcome("denied", [f"the owner of this real system hasn't agreed that {operation} may change it"])
     target_ok = getattr(catalog, "target_ok", None)
     if type(target) is not str or not (target_ok(operation, target) if target_ok else target == entry.target):
         return _outcome("denied", [f"{str(target)[:60]} isn't a target {operation} takes"])

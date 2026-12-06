@@ -166,7 +166,7 @@ class Overview(Stage):
             "unhealthy": not watch.problem and (watch.last_scan or {}).get("healthy") is False,
             "calls_used": used, "calls_cap": watch.settings.model_calls_per_hour, "calls_free_at": frees,
             "mode": autonomy_now.get("mode"), "write_block": autonomy_now.get("write_block"),
-            "chain_broken": list(records.get("broken") or [])}
+            "chain_broken": list(records.get("broken") or []), "standing": autonomy_now.get("standing")}
         for key in ("pin_problem", "shipped", "control_token"):
             if key in described:
                 facts[key] = described[key]

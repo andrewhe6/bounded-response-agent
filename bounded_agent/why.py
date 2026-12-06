@@ -68,6 +68,8 @@ def offline_facts(record: Attached) -> dict[str, Any]:
         pass
     if records_broken(agents.runtime(record.system), check_records):
         facts["chain_broken"] = ["its records"]
+    from bounded_agent import consent_command
+    facts["standing"] = consent_command.standing_of(record).view(system=record.system)  # REAL-1 (D78)
     return facts
 
 

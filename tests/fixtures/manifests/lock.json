@@ -2,11 +2,11 @@
   "lock_version": 1,
   "systems": {
     "notes": {
-      "manifest": "f39ab5928490385254c97186e78233c1377ce7fe14ecb14ac26ed0237813ddb3",
+      "manifest": "a62a53bfefd656ea9657531bd5c5b2c7aa97fe370eea522fcd93f6636341c642",
       "reference": "178d7f821e82dfa755cf719d39df3dc78508219ef3289ca808b358f9b38a7d6a"
     },
     "signin": {
-      "manifest": "74f8085323843fd0611f6b0028157c83de1c4375f6ef095a2aae7fe42e25c340",
+      "manifest": "c7834825bf5a1e50b73bd8ff0f93d8ab46a1f90cc89d41efaccfcd60992c714e",
       "reference": "db691c88ff5a7eef20bfb5a5e08eef6e610893b2d7baeb2ca2a3b3967ea401b4"
     }
   }

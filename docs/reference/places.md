@@ -1,7 +1,7 @@
 # Every action in both places
 
 Decision D71 (task DASH-6): every per-system command has a dashboard control, every cross-system one a hub control,
-and every view a command, over the same route with the same checks and record. Four stay in the terminal, and the
+and every view a command, over the same route with the same checks and record. Five stay in the terminal, and the
 page shows each one's exact command with the reason. `tests/repository/test_docs.py` fails when a command is missing
 here, or a row has no place.
 
@@ -29,6 +29,7 @@ and what waits for you, the records (*History*, *Evidence*, *Audit*) and the set
 | `serve` | Runs an instance in this terminal | Terminal only: shown with why | Terminal only | none |
 | `disable`, `enable` | Disables an instance in place, or enables it | Controls: *Disable*, *Enable* | A system's view: *Disable*, *Enable* | `POST /api/agent/pause` |
 | `autostart` | Whether its instance starts at log-in | | *Start at log-in* | hub `POST /api/autostart` |
+| `consent` | Synthetic or real, its owner's consent, and each step a real system earns (REAL-1) | Terminal only: shown with why (Controls: *What keeps it from acting* names the next step) | Terminal only | none: the owner's consent is a person's statement, signed with the private folder's key at the terminal, as a review pins |
 | `operator` | The operators who sign in, and their roles (TRUST-1) | Terminal only: shown with why | Terminal only | none: a password is set only at a terminal; the pages sign in and out (`POST /api/sign-in`, `/api/sign-out`) |
 | `dashboard` | The hub | | The hub itself | |
 | `history` | Its decisions, one, or an export (`--export`, `--captures`) | History, with *Download the decisions*; a decision's record in its incident's drawer | | `GET /api/history`, `/api/history/export` |

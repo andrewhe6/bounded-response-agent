@@ -25,6 +25,8 @@ The manifest, strictly validated here (unknown keys are refused, so is any scena
 - `repair_rules`: the rules a repair answers at once, with no analysis (a failed service).
 - `analyze_at_once` (SPEED-2): the reviewed rules whose flag starts an analysis without waiting for the
   activity to settle (a burst a person wants answered within seconds); every other flag settles first.
+- `data` (REAL-1a, D78): `"synthetic"` when the system is a lab whose data is synthetic, as this build's lab
+  manifests say. A system with no consent record is a lab only when its manifest says so; a draft never does.
 - `comparison`, and each action's `stops`, `needs_suspicious`, `requires` and `target_observed`
   (O7, product/comparison.py): the units suspicious activity groups into, what each control stops,
   needs and enables, the mission and the business functions, and covering changes.
@@ -60,7 +62,8 @@ from contract_kit.system import FORMATS  # noqa: E402 - a targeted action's targ
 TOP_KEYS = {"manifest_version", "system", "title", "contract_major", "event_id_pattern", "reference", "business",
             "mission", "instructions", "actions", "probes", "functions", "labels", "map"}
 # Optional sections: detection (O6).
-OPTIONAL_KEYS = {"map", "checks", "computed", "rules", "counters", "comparison", "repair_rules", "analyze_at_once"}
+OPTIONAL_KEYS = {"map", "checks", "computed", "rules", "counters", "comparison", "repair_rules", "analyze_at_once",
+                 "data"}
 ACTION_KEYS = {"name", "kind", "target", "reversal", "disruption", "executable", "autonomy", "label",
                "reversal_label", "could_stop", "mission_disruption"}
 # An action's effect for the comparison (O7, product/comparison.py): optional, with `comparison`.
@@ -101,6 +104,11 @@ class Manifest:
     @property
     def actions(self) -> list[dict[str, Any]]:
         return self.data["actions"]
+
+    @property
+    def synthetic(self) -> bool:
+        """Whether the manifest says the system is a lab whose data is synthetic (REAL-1a, D78)."""
+        return self.data.get("data") == "synthetic"
 
 
 def _text(value: Any, maximum: int, key: str) -> None:
@@ -149,6 +157,8 @@ def validate(data: Any) -> None:
     if type(business["unit"]) is not str or not NAME.fullmatch(business["unit"]):
         raise ValueError("business.unit is a short lowercase name.")
     _text(data["mission"], 200, "mission")
+    if "data" in data and data["data"] != "synthetic":
+        raise ValueError("data, when a manifest has it, is \"synthetic\": the system is a lab.")
     instructions = data["instructions"]
     if type(instructions) is dict and set(instructions) == {"monitor", "decision"}:
         # A manifest written before revision 9, when Investigation and Response were Monitor and

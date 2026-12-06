@@ -86,6 +86,7 @@ missing. Two rules shape the layout:
 | `chain.py` | The hash chains over the journals and the decision history, and their seals; a journal's rotation |
 | `storage.py` | What the runtime folder keeps and how much; `agent.log`'s rotation (RUN-1) |
 | `aliases.py` | Aliases for client addresses, account names and document names, in what a model reads |
+| `consent.py` | Synthetic or real, the owner's consent and the steps a real system earns: its standing, which caps the mode, the stricter policy it uses, and what a model reads of it (REAL-1, D78) |
 | `reference_store.py` | Reads a reviewed reference |
 | `expected.py` | Flags marked expected, and the baseline additions they suggest (USE-5) |
 | `trends.py` | The trends over days, from each day's counts (USE-6) |
@@ -161,6 +162,7 @@ missing. Two rules shape the layout:
 | `vendoring.py` | Copies and checks the contract kit |
 | `lockfile.py` | The release's dependency lock: its entries, its digest, and what is installed differently |
 | `operator_command.py` | `bounded-agent operator`: the list of operators and their roles, written from the terminal only (TRUST-1) |
+| `consent_command.py` | `bounded-agent consent`, and attach's question: synthetic or real, the owner's consent, and each step a real system earns, signed in the private folder (REAL-1) |
 | `release_key.py` | The release key's public half, pinned (TRUST-2), and what the installer checked, for `version` |
 
 ## `integrations/contract/`: the contract connector

@@ -180,4 +180,5 @@ def test_every_command_has_its_place_on_the_page_or_the_hub():
             continue
         assert dashboard or on_hub, command
         if "Terminal only" in places:
-            assert command in {"`setup`", "`serve`", "`history --reseal`", "`demo attack`", "`operator`"}, command
+            assert command in {"`setup`", "`serve`", "`history --reseal`", "`demo attack`", "`operator`", "`consent`"}, \
+                command

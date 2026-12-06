@@ -139,8 +139,9 @@ def detach(system: str, asker: Asker, say: Callable[[str], None] = print, *, age
                 shutil.rmtree(path)
             except OSError:  # a file still in use (found live, revision 12): the rest of the detach goes on
                 left.append(path)
-    from bounded_agent import autostart, review
+    from bounded_agent import autostart, consent_command, review
     review.unpin(system)
+    consent_command.remove(system)  # REAL-1a: its consent record goes with it; attaching again asks anew
     autostart.sync(say)  # the login entry goes with the last system that wants it (Q21c)
     say(f"Detached {system}." if not left else
         f"Detached {system}, but {' and '.join(map(str, left))} couldn't be removed: a file there is still in use. "

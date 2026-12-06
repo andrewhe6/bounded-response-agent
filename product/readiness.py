@@ -63,7 +63,8 @@ def blockers(facts: Mapping[str, Any], system: str, *, start: str | None = None)
       model          False when no model is set up
       calls_used, calls_cap, calls_free_at   the last hour's model calls and the hourly cap (D64)
       headless       False when analyses start only while a dashboard is open (the terminal says so)
-      mode           the operator's mode (D17)
+      mode           the mode in force (D17): the operator's, capped by the standing
+      standing       the system's standing (product/consent.Standing.view, D78): synthetic or real, and its cap
       write_block    why the instance may not write: `lease`, `reconciling` or `no_store`
       chain_broken   the records whose chain is broken (H4): nothing runs automatically
       automatic_used, automatic_limit, automatic_frees_at   bounded autonomy's budget in its window
@@ -117,7 +118,15 @@ def blockers(facts: Mapping[str, Any], system: str, *, start: str | None = None)
         add("no_control_token", ACTING, "no control token is set: no control can be sent",
             f"bounded-agent identities {system}")
     mode = facts.get("mode")
-    if mode == "observe_only":
+    standing = facts.get("standing")
+    capped = None  # D78: a real system's standing, or one nobody recorded, caps the mode
+    if type(standing) is dict and standing.get("kind") != "synthetic" and standing.get("ceiling") in (
+            "observe_only", "approval_only"):
+        capped = standing["ceiling"]
+        add("standing", ACTING if capped == "observe_only" else AUTOMATIC,
+            str(standing.get("reason") or standing.get("line") or "its standing caps its mode"),
+            str(standing.get("next") or f"bounded-agent consent {system}"))
+    if mode == "observe_only" and capped != "observe_only":
         add("observe_only", ACTING, "its mode is Observe only: every grant is refused", f"bounded-agent mode {system} approval")
     block = facts.get("write_block")
     if block == "lease":
@@ -129,7 +138,7 @@ def blockers(facts: Mapping[str, Any], system: str, *, start: str | None = None)
     elif block == "no_store":
         add("no_store", ACTING, "its store is unavailable, so no write can be recorded before it is sent",
             f"bounded-agent check {system}")
-    if mode == "approval_only":
+    if mode == "approval_only" and capped is None:
         add("approval_only", AUTOMATIC, "its mode is Approval only: every control waits for your approval",
             f"bounded-agent mode {system} bounded")
     broken = facts.get("chain_broken")

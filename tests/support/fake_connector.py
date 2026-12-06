@@ -323,6 +323,7 @@ class KioskConnector:
     transient_problems = frozenset({"unreachable"})
     repair_rules = frozenset()
     analyze_at_once = frozenset()
+    synthetic_data = True  # a test system whose data is synthetic: a lab (D78)
     wording = KioskWording()
 
     def __init__(self, system: KioskSystem | None = None) -> None:

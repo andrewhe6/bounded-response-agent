@@ -5,11 +5,11 @@
     python dev/branch_coverage.py --html      and writes the HTML report to build/coverage/html/
 
 The report gives each area's lines and branches covered, then the trusted code that decides: the Policy Gate, the
-grants, the automatic checks, the operations journal and the chains. Each of their lines and branches is covered, or
-left out with `# pragma: no cover` (or `no branch`) and the reason beside it. It exits 1 when the suite fails, or when
-one of theirs is missed or left out without a reason; the rest has no percentage to meet. The data and the reports
-stay in build/coverage/, which git ignores. The release gate runs the suite under coverage.py and then `--report`
-(D62). Never a workflow (D12).
+grants, the automatic checks, the operations journal, the chains and a system's standing (D78). Each of their lines
+and branches is covered, or left out with `# pragma: no cover` (or `no branch`) and the reason beside it. It exits 1
+when the suite fails, or when one of theirs is missed or left out without a reason; the rest has no percentage to
+meet. The data and the reports stay in build/coverage/, which git ignores. The release gate runs the suite under
+coverage.py and then `--report` (D62). Never a workflow (D12).
 
 coverage.py runs as `python -m coverage` and is never imported here: in this folder, dev/coverage.py (the
 techniques' coverage page) would stand in for it.
@@ -31,7 +31,8 @@ REPORT = FOLDER / "coverage.json"
 HTML = FOLDER / "html"
 
 # The trusted code that decides: every line and branch covered, or the reason it isn't beside it.
-DECIDING = ("product/gate.py", "product/grants.py", "product/autonomy.py", "product/operations.py", "product/chain.py")
+DECIDING = ("product/gate.py", "product/grants.py", "product/autonomy.py", "product/operations.py", "product/chain.py",
+            "product/consent.py")
 # The areas the report names, first match wins.
 AREAS = (("product/", "product"), ("webapp/", "webapp"), ("bounded_agent/", "bounded_agent"),
          ("integrations/contract/", "integrations/contract"), ("integrations/warehouse/", "integrations/warehouse"),

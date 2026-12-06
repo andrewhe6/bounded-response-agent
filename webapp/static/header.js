@@ -12,14 +12,17 @@ export const MODES = [
 ];
 
 // Pure: the three mode buttons: which one is on, and which can be chosen (Bounded autonomy needs
-// the store, which keeps its ledger).
+// the store, which keeps its ledger; a real system's standing allows only the modes it has earned, D78).
 export function modeView(autonomy = {}) {
+  const allowed = Array.isArray(autonomy.allowed_modes) ? autonomy.allowed_modes : null;
   return MODES.map((item) => ({ ...item, pressed: autonomy.mode === item.mode,
-    disabled: item.mode === 'bounded_autonomy' && autonomy.store_available === false }));
+    disabled: (item.mode === 'bounded_autonomy' && autonomy.store_available === false)
+      || (allowed !== null && !allowed.includes(item.mode)),
+    title: allowed !== null && !allowed.includes(item.mode) ? (autonomy.standing?.reason || '') : '' }));
 }
 
 const BLOCKS = { observe_only: 'Observe only', no_store: 'no store: observing', lease: 'another instance writes',
-  reconciling: 'reconciling a write' };
+  reconciling: 'reconciling a write', standing: 'observing only: its standing' };
 
 // Pure: whether this instance may write now, in a few words, with the server's sentence as the title.
 export function writeState(autonomy = {}) {
@@ -129,6 +132,8 @@ export function renderHeader(overview, now = new Date()) {
     if (!button) continue;
     button.setAttribute('aria-pressed', item.pressed ? 'true' : 'false');
     button.disabled = item.disabled;
+    if (item.title) button.title = item.title;
+    else button.removeAttribute('title');
   }
   const writes = writeState(autonomy);
   const state = byId('write-state');

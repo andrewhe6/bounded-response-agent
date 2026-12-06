@@ -405,7 +405,9 @@ def stage_words(stage: str) -> str:
 def status(say: Callable[[str], None] = print, *, connect: Callable[[Attached], Agent | None] | None = None) -> int:
     """`bounded-agent status`: each attached system's name, whether its instance is enabled, disabled or not
     running, its mode, how many requests wait, its dashboard link and the loop's stage."""
+    from bounded_agent import consent_command
     from bounded_agent.hub import describe
+    from product import consent
 
     records = systems.attached()
     if not records:
@@ -430,6 +432,9 @@ def status(say: Callable[[str], None] = print, *, connect: Callable[[Attached], 
                 parts.append(f"compares {row['window']} minutes")
         parts.append(row["link"] or "no dashboard")
         say("  ".join(parts))
+        standing = consent_command.standing_of(record)
+        if standing.kind == consent.REAL:  # REAL-1 (D78): where a real system stands, such as its observation's day
+            say(f"  {consent.line(standing)}")
         if row["notice"]:
             say(f"  {row['notice']}")
         for item in row.get("blockers") or []:  # USE-2: what keeps it from acting, and the one command that fixes it
