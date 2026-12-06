@@ -31,7 +31,7 @@ from typing import Any
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from product import autonomy, gate
+from product import autonomy, gate, operators
 from product.approvals import approvals
 from product.integration import served_system
 from webapp import deps
@@ -289,6 +289,8 @@ class AutonomyWiring(Stage):
         if not proposal or not proposal.get("action_id") or proposal.get("action") == self.connector.catalog.MONITORING:
             return
         record = {**gate.request(proposal, served_system(self.connector)), "gate": proposal.get("gate"), **fields}
+        if "source" in fields and operators.label() and "operator" not in fields:
+            record["operator"] = fields["operator"] = operators.label()  # TRUST-1 (D77): who answered
         if state == "applied":
             record["at"] = datetime.now(timezone.utc).isoformat()
         if state == "expired":  # Z1d: listed until a person dismisses it, at most a day

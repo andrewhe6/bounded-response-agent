@@ -7,6 +7,10 @@ the page is `dashboard`, and any other value is refused). The page and its stati
 the first two. The page
 is static ES modules under `webapp/static/` with no build step and no external resource; its CSP
 allows only same-origin scripts and styles, and the token reaches it in a `<meta>` tag.
+
+With operators listed (TRUST-1, D77), the page is served once its viewer signs in (`webapp/signin.py`), every API
+route also needs who it acts for (the page's session, the terminal's own operator, or the one the hub names), and a
+route that changes something needs the role `ROLES` names for it: the process refuses anyone with less.
 """
 
 from __future__ import annotations
@@ -21,6 +25,7 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, Response
 from starlette.routing import Route
 
+from product import operators
 from webapp import deps
 from webapp.analysis import Analysis
 from webapp.answers import Answers
@@ -38,6 +43,7 @@ from webapp.overview import Overview
 from webapp.pause import Pause
 from webapp.restore import Restore
 from webapp.review import Review
+from webapp.signin import SignIn
 from webapp.state import State
 from webapp.watch_wiring import WatchWiring
 
@@ -50,6 +56,14 @@ PAGE_HEADERS = {"Cache-Control": "no-store", "X-Frame-Options": "DENY", "X-Conte
 SOURCES = ("dashboard", "terminal", "hub")  # who answers a request (Q20a), recorded with each answer
 API_TOKEN_FILE = "agent.token"
 MCP_PATH = "/mcp"
+OPEN = {"/", "/favicon.ico", "/static/{path:path}", "/api/agent", "/api/sign-in", "/api/sign-out", "/api/me"}
+# TRUST-1 (D77): the role each change needs; every read needs a viewer. tests/webapp/test_signin.py holds every POST
+# route to a row here.
+ROLES = {"/api/agent/pause": "admin", "/api/expected": "approver", "/api/policy": "admin",
+         "/api/analysis/start": "approver", "/api/response/review": "approver", "/api/response/choose": "approver",
+         "/api/inbox/review": "approver", "/api/inbox/dismiss": "approver", "/api/executor/start": "approver",
+         "/api/rollback/request": "approver", "/api/rollback/review": "approver", "/api/watch": "admin",
+         "/api/autonomy": "admin", "/api/detection": "admin", "/api/map/start": "admin"}
 
 
 def write_api_token(folder: Path, token: str) -> Path:
@@ -92,12 +106,16 @@ class Dashboard(Answers, SideBySide, Contain, Analysis, Review, Execution, Resto
         self.init_mapping()
         self.init_pause()
         self.static = static_files()
+        self.signin = SignIn(port, "X-Dashboard-Token")
         # Test seams for Investigation alone and Response alone; no route reaches them.
         app.state.investigation_only = self.investigation_only
         app.state.response_only = self.response_only
 
     def routes(self) -> list[Route]:
-        return [Route("/", self.home),
+        table = [Route("/", self.home),
+                Route("/api/sign-in", self.sign_in, methods=["POST"]),
+                Route("/api/sign-out", self.sign_out, methods=["POST"]),
+                Route("/api/me", self.me),
                 Route("/favicon.ico", self.favicon),
                 Route("/static/{path:path}", self.asset),
                 Route("/api/agent", self.agent),
@@ -140,6 +158,41 @@ class Dashboard(Answers, SideBySide, Contain, Analysis, Review, Execution, Resto
                 Route("/api/detection", self.detection_relearn, methods=["POST"]),
                 Route("/api/map", self.map_status),
                 Route("/api/map/start", self.map_start, methods=["POST"])]
+        return [route if route.path in OPEN else
+                Route(route.path, self.as_operator(route.endpoint, role_for(route.path, route.methods or set())),
+                      methods=sorted(route.methods or {"GET"}))
+                for route in table]
+
+    def as_operator(self, endpoint: Any, role: str) -> Any:
+        """TRUST-1 (D77): the route, run as the operator the request acts for, or refused for one with less than
+        `role`; with sign-in off, as before. A request without the token goes on to the route, which refuses it."""
+        async def run(request: Request) -> Any:
+            if not self.authorized(request):
+                return await endpoint(request)
+            found = self.signin.acting(request, role)
+            if isinstance(found, Response):
+                return found
+            acting = operators.CURRENT.set(found)
+            try:
+                return await endpoint(request)
+            finally:
+                operators.CURRENT.reset(acting)
+        return run
+
+    async def sign_in(self, request: Request) -> Any:
+        if not self.authorized(request):
+            return JSONResponse({"error": "Local dashboard only."}, status_code=403)
+        return await self.signin.sign_in(request)
+
+    async def sign_out(self, request: Request) -> Any:
+        if not self.authorized(request):
+            return JSONResponse({"error": "Local dashboard only."}, status_code=403)
+        return self.signin.sign_out(request)
+
+    async def me(self, request: Request) -> Any:
+        if not self.authorized(request):
+            return JSONResponse({"error": "Local dashboard only."}, status_code=403)
+        return self.signin.me(request)
 
     def authorized(self, request: Request, *, require_token: bool = True) -> bool:
         if not (request.headers.get("host") in self.allowed_hosts
@@ -177,8 +230,16 @@ class Dashboard(Answers, SideBySide, Contain, Analysis, Review, Execution, Resto
     async def home(self, request: Request) -> Any:
         if not self.authorized(request, require_token=False):
             return JSONResponse({"error": "Local dashboard only."}, status_code=403)
+        try:
+            operator = self.signin.session(request) if self.signin.on() else None
+            if self.signin.on() and operator is None:  # TRUST-1: the sign-in page, at the same address
+                return self.signin.page(self.token, f"{self.system_name() or 'the'} dashboard", PAGE_HEADERS)
+        except ValueError:
+            return JSONResponse({"error": "The list of operators can't be read: see operators.json in the private "
+                                          "folder."}, status_code=503, headers=PAGE_HEADERS)
         # The token is URL-safe base64, so it needs no escaping inside the attribute.
-        html = (STATIC / "index.html").read_text(encoding="utf-8").replace("__TOKEN__", self.token)
+        html = ((STATIC / "index.html").read_text(encoding="utf-8").replace("__TOKEN__", self.token)
+                .replace("__OPERATOR__", self.signin.meta(operator)))
         return HTMLResponse(html, headers=PAGE_HEADERS)
 
     async def agent(self, request: Request) -> Any:
@@ -210,6 +271,11 @@ class Dashboard(Answers, SideBySide, Contain, Analysis, Review, Execution, Resto
                 raise ValueError("Request too large.")
             body.extend(chunk)
         return json.loads(body)
+
+
+def role_for(path: str, methods: set[str]) -> str:
+    """The role a route needs (TRUST-1): its row in `ROLES` for a change, a viewer for a read."""
+    return ROLES.get(path, "admin") if "POST" in methods else "viewer"
 
 
 def behind_token(endpoint: Any, dashboard: Dashboard) -> Any:

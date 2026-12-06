@@ -42,6 +42,7 @@ Attach's steps, each a command of its own:
 | `serve [<system>]` | Runs an instance in this terminal. Options: `--port N`, `--runtime-dir DIR` |
 | `disable <system>`, `enable <system>` | Disables an instance in place (offering to undo what it left), or enables it. Option of `disable`: `--answers FILE` |
 | `autostart on <system>`, `autostart off <system>` | Whether its instance starts when you log in |
+| `operator list`, `operator add <name>`, `operator password <name>`, `operator local <name>`, `operator remove <name>` | The operators who sign in to every dashboard and the hub on this computer, and their roles (TRUST-1, D77). `add` takes `--role viewer\|approver\|admin` and `--local` (the terminal acts as them); a password is typed twice at a prompt that doesn't echo it. The first operator is an admin and turns sign-in on; removing the last turns it off |
 | `dashboard` | The hub: one page for every attached system. Option: `--port N` |
 
 ## Answer requests

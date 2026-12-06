@@ -17,6 +17,7 @@ import secrets
 from datetime import datetime
 from typing import Any, Iterable, Mapping, Sequence
 
+from product import operators
 from product.decision_history import LABEL_WORDS, SECRET
 from product.detection.rules import MAX_EXCEPT_FIELDS, lookup
 from product.gate import matches
@@ -60,7 +61,8 @@ def mark(event: Mapping[str, Any], rule: str, *, reason: str, source: str, incid
             "event_id": str(event.get("event_id"))[:80], "rule": str(rule)[:20],
             "incident_id": incident_id if type(incident_id) is str and len(incident_id) <= 40 else None,
             "fields": fields_of(event), "reason": clean_reason(reason),
-            "source": source if source in SOURCES else "dashboard"}
+            "source": source if source in SOURCES else "dashboard",
+            **({"operator": operators.label()} if operators.label() else {})}  # TRUST-1 (D77)
 
 
 def _protected(value: Any, protected: Mapping[str, Sequence[str]]) -> str | None:

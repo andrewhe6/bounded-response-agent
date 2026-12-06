@@ -89,6 +89,7 @@ missing. Two rules shape the layout:
 | `reference_store.py` | Reads a reviewed reference |
 | `expected.py` | Flags marked expected, and the baseline additions they suggest (USE-5) |
 | `trends.py` | The trends over days, from each day's counts (USE-6) |
+| `operators.py` | Operators, their roles (viewer, approver, admin) and their sessions; who a request acts for, which every record it writes names (TRUST-1, D77) |
 | `report.py` | An incident's report, as JSON or Markdown, from Bounded Response's own records (USE-3) |
 | `readiness.py` | What keeps an instance from watching, analyzing or acting, and the one command that fixes each (USE-2) |
 | `policy_draft.py` | The policy editor's draft: what can change, the code's limits, the difference (DASH-8) |
@@ -102,6 +103,7 @@ missing. Two rules shape the layout:
 | --- | --- |
 | `routes.py` | Authentication, the page, the routes |
 | `state.py` | What the server holds for the page |
+| `signin.py` | Sign-in for a dashboard and the hub: the sign-in page, sessions in a cookie for its port, and who a request acts for, with their role (TRUST-1) |
 | `deps.py` | What the app reaches outside itself, replaceable in tests |
 | `analysis.py` | Runs an analysis |
 | `review.py` | Approve, reject, choose another option, re-think |
@@ -158,6 +160,7 @@ missing. Two rules shape the layout:
 | `ask.py` | Questions, or an answers file |
 | `vendoring.py` | Copies and checks the contract kit |
 | `lockfile.py` | The release's dependency lock: its entries, its digest, and what is installed differently |
+| `operator_command.py` | `bounded-agent operator`: the list of operators and their roles, written from the terminal only (TRUST-1) |
 | `release_key.py` | The release key's public half, pinned (TRUST-2), and what the installer checked, for `version` |
 
 ## `integrations/contract/`: the contract connector

@@ -27,9 +27,15 @@ function say(text) {
   problem.hidden = !text;
 }
 
+// TRUST-1 (D77): a session that ended (idle, a restart, removed) reloads: the same address serves the sign-in page.
+function signedOut(reply, data) {
+  if (reply.status === 401 && data && data.signin) window.location.reload();
+}
+
 async function post(path, body) {
   const reply = await fetch(path, { method: 'POST', headers: HEADERS, body: JSON.stringify(body) });
   const data = await reply.json().catch(() => ({}));
+  signedOut(reply, data);
   say(reply.ok ? data.message || '' : data.error || 'The hub refused it.');
   await refresh();
 }
@@ -309,6 +315,7 @@ async function refresh() {
   try {
     const reply = await fetch('/api/systems', { headers: HEADERS });
     const data = await reply.json();
+    signedOut(reply, data);
     rows = data.systems;
     const waiting = rows.reduce((total, row) => total + row.waiting.length, 0);
     document.title = `${waiting ? `(${waiting}) ` : ''}Bounded Response: all systems`;  // Z1d
@@ -339,6 +346,7 @@ async function flow(path, body, box, answers = {}) {
   box.replaceChildren(h('p', { class: 'muted' }, 'Running…'));
   const reply = await fetch(path, { method: 'POST', headers: HEADERS, body: JSON.stringify({ ...body, answers }) });
   const data = await reply.json().catch(() => ({}));
+  signedOut(reply, data);
   if (!reply.ok) {
     box.replaceChildren(h('p', { class: 'problem' }, data.error || 'The hub refused it.'));
     return data;
@@ -400,5 +408,22 @@ document.getElementById('theme-toggle').addEventListener('click', () => {
   try { window.localStorage.setItem('bra.theme', theme); } catch { /* kept nowhere */ }
   applyTheme(theme);
 });
+
+// TRUST-1: who is signed in, and Sign out; hidden with sign-in off. The hub checks the role on every change.
+const OPERATOR = (document.querySelector('meta[name="operator"]') || {}).content || '';
+if (OPERATOR) {
+  const line = document.getElementById('operator-line');
+  line.textContent = `Signed in as ${OPERATOR}`;
+  line.hidden = false;
+  const out = document.getElementById('sign-out');
+  out.hidden = false;
+  out.addEventListener('click', async () => {
+    try {
+      await fetch('/api/sign-out', { method: 'POST', headers: HEADERS, body: '{}' });
+    } finally {
+      window.location.reload();
+    }
+  });
+}
 
 setInterval(refresh, 2000);

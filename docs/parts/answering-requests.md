@@ -71,6 +71,16 @@ same evidence, records `selected_by: operator`, and it needs the same approval.
 The terminal and the hub reach an instance on loopback with its local API token (a new one at each start, in
 the runtime folder, for your user alone). They name themselves, and they never hold a grant.
 
+### More than one operator
+
+With operators listed (`bounded-agent operator add`, TRUST-1, D77), each dashboard and the hub ask who you are
+first, and each answer records who gave it, with their role, beside where it came from. A **viewer** reads; an
+**approver** also answers requests, asks for undos and repairs, dismisses, marks a flag expected and starts an
+analysis; an **admin** also changes the mode, the watch and the policy draft, disables and enables, relearns, maps,
+and on the hub starts, stops, attaches, reviews and detaches. The instance checks the role on every route; the
+page says who is signed in and why a change was refused. The terminal acts as the computer's own operator. Another
+operator reaches a page through an SSH tunnel to the same port: [operators.md](../guides/operators.md).
+
 ## Requests and their IDs
 
 | ID | What it is |
@@ -103,7 +113,7 @@ the runtime folder, for your user alone). They name themselves, and they never h
 
 - `bounded-agent status` counts what waits and what expired unanswered. The dashboard says YOUR TURN, and its
   title and the hub's count what waits.
-- The dashboard's Audit keeps every answer with its source.
+- The dashboard's Audit keeps every answer with its source and, with operators listed, who gave it.
 
 ## Code and tests
 
@@ -114,7 +124,8 @@ the runtime folder, for your user alone). They name themselves, and they never h
 | Approval requests and the control desk | `product/approvals.py` |
 | Terminal and hub | `bounded_agent/terminal.py`, `bounded_agent/hub.py` |
 | Dashboard | `webapp/static/`, `webapp/routes.py` |
-| Tests | `tests/webapp/test_inbox.py`, `test_expired.py`; `tests/program/test_terminal.py`, `test_hub.py` |
+| Operators, sign-in and roles | `product/operators.py`, `webapp/signin.py`, `bounded_agent/operator_command.py` |
+| Tests | `tests/webapp/test_inbox.py`, `test_expired.py`, `test_signin.py`; `tests/program/test_terminal.py`, `test_hub.py`, `test_hub_signin.py`, `test_operator_command.py`; `tests/core/test_operators.py` |
 
 ## Related docs
 

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="signin-token" content="__TOKEN__">
+  <meta name="signin-header" content="__HEADER__">
+  <title>Sign in: __TITLE__</title>
+  <link rel="icon" href="/favicon.ico">
+  <link rel="stylesheet" href="/static/signin.css">
+  <script type="module" src="/static/signin.js"></script>
+</head>
+<body>
+  <main class="signin">
+    <h1>Bounded Response</h1>
+    <p class="where">__TITLE__</p>
+    <form id="signin-form" novalidate>
+      <label for="signin-name">Operator</label>
+      <input id="signin-name" name="name" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="32" required>
+      <label for="signin-password">Password</label>
+      <input id="signin-password" name="password" type="password" autocomplete="current-password" maxlength="200" required>
+      <button type="submit">Sign in</button>
+      <p id="signin-message" class="message" role="alert"></p>
+    </form>
+    <p class="note">Operators are listed in the terminal, with <code>bounded-agent operator add</code>.</p>
+  </main>
+</body>
+</html>

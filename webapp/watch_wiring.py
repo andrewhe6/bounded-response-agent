@@ -9,6 +9,7 @@ repair proposal; approval always stays with the operator.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import json
 import secrets
 from copy import deepcopy
@@ -30,7 +31,8 @@ class WatchWiring(Stage):
     def start_watch_loop(self) -> None:
         """The watch's background loop: started with the server, and again by a poll if it ever
         stopped; never in tests, which tick the watch themselves."""
-        self.app.state.watch_task = asyncio.create_task(watch_loop.run_forever(self.watch))
+        # A context of its own: started by a poll, it would otherwise run as the poll's operator (TRUST-1)
+        self.app.state.watch_task = asyncio.create_task(watch_loop.run_forever(self.watch), context=contextvars.Context())
 
     def build_watch(self) -> None:
         try:

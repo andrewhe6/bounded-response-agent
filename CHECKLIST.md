@@ -19,8 +19,8 @@ systems once REAL-1's safeguards are built (D58).
 **Where it stands.** Sections RC to H, revision 15's finished tasks (areas SHIP, LIVE, EASE, FIX, SKILL and CODE)
 and revision 16's (all of tiers 2 and 3 but RUN-3, and USE) are built and on `main`
 ([the records index](docs/releases/README.md#sections)). Agent contract 1.4.0 is released in the lab
-(`portal-v1.2.0`, `signin-v1.2.0`, `range-v1.1.0`, `warehouse-v3.4.0`). The offline suite has 2965 tests, and
-`tests/browser/` 18 of them in Chromium.
+(`portal-v1.2.0`, `signin-v1.2.0`, `range-v1.1.0`, `warehouse-v3.4.0`). The offline suite has 3042 tests, and
+`tests/browser/` 20 of them in Chromium.
 The latest release is [`v5.0.0`](https://github.com/andrewhe6/bounded-response-agent/releases/tag/v5.0.0) (SHIP-4),
 and both repositories are still private. Person A (`andrewhe6`) owns the project and approves every change alone
 (D56).
@@ -117,7 +117,7 @@ A notification only notifies (D60), and a record only goes out: nothing that com
 
 ### TRUST: operators, and releases you can check
 
-- [ ] **TRUST-1 Operators and sign-in** (was TEAM-1, D59). Named operators with roles (viewer, approver, admin) in the private folder, and a sign-in for the hub and the dashboards. They stay on loopback; another operator reaches them through an SSH tunnel or a private network such as Tailscale, which a guide describes. Every approval, rejection, undo and mode change records who made it; only an approver answers a request, and only an admin changes the mode or pins. The page's token and the local API token keep their jobs (T38, T46). The threat model: a shared tunnel, a stolen session, an operator acting past their role.
+- [x] **TRUST-1 Operators and sign-in** (was TEAM-1, D59). Named operators with roles (viewer, approver, admin) in the private folder, and a sign-in for the hub and the dashboards. They stay on loopback; another operator reaches them through an SSH tunnel or a private network such as Tailscale, which a guide describes. Every approval, rejection, undo and mode change records who made it; only an approver answers a request, and only an admin changes the mode or pins. The page's token and the local API token keep their jobs (T38, T46). The threat model: a shared tunnel, a stolen session, an operator acting past their role. *Done:* [D77; `bounded-agent operator`, sign-in on every dashboard and the hub, roles checked by each instance, and each answer, undo, mode change and mark naming who made it](docs/releases/TRUST-checks.md#operators-and-sign-in-trust-1-2026-12-05); [operators.md](docs/guides/operators.md); threat-model T62 to T65.
 - [x] **TRUST-2 Signed releases** (was SIGN-1). The wheel, both installers and the lock are signed (*suggestion:* Sigstore keyless signing, or minisign), and the installers check the wheel's digest and signature before they install it, which closes T25's gap; `bounded-agent version` says what was checked. *Done:* [D77; `dev/release_sign.py`, Person A's key `ed25519:916bdb6a5e6fdc2a` pinned in the code and both installers, whose release check ran end to end on Windows and Linux](docs/releases/TRUST-checks.md#signed-releases-trust-2-2026-12-05).
 - [x] **TRUST-3 A bill of materials** (was SIGN-2). A CycloneDX or SPDX document made from the lock and released with each release; the audit (`dev/lock.py --audit`) in the release record, where a known vulnerability with a fix holds the release (H3b). *Done:* [D77; `dev/sbom.py`'s CycloneDX 1.6 document from the lock, written with the release's files and `SHA256SUMS` by `dev/release_assets.py`, and an audit that holds a release only for a vulnerability with a fix](docs/reference/releasing.md).
 

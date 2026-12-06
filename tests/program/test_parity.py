@@ -196,7 +196,9 @@ def test_every_button_of_the_dashboard_has_a_command(s):
     assert page and page <= commands, page - commands
     # And each POST route there is has one of the two.
     routes = {route.path for route in s.app.state.dashboard.routes() if "POST" in (route.methods or ())}
-    assert routes - {"/api/executor/start"} <= commands  # the page approves and executes in one step, as approve does
+    # the page approves and executes in one step, as approve does; and signing in and out is a page's own (TRUST-1):
+    # the terminal acts as the computer's own operator
+    assert routes - {"/api/executor/start", "/api/sign-in", "/api/sign-out"} <= commands
 
 
 def test_the_command_line_offers_them(capsys):

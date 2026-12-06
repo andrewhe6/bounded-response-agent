@@ -43,7 +43,7 @@ taken off][rev16], with their ticks and evidence links.
 | RUN. Weeks unattended, and an answer to every fault | RUN-1, RUN-2 and RUN-4 to RUN-6: bounded storage, upgrades that keep everything, and a tested answer to a system, a computer and a model that misbehave | #39 (`c8833fe`) | None | None yet: RUN-3's week is its record |
 | FIX. The gaps that were left | FIX-3, FIX-4 and FIX-13 to FIX-18 (D75): a drafted comparison, targeted controls through an adapter, flags that join a waiting request, a rejection while another stage runs, its own control events left out, activity beside a waiting undo, one owner for an undo's proposal, and the map's labels | #40 (`6d73dc7`) | None | [FIX-gaps.md](FIX-gaps.md) |
 | USE. Everyday use | USE-2 to USE-6 (D76): why an instance isn't acting, incident reports, recipes for well-known apps, flags marked expected, and trends | #41 (`7a9a719`) | None | [USE-everyday.md](USE-everyday.md) |
-| TRUST. Operators, and releases you can check | TRUST-3 and TRUST-2 (D77): a bill of materials from the lock, an audit that holds a release for a fixable vulnerability, and releases signed with Person A's key, checked by the installers before they install (key `ed25519:916bdb6a5e6fdc2a`) | Open (branch `trust`) | None | [TRUST-checks.md](TRUST-checks.md) |
+| TRUST. Operators, and releases you can check | TRUST-1 to TRUST-3 (D77): operators with roles, signed in on every dashboard and the hub and named in every record; a bill of materials from the lock, an audit that holds a release for a fixable vulnerability, and releases signed with Person A's key, checked by the installers before they install (key `ed25519:916bdb6a5e6fdc2a`) | Open (branch `trust`) | None | [TRUST-checks.md](TRUST-checks.md) |
 
 ## Releases
 

@@ -28,7 +28,8 @@ Amends D59 and D61.
   answers an undo or a repair, dismisses requests, marks a flag expected and starts an analysis. An admin also
   changes the mode, turns the watch on or off, disables and enables, drafts the policy, relearns, maps, and on the hub
   starts, stops, attaches, reviews, pins, detaches and sets autostart. The instance checks the role on every route
-  it serves; the page only greys out what the role can't do.
+  it serves, and a change no row names needs an admin; the page shows who is signed in with their role and says
+  why a change was refused.
 - **The terminal and the hub.** The terminal holds the local API token, which only the computer's user can read; it
   acts as the operator the list names as the computer's own (the first admin, unless `operator add --local` names
   another). The hub names its signed-in operator to an instance, which checks that operator's role itself. `/mcp`

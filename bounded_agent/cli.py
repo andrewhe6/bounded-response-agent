@@ -166,6 +166,13 @@ def parser() -> argparse.ArgumentParser:
         if verb == "disable":
             answers_option(command)
         folder_options(command, runtime=False)
+    operating = commands.add_parser("operator", help="the operators who sign in to the dashboards and the hub, and their "
+                                                    "roles (TRUST-1)")
+    operating.add_argument("action", choices=["list", "add", "password", "local", "remove"])
+    operating.add_argument("name", nargs="?")
+    operating.add_argument("--role", choices=["viewer", "approver", "admin"])
+    operating.add_argument("--local", action="store_true", help="the terminal acts as this operator")
+    folder_options(operating, runtime=False)
     starting = commands.add_parser("autostart", help="whether a system's instance starts when you log in")
     starting.add_argument("switch", choices=["on", "off"])
     starting.add_argument("system")
@@ -365,6 +372,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     if command in {"disable", "enable"}:
         from bounded_agent import pausing
         return pausing.disable(args.system, asker_for(args)) if command == "disable" else pausing.enable(args.system)
+    if command == "operator":
+        from bounded_agent import operator_command
+        return operator_command.main(args.action, args.name, args.role, args.local)
     if command == "autostart":
         from bounded_agent import autostart
         return autostart.set_for(args.system, args.switch == "on")

@@ -18,6 +18,8 @@ import { nextTheme, themeLabel } from '../../webapp/static/view.js';
 import { decisionModel } from '../../webapp/static/tabs/history.js';
 import { hourly } from '../../webapp/static/tabs/model.js';
 import { elapsed, isPermanent, mentionsPermanent, setPermanent } from '../../webapp/static/format.js';
+import { operatorLine } from '../../webapp/static/operator.js';
+import { terminalOnly } from '../../webapp/static/places.js';
 import { foldLines, foldWords } from '../../webapp/static/tabs/activity.js';
 import { boardModel, incidentRow, stageWords, waitingByIncident } from '../../webapp/static/board.js';
 import { historyRows } from '../../webapp/static/tabs/history.js';
@@ -664,4 +666,17 @@ test('DASH-12: the steps follow the newest unless the viewer scrolled up, and st
   list.scrollTop = 200;
   assert.equal(followsNewest(list, 'INC-1'), false);  // scrolled up to read: it stays
   assert.equal(followsNewest(list, 'INC-2'), true);  // another incident
+});
+
+test('TRUST-1: the signed-in operator\'s line, and nothing with sign-in off', () => {
+  assert.equal(operatorLine(''), null);
+  const line = operatorLine('cy (viewer)');
+  assert.equal(line.text, 'Signed in as cy (viewer)');
+  assert.equal(line.role, 'viewer');
+  assert.match(line.title, /answers and changes need an approver or an admin/);
+  assert.equal(operatorLine('ada (admin)').role, 'admin');
+});
+
+test('TRUST-1: the list of operators is kept in the terminal, shown as its command', () => {
+  assert.ok(terminalOnly('signin').some((item) => item.command.startsWith('bounded-agent operator add')));
 });

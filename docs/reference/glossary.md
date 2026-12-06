@@ -26,7 +26,8 @@ hub, the model's instructions and the code's comments use these words.
 | **Policy Gate** | The check that every action request passes. It is trusted code, not an agent. |
 | **trusted code** | Deterministic code in this repository, with no model, that checks and decides. |
 | **model** | The language model that three agents call, through an API you choose. |
-| **operator** | The person who runs Bounded Response and answers its requests. Guides, commands and the dashboard say "you". |
+| **operator** | The person who runs Bounded Response and answers its requests. Guides, commands and the dashboard say "you". With several, each is listed by name with a **role**: a viewer reads, an approver also answers, an admin also changes the mode and the settings (D77). |
+| **session** | An operator's sign-in on one dashboard or the hub: a cookie for its port, which ends when idle, after 12 hours, at sign-out or at a restart. |
 | **lab operator** | The person who runs a lab system and starts its attacks. Never Bounded Response. |
 
 In a sentence, an agent's name comes with the word *agent*: "the Detection agent raises a flag".

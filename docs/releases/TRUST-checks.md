@@ -55,3 +55,37 @@ cover each platform's wheel of `cryptography` and `cffi`.
 (the passphrase and the private key never left it), and it was pinned with `--pin`: `ed25519:916bdb6a5e6fdc2a`,
 whose public half is `ORFM9nB4fT73woKIxtLVls46UgvwDT+itk45GRgNKyc=`. `--check` passes. No release is signed with it
 yet: the first is SHIP-8's.
+
+## Operators and sign-in (TRUST-1, 2026-12-05)
+
+**Built.** `product/operators.py` keeps the list (`operators.json` in the private folder: each operator's name, role
+and a scrypt hash of their password), the sessions (in one process's memory, a cookie for its port) and who a
+request acts for (`CURRENT`). `bounded-agent operator list|add|password|local|remove` writes the list, with the
+password typed twice at a prompt that doesn't echo it. `webapp/signin.py` serves the sign-in page and its routes
+for a dashboard and the hub. With someone listed:
+
+- every dashboard and the hub serve the sign-in page at their own address until their viewer signs in; the page
+  then names the operator and their role, with Sign out;
+- every API route needs who it acts for (the page's session, the terminal's own operator, or the operator the hub
+  names beside the local API token), and every change needs the role `ROLES` names for it (an approver to answer,
+  an admin for the mode and the settings, a POST no row names an admin); the hub checks its own changes and names its
+  operator to the instance, which checks again;
+- each answer, undo, mode change and mark records the operator with their role: in the incident's step, the audit
+  journal, the decision history's answer, the request and the mark; an incident's report names them; an answer
+  taken while another step runs keeps who gave it; the watch's own loop never runs as a person;
+- a list that can't be read lets nobody in.
+
+With no one listed, nothing changes. A guide, [operators.md](../guides/operators.md), shows the roles and an SSH
+tunnel; threat-model rows T62 to T65; D77 amended: the page names who is signed in and says why a change was
+refused, rather than greying out what the role can't do.
+
+**Checked.** Offline: `tests/core/test_operators.py` (12 tests: the list, roles, sessions ending idle, at their
+lifetime, at a new password and at removal, failed sign-ins slowing down, the audit journal naming the operator),
+`tests/webapp/test_signin.py` (13: every POST route's role, the page and its routes with no one listed and with a
+team, each role on its routes, the terminal's and the hub's operator, an answer's record, a damaged list),
+`tests/program/test_hub_signin.py` (4), `tests/program/test_operator_command.py` (5), two JS tests and
+`tests/browser/test_signin_page.py` (2, in Chromium: the sign-in page under the content security policy, a wrong
+password, the dashboard with who is signed in, Sign out, a viewer's change refused).
+
+**Not run.** A second computer reaching a page through an SSH tunnel: a person's check, as the guide describes.
+
