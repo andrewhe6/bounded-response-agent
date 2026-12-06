@@ -29,6 +29,7 @@ import { loadHistory, setupHistory } from './tabs/history.js';
 import { loadModelUse } from './tabs/model.js';
 import { loadSystem } from './tabs/system.js';
 import { VIEW_NAMES, viewFor } from './views.js';
+import { renderOperator } from './operator.js';
 
 // Q26a: a rejection may carry the operator's reason, at most 300 characters; Bounded Response hands it to
 // the Response agent as the operator's note, data and never an instruction.
@@ -426,6 +427,7 @@ function start() {
   setupViews();
   setupHeader();
   setupFolds();
+  renderOperator();
   const linked = viewFor(window.location.hash);  // a view can be linked: /#evidence
   selectView(linked.view, { part: linked.part, focus: Boolean(linked.part) });
   poll();

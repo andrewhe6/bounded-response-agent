@@ -28,6 +28,7 @@ from datetime import datetime, timezone
 from contextvars import ContextVar
 from typing import Any, Callable
 
+from product import operators
 from product import steps as agent_steps
 from product import timing
 
@@ -162,7 +163,9 @@ class IncidentLog:
                                  "stage": stage if stage in STAGES else None,
                  "refs": self._clean(refs), "role": role,
                  # Q25: who answered, for a person's step (the dashboard, the terminal or the hub, Q20a)
-                 **({"source": source if source in SOURCES else "dashboard"} if role == "person" else {})}
+                 **({"source": source if source in SOURCES else "dashboard"} if role == "person" else {}),
+                 # TRUST-1 (D77): and, with operators listed, which one, with their role
+                 **({"operator": operators.label()} if role == "person" and operators.label() else {})}
         if entry["stage"] and entry["stage"] not in incident["stages"]:
             incident["stages"][entry["stage"]] = at
         for name, values in entry["refs"].items():

@@ -15,6 +15,7 @@ export function terminalOnly(system) {
     { command: `bounded-agent serve ${name}`, why: 'it runs an instance in the terminal it is typed in' },
     { command: `bounded-agent history ${name} --reseal`, why: 'only once you have looked at what changed in its records' },
     { command: 'bounded-agent demo attack', why: 'the built-in demo\u2019s attack is an operator\u2019s action of its own, so it stays out of the dashboard' },
+    { command: 'bounded-agent operator add <name> --role viewer|approver|admin', why: 'a password is set only at a terminal, and the list of operators is this computer\u2019s user\u2019s alone' },
   ];
 }
 

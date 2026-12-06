@@ -157,4 +157,14 @@ Full text: [0011](0011-everyday-use.md).
   no action or pin; a flag marked expected changes nothing by itself and only leads to a suggested baseline addition,
   which a person's review pins.
 
+## Operators and releases (2026-12-05)
+
+Full text: [0012](0012-trust.md).
+
+- **D77. Who answers, and what was released.** Amends D59 and D61: operators in the private folder, written only from
+  the terminal, with roles (viewer, approver, admin) the instance checks on every route and a session in memory;
+  sign-in on once someone is listed; the record names each operator. A release's `SHA256SUMS` signed with Person
+  A's Ed25519 key, checked by the installers before they install; a CycloneDX bill of materials from the lock; a
+  known vulnerability with a fix holds the release.
+
 [rev7-decisions]: https://github.com/andrewhe6/bounded-response-agent/blob/053760a535d6e67d204eb9e0458b2e7701b3d830/CHECKLIST.md#decisions-already-made-2026-11-09

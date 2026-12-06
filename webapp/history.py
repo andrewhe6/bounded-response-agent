@@ -18,7 +18,7 @@ from typing import Any
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
-from product import autonomy, decision_history, techniques
+from product import autonomy, decision_history, operators, techniques
 from product.detection.rules import lookup
 from product.integration import served_system
 from product.precedents import TOOL, views
@@ -160,6 +160,8 @@ class DecisionHistory(Stage):
             change["answer"] = {"choice": ANSWERS[state], "by": "person", "at": now,
                                 "source": fields.get("source") or "dashboard",
                                 "reason": decision_history.text(fields.get("reason"), 300)}
+            if fields.get("operator") or operators.label():  # TRUST-1 (D77): who, with their role
+                change["answer"]["operator"] = fields.get("operator") or operators.label()
         elif state in ("expired", "cleared"):
             change["ended"] = decision_history.text(fields.get("reason"), 240)
         if state == "rejected":

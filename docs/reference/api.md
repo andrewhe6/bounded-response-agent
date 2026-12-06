@@ -11,6 +11,12 @@ names every route.
   at each start), or the runtime folder's `agent.token` with `X-Bounded-Source: terminal` or `hub`.
 - `/mcp` needs `agent.token` too, as `Authorization: Bearer ...` or in `X-Dashboard-Token`. The page's token
   doesn't open it. The agents call MCP in process and never use this route.
+- With operators listed (TRUST-1, D77), every `/api/` route but `GET /api/agent` and the three below also needs who
+  it acts for: the page's session cookie (`bra_session_<port>`), the terminal's own operator (with `agent.token` and
+  `X-Bounded-Source: terminal`), or the operator the hub names in `X-Bounded-Operator` (with `agent.token` and
+  `X-Bounded-Source: hub`). A read needs a viewer; a change needs the role its row in `webapp/routes.py`'s `ROLES`
+  names (an approver to answer, an admin to change the mode or a setting). Without it: `401` (`"signin": true` when
+  the page should sign in again) or `403`, and `503` when the list can't be read.
 - A state change is a `POST` with a small JSON body. Every answer runs the Policy Gate and the review again.
 - The page loads nothing from outside: its policy is `script-src 'self'`.
 
@@ -18,7 +24,8 @@ names every route.
 
 | Route | What it answers or does |
 | --- | --- |
-| `GET /`, `/static/{path:path}`, `/favicon.ico` | The dashboard's page and its files |
+| `GET /`, `/static/{path:path}`, `/favicon.ico` | The dashboard's page and its files; with operators listed and no session, the sign-in page at the same address |
+| `POST /api/sign-in`, `/api/sign-out`, `GET /api/me` | Sign in (`{"name", "password"}`: a session cookie, `401` when they don't match, `429` with `Retry-After` after too many failures), sign out, and who is signed in (TRUST-1). The page's token only |
 | `GET /api/agent` | The version and the system; no token |
 | `POST /api/agent/pause` | Disables (`{"paused": true}`) or enables the instance |
 | `GET /api/overview` | One picture of everything the page shows: the stage, the mode, the proposal, the inbox, the log, and `readiness`: what keeps the instance from watching, analyzing or acting, each with the one command that fixes it (USE-2) |
@@ -49,7 +56,8 @@ names every route.
 
 | Route | What it does |
 | --- | --- |
-| `GET /`, `/static/{name}` | The page |
+| `GET /`, `/static/{name}` | The page; with operators listed and no session, the sign-in page at the same address |
+| `POST /api/sign-in`, `/api/sign-out`, `GET /api/me` | Sign in, sign out, who is signed in, as an instance's (TRUST-1). The hub checks the role each change needs (`ROLES` in `bounded_agent/hub.py`) and names its operator to the instance in `X-Bounded-Operator` |
 | `GET /api/systems` | Every attached system: its state, mode, stage and what waits |
 | `POST /api/answer` | Approve or reject one request |
 | `POST /api/dismiss` | Take one expired request off its list |

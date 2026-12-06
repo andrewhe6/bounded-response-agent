@@ -13,6 +13,8 @@ which. A test (`tests/repository/test_docs.py`) checks that this page names ever
 | `integrations.toml` | The connected system, for a clone; an attached system has its own in `systems/<system>/` |
 | `lock.json`, `lock.key` | The local lock, and the key that signs it |
 | `records.key` | The key that seals the journals' and the decision history's chains (made at the first write) |
+| `operators.json` | The operators who sign in, their roles and a scrypt hash of each password, never the password; written only by `bounded-agent operator` (TRUST-1). With no one listed, sign-in is off |
+| `release/signing-key.pem`, `signing-key.pub` | Person A's release key, encrypted, and its public half, on the computer that makes releases only (TRUST-2) |
 | `systems/<system>/` | One attached system: `attach.json`, `integrations.toml`, `secrets/`, overrides, `manifest.json`, `reference.json`, `TODO.md`, `map.json` |
 | `drafts/<system>/` | Drafts that aren't pinned |
 
@@ -116,7 +118,7 @@ counts against its option (D49) is never pruned.
 | `BRA_LOGIN_HOME` | Another home for the login entry |
 | `BRA_IN_CONTAINER` | Set in the container image: every Docker command is refused |
 | `BRA_AGENT_LOG` | Set by `bounded-agent start`: the instance writes `agent.log` itself and keeps it within `[storage]` |
-| `BRA_WHEEL`, `BRA_NO_SETUP` | The installer's: a wheel to install; skip setup |
+| `BRA_WHEEL`, `BRA_RELEASE`, `BRA_NO_SETUP` | The installer's: a wheel to install, not checked; a folder or URL with a release's files, checked as the release is (TRUST-2); skip setup |
 
 ## Folders
 

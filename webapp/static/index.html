@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="dashboard-token" content="__TOKEN__">
+  <meta name="operator" content="__OPERATOR__">
   <title>Bounded Response dashboard</title>
   <link rel="icon" href="/favicon.ico">
   <link rel="stylesheet" href="/static/app.css">
@@ -44,6 +45,8 @@
         <li><a href="#connection" data-view="connection">Connection</a></li>
       </ul>
       <div class="side-foot">
+        <p class="side-operator" id="operator-line" hidden></p>
+        <button type="button" class="ghost small" id="sign-out" hidden>Sign out</button>
         <button type="button" class="ghost small" id="explain-toggle" aria-pressed="false">Explain</button>
         <button type="button" class="ghost small" id="glossary-open">Glossary</button>
         <button type="button" class="ghost small" id="theme-toggle" aria-label="Theme: auto, follows this computer">Theme: auto</button>

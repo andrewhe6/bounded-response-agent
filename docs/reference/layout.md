@@ -89,6 +89,7 @@ missing. Two rules shape the layout:
 | `reference_store.py` | Reads a reviewed reference |
 | `expected.py` | Flags marked expected, and the baseline additions they suggest (USE-5) |
 | `trends.py` | The trends over days, from each day's counts (USE-6) |
+| `operators.py` | Operators, their roles (viewer, approver, admin) and their sessions; who a request acts for, which every record it writes names (TRUST-1, D77) |
 | `report.py` | An incident's report, as JSON or Markdown, from Bounded Response's own records (USE-3) |
 | `readiness.py` | What keeps an instance from watching, analyzing or acting, and the one command that fixes each (USE-2) |
 | `policy_draft.py` | The policy editor's draft: what can change, the code's limits, the difference (DASH-8) |
@@ -102,6 +103,7 @@ missing. Two rules shape the layout:
 | --- | --- |
 | `routes.py` | Authentication, the page, the routes |
 | `state.py` | What the server holds for the page |
+| `signin.py` | Sign-in for a dashboard and the hub: the sign-in page, sessions in a cookie for its port, and who a request acts for, with their role (TRUST-1) |
 | `deps.py` | What the app reaches outside itself, replaceable in tests |
 | `analysis.py` | Runs an analysis |
 | `review.py` | Approve, reject, choose another option, re-think |
@@ -158,6 +160,8 @@ missing. Two rules shape the layout:
 | `ask.py` | Questions, or an answers file |
 | `vendoring.py` | Copies and checks the contract kit |
 | `lockfile.py` | The release's dependency lock: its entries, its digest, and what is installed differently |
+| `operator_command.py` | `bounded-agent operator`: the list of operators and their roles, written from the terminal only (TRUST-1) |
+| `release_key.py` | The release key's public half, pinned (TRUST-2), and what the installer checked, for `version` |
 
 ## `integrations/contract/`: the contract connector
 
@@ -214,10 +218,13 @@ missing. Two rules shape the layout:
 | `dev/attack_knowledge.py` | Checks the vetted subset of ATT&CK and D3FEND, or trims it again from the releases |
 | `dev/skills.py` | Checks the skills' digests, or writes them and the pin after a reviewed edit |
 | `dev/coverage.py` | Writes each shipped system's technique coverage to `docs/systems/coverage.md` (not the suite's: that is `dev/branch_coverage.py`) |
-| `dev/lock.py` | Writes the dependency lock, checks it offline, and audits it against known vulnerabilities |
+| `dev/lock.py` | Writes the dependency lock, checks it offline, and audits it against known vulnerabilities: one with a fix holds a release (D77) |
+| `dev/sbom.py` | The bill of materials: a CycloneDX 1.6 document from the lock alone (TRUST-3) |
+| `dev/release_assets.py` | A release's files from one commit: the wheel, both installers, the lock, the bill of materials and `SHA256SUMS` (TRUST-3), signed with `--sign` (TRUST-2) |
+| `dev/release_sign.py` | The release key (TRUST-2, D77): makes it, pins its public half and the installers' release check, signs a release's `SHA256SUMS` and checks one |
 | `dev/linux_suite.py` | The offline suite on Linux, in a throwaway `python:3.14` container, with no network and as an ordinary user (CODE-3) |
 | `dev/branch_coverage.py` | The suite's branch coverage by area, and every branch of the trusted code that decides run or explained (CODE-2) |
-| `dev/release_check.py` | The release gate (D62): the suite and its coverage (CODE-2), ruff, the types (CODE-1), the lock, its audit, the wheel installed in a scratch folder, and each lab's checks |
+| `dev/release_check.py` | The release gate (D62): the suite and its coverage (CODE-2), ruff, the types (CODE-1), the lock, its bill of materials, its audit, the wheel installed in a scratch folder, and each lab's checks |
 | `dev/resilience.py` | An instance with one fault, for live runs |
 | `dev/timing.py` | Each stage's time on the vendored labs in process, with scripted or live models (SPEED-1) |
 | `dev/preview.py` | The dashboard over the vendored warehouse lab in process, with scripted agents and a lab console of its own, for working on the page (DASH-12) |

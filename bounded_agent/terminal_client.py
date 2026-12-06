@@ -11,6 +11,7 @@ from typing import Any, Callable
 
 from bounded_agent import agents
 from bounded_agent.systems import Attached
+from product import operators
 
 
 TOKEN_FILE = "agent.token"
@@ -55,6 +56,9 @@ class Agent:
 
     def call(self, method: str, path: str, body: dict[str, Any] | None = None) -> tuple[int, Any]:
         headers = {"X-Dashboard-Token": self.token, "X-Bounded-Source": self.source}
+        acting = operators.CURRENT.get()
+        if self.source == "hub" and acting is not None:  # TRUST-1 (D77): the hub's signed-in operator, whose role
+            headers["X-Bounded-Operator"] = acting.name  # the instance checks again
         if body is not None:
             headers["Content-Type"] = "application/json"
         return self.transport(method, path, headers, json.dumps(body).encode() if body is not None else None)

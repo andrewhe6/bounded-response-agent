@@ -96,7 +96,9 @@ def decision(item: Mapping[str, Any]) -> dict[str, Any]:
         "state": clean(item.get("state"), 20),
         "answer": {"choice": clean(answer.get("choice"), 20), "by": clean(answer.get("by"), 20),
                    "source": clean(answer.get("source"), 20), "at": clean(answer.get("at"), 40),
-                   "reason": clean(answer.get("reason"), 300)} if answer else None,
+                   "reason": clean(answer.get("reason"), 300),
+                   **({"operator": clean(answer["operator"], 60)} if answer.get("operator") else {})}  # TRUST-1
+        if answer else None,
         "ended": clean(item.get("ended"), 240),
         "outcome": {"status": clean(outcome.get("status"), 20), "reason": clean(outcome.get("reason"), 120),
                     "at": clean(outcome.get("at"), 40), "ends_at": clean(outcome.get("ends_at"), 40),
@@ -150,7 +152,8 @@ def build(incident: Mapping[str, Any], decisions: Sequence[Mapping[str, Any]], *
             if rule:
                 flags[rule] = max(flags.get(rule, 0), int(flag.get("count") or 0))
     timeline = [{"at": clean(entry.get("at"), 40), "role": clean(entry.get("role"), 20), "kind": clean(entry.get("kind"), 40),
-                 "source": clean(entry.get("source"), 20), "text": clean(entry.get("text"), 300)}
+                 "source": clean(entry.get("source"), 20), "text": clean(entry.get("text"), 300),
+                 **({"operator": clean(entry["operator"], 60)} if entry.get("operator") else {})}
                 for entry in (incident.get("timeline") or [])[-MAX_TIMELINE:] if type(entry) is dict]
     executed = [entry for entry in timeline if entry["role"] == "executor"]
     follow_ups = [{"decision_id": clean(item.get("decision_id"), 60), **item["follow_up"]}
@@ -251,7 +254,8 @@ def markdown(report: Mapping[str, Any]) -> str:
                                                else f"declined ({item['automatic']['reason'] or ', '.join(filter(None, item['automatic']['failed']))})."))
         if answer:
             who = ANSWERS.get(answer["choice"] or "", answer["choice"] or "answered")
-            out.append(f"Answer: {who}" + (f" by a person from the {answer['source']}" if answer["by"] == "person" else "")
+            person = f"by {answer['operator']}" if answer.get("operator") else "by a person"
+            out.append(f"Answer: {who}" + (f" {person} from the {answer['source']}" if answer["by"] == "person" else "")
                        + f" at {_when(answer['at'])}" + (f", because: {answer['reason']}" if answer["reason"] else "") + ".")
         elif item["ended"]:
             out.append(f"Ended unanswered: {item['ended']}.")
@@ -279,6 +283,7 @@ def markdown(report: Mapping[str, Any]) -> str:
             + (f"; undo: `{entry['undo']}`" if entry["undo"] else "") for entry in report["in_effect"]] or ["Nothing."]
     out += ["", "## Timeline", ""]
     out += [f"- {_when(entry['at'])} [{entry['role']}] {entry['text']}"
-            + (f" (from the {entry['source']})" if entry["source"] else "") for entry in report["timeline"]]
+            + (f" (from the {entry['source']}" + (f", by {entry['operator']}" if entry.get("operator") else "") + ")"
+               if entry["source"] else "") for entry in report["timeline"]]
     out += ["", "## Limitations", ""] + [f"- {line}" for line in report["limitations"]]
     return "\n".join(out) + "\n"

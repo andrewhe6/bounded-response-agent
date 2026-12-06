@@ -86,6 +86,6 @@ Nothing was approved or rejected during the run: every request that waits is a p
 ### Found, left for later
 
 - A counter series the detector first sees after its warm-up is never judged unless the manifest says a new series is
-  flagged. On a sparse system some folders and hosts appear only later. [Y13, now FIX-1](../../CHECKLIST.md#fix-gaps-the-live-runs-and-the-code-found).
+  flagged. On a sparse system some folders and hosts appear only later. [Y13, now FIX-1](FIX-checks.md).
 - With several attacks at once, each targeted option takes the target its evidence names most and lists the rest as
   left open (RNG-L9). [Section E, now area CAMP](../../CHECKLIST.md#camp-campaigns).

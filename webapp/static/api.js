@@ -19,6 +19,10 @@ async function request(path, options = {}) {
   } catch {
     data = null;
   }
+  if (response.status === 401 && data && data.signin) {
+    // TRUST-1: the session ended (idle, restarted, removed): the same address serves the sign-in page
+    window.location.reload();
+  }
   if (!response.ok) {
     const error = new Error((data && data.error) || `The server answered ${response.status}.`);
     error.status = response.status;

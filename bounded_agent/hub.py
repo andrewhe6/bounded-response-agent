@@ -10,6 +10,9 @@ and a link to the system's own dashboard. Each system keeps its own instance, st
 terminal does, with Bounded Response's local API token and `X-Bounded-Source: hub`, sends only those fixed
 requests, and never gives the browser an instance's token. The page has its own per-run token, a Host
 and Origin check, a `script-src 'self'` CSP and no external resource, as an instance's dashboard has.
+
+With operators listed (TRUST-1, D77), the hub serves its page once its viewer signs in, checks the role each change
+needs (`ROLES`), and names its signed-in operator to the instance it reaches, which checks that operator's role again.
 """
 
 from __future__ import annotations
@@ -23,9 +26,10 @@ from pathlib import Path
 from typing import Any, Callable
 
 from bounded_agent import agents, systems, terminal
-from product import paths
+from product import operators, paths
 
 STATIC = Path(__file__).resolve().parent / "hub_static"
+SIGNIN_STATIC = Path(__file__).resolve().parents[1] / "webapp" / "static"  # the sign-in page's script and style
 TYPES = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8"}
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; "
        "frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
@@ -123,6 +127,8 @@ class Hub:
         self.allowed_origins = {f"http://{host}" for host in self.allowed_hosts}
         self.connect = connect or (lambda record: terminal.connect(record, source="hub"))
         self.sleep = sleep  # an approval waits for a running stage (FIX-10)
+        from webapp.signin import SignIn
+        self.signin = SignIn(port, "X-Hub-Token")
 
     def authorized(self, headers: Any, *, token: bool = True) -> bool:
         return (headers.get("host") in self.allowed_hosts
@@ -367,10 +373,17 @@ class Hub:
 
 def version_lines() -> list[str]:
     """D71: what `bounded-agent version` prints, for the hub's page: never a secret."""
-    from bounded_agent import lockfile
+    from bounded_agent import lockfile, release_key
     from product import __version__
     return [f"bounded-response-agent {__version__}", f"private folder: {paths.config_hint()}",
-            f"runtime folder: {paths.runtime_hint()}", lockfile.summary()]
+            f"runtime folder: {paths.runtime_hint()}", lockfile.summary(), release_key.summary(__version__)]
+
+
+# TRUST-1 (D77): the role each of the hub's changes needs; reading the page needs a viewer.
+ROLES = {"/api/answer": "approver", "/api/dismiss": "approver", "/api/choose": "approver", "/api/undo": "approver",
+         "/api/analyze": "approver", "/api/check": "viewer", "/api/mode": "admin", "/api/map": "admin",
+         "/api/watch": "admin", "/api/pause": "admin", "/api/lifecycle": "admin", "/api/autostart": "admin",
+         "/api/detach": "admin", "/api/demo": "admin", "/api/attach": "admin", "/api/review": "admin"}
 
 
 def create_app(hub: Hub) -> Any:
@@ -384,15 +397,23 @@ def create_app(hub: Hub) -> Any:
     async def page(request: Request) -> Any:
         if not hub.authorized(request.headers, token=False):
             return refused
-        html = (STATIC / "index.html").read_text(encoding="utf-8").replace("__TOKEN__", hub.token)
+        try:
+            operator = hub.signin.session(request) if hub.signin.on() else None
+            if hub.signin.on() and operator is None:  # TRUST-1: the sign-in page, at the same address
+                return hub.signin.page(hub.token, "the hub: all attached systems", HEADERS)
+        except ValueError:
+            return JSONResponse({"error": "The list of operators can't be read: see operators.json in the private "
+                                          "folder."}, status_code=503, headers=HEADERS)
+        html = ((STATIC / "index.html").read_text(encoding="utf-8").replace("__TOKEN__", hub.token)
+                .replace("__OPERATOR__", hub.signin.meta(operator)))
         return HTMLResponse(html, headers=HEADERS)
 
     async def asset(request: Request) -> Any:
         if not hub.authorized(request.headers, token=False):
             return refused
         name = request.path_params.get("name", "")
-        path = STATIC / name
-        if name not in {"hub.js", "hub.css"} or not path.is_file():
+        path = (SIGNIN_STATIC if name in {"signin.js", "signin.css"} else STATIC) / name
+        if name not in {"hub.js", "hub.css", "signin.js", "signin.css"} or not path.is_file():
             return JSONResponse({"error": "Not found."}, status_code=404)
         return Response(path.read_bytes(), media_type=TYPES[path.suffix], headers=HEADERS)
 
@@ -405,37 +426,59 @@ def create_app(hub: Hub) -> Any:
     async def listed(request: Request) -> Any:
         if not hub.authorized(request.headers):
             return refused
+        found = hub.signin.acting(request, "viewer")
+        if isinstance(found, Response):
+            return found
         return JSONResponse({"systems": hub.systems_view(), "version": version_lines()}, headers=HEADERS)
 
-    def posted(work: Callable[[Any], tuple[int, dict[str, Any]]]) -> Any:
+    def posted(work: Callable[[Any], tuple[int, dict[str, Any]]], path: str) -> Any:
+        role = ROLES.get(path, "admin")
+
         async def endpoint(request: Request) -> Any:
             if not hub.authorized(request.headers):
                 return refused
+            found = hub.signin.acting(request, role)  # TRUST-1: who, and whether their role may
+            if isinstance(found, Response):
+                return found
+            acting = operators.CURRENT.set(found)  # the thread below takes it, and names it to the instance
             try:
                 # Off the event loop: an approval may wait up to a minute for a running stage (FIX-10).
                 status, reply = await asyncio.to_thread(work, await body(request))
             except (ValueError, UnicodeError):
                 status, reply = 400, {"error": "The body is JSON."}
+            finally:
+                operators.CURRENT.reset(acting)
             return JSONResponse(reply, status_code=status, headers=HEADERS)
         return endpoint
 
+    async def sign_in(request: Request) -> Any:
+        return await hub.signin.sign_in(request) if hub.authorized(request.headers) else refused
+
+    async def sign_out(request: Request) -> Any:
+        return hub.signin.sign_out(request) if hub.authorized(request.headers) else refused
+
+    async def me(request: Request) -> Any:
+        return hub.signin.me(request) if hub.authorized(request.headers) else refused
+
     return Starlette(routes=[Route("/", page), Route("/static/{name}", asset), Route("/api/systems", listed),
-                             Route("/api/answer", posted(hub.answer), methods=["POST"]),
-                             Route("/api/watch", posted(hub.watch), methods=["POST"]),
-                             Route("/api/lifecycle", posted(hub.lifecycle), methods=["POST"]),
-                             Route("/api/autostart", posted(hub.autostart), methods=["POST"]),
-                             Route("/api/detach", posted(hub.detach), methods=["POST"]),
-                             Route("/api/demo", posted(hub.demo), methods=["POST"]),
-                             Route("/api/check", posted(hub.check), methods=["POST"]),
-                             Route("/api/attach", posted(hub.attach_page), methods=["POST"]),
-                             Route("/api/review", posted(hub.review_page), methods=["POST"]),
-                             Route("/api/dismiss", posted(hub.dismiss), methods=["POST"]),
-                             Route("/api/mode", posted(hub.mode), methods=["POST"]),
-                             Route("/api/choose", posted(hub.choose), methods=["POST"]),
-                             Route("/api/undo", posted(hub.undo), methods=["POST"]),
-                             Route("/api/analyze", posted(hub.analyze), methods=["POST"]),
-                             Route("/api/map", posted(hub.map), methods=["POST"]),
-                             Route("/api/pause", posted(hub.pause), methods=["POST"])])
+                             Route("/api/sign-in", sign_in, methods=["POST"]),
+                             Route("/api/sign-out", sign_out, methods=["POST"]), Route("/api/me", me),
+                             Route("/api/answer", posted(hub.answer, "/api/answer"), methods=["POST"]),
+                             Route("/api/watch", posted(hub.watch, "/api/watch"), methods=["POST"]),
+                             Route("/api/lifecycle", posted(hub.lifecycle, "/api/lifecycle"), methods=["POST"]),
+                             Route("/api/autostart", posted(hub.autostart, "/api/autostart"), methods=["POST"]),
+                             Route("/api/detach", posted(hub.detach, "/api/detach"), methods=["POST"]),
+                             Route("/api/demo", posted(hub.demo, "/api/demo"), methods=["POST"]),
+                             Route("/api/check", posted(hub.check, "/api/check"), methods=["POST"]),
+                             Route("/api/attach", posted(hub.attach_page, "/api/attach"), methods=["POST"]),
+                             Route("/api/review", posted(hub.review_page, "/api/review"), methods=["POST"]),
+                             Route("/api/dismiss", posted(hub.dismiss, "/api/dismiss"), methods=["POST"]),
+                             Route("/api/mode", posted(hub.mode, "/api/mode"), methods=["POST"]),
+                             Route("/api/choose", posted(hub.choose, "/api/choose"), methods=["POST"]),
+                             Route("/api/undo", posted(hub.undo, "/api/undo"), methods=["POST"]),
+                             Route("/api/analyze", posted(hub.analyze, "/api/analyze"), methods=["POST"]),
+                             Route("/api/map", posted(hub.map, "/api/map"), methods=["POST"]),
+                             Route("/api/pause", posted(hub.pause, "/api/pause"), methods=["POST"])])
 
 
 def free_port() -> int:

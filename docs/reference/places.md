@@ -15,7 +15,7 @@ and what waits for you, the records (*History*, *Evidence*, *Audit*) and the set
 | --- | --- | --- | --- | --- |
 | `setup` | Creates the private folder and asks for the model key | Terminal only: shown with why | Terminal only | none: a key never passes through a browser |
 | `check` | The setup and the system check, read-only; and what keeps the instance from acting (USE-2) | Controls: *What keeps it from acting* and *Check the system* | A system's view: *Check* | `GET /api/system-check`; hub `POST /api/check` |
-| `version` | The version, the folders, the lock's digest | The hub shows it | The sidebar's foot | hub `GET /api/systems` |
+| `version` | The version, the folders, the lock's digest, what the installer checked | The hub shows it | The sidebar's foot | hub `GET /api/systems` |
 | `demo` | The built-in demo, started; `demo stop` stops it | | Built-in demo: *Start the built-in demo*, *Stop the built-in demo* | hub `POST /api/demo` |
 | `demo attack` | The built-in demo's attack | Terminal only: a lab operator's action | Shown as its command | none |
 | `attach` | Attaches a system | | *Attach a system*: its questions asked on the page; compose runs only with the box ticked | hub `POST /api/attach` |
@@ -29,6 +29,7 @@ and what waits for you, the records (*History*, *Evidence*, *Audit*) and the set
 | `serve` | Runs an instance in this terminal | Terminal only: shown with why | Terminal only | none |
 | `disable`, `enable` | Disables an instance in place, or enables it | Controls: *Disable*, *Enable* | A system's view: *Disable*, *Enable* | `POST /api/agent/pause` |
 | `autostart` | Whether its instance starts at log-in | | *Start at log-in* | hub `POST /api/autostart` |
+| `operator` | The operators who sign in, and their roles (TRUST-1) | Terminal only: shown with why | Terminal only | none: a password is set only at a terminal; the pages sign in and out (`POST /api/sign-in`, `/api/sign-out`) |
 | `dashboard` | The hub | | The hub itself | |
 | `history` | Its decisions, one, or an export (`--export`, `--captures`) | History, with *Download the decisions*; a decision's record in its incident's drawer | | `GET /api/history`, `/api/history/export` |
 | `history --reseal` | A new chain, once you looked at what changed | Terminal only: shown with why | | none |

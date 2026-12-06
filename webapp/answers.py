@@ -23,6 +23,7 @@ from typing import Any
 
 from starlette.responses import JSONResponse
 
+from product import operators
 from webapp.state import Stage
 
 QUEUE_MAX = 10           # answers queued at once; the oldest goes past that
@@ -44,7 +45,8 @@ class Answers(Stage):
         """Take the answer now; it runs as soon as the step that runs ends. 202, with what happens next."""
         self.queued_answers = [item for item in self.queued_answers if item["key"] != key]
         self.queued_answers.append({"kind": kind, "key": key, "choice": choice, "body": body, "source": source,
-                                    "what": what, "since": monotonic(), "at": datetime.now(timezone.utc)})
+                                    "what": what, "since": monotonic(), "at": datetime.now(timezone.utc),
+                                    "operator": operators.CURRENT.get()})  # TRUST-1: it runs as who gave it
         del self.queued_answers[:-QUEUE_MAX]
         where = "" if source == "dashboard" else f" from the {source}"
         self.watch.note("agent", f"the operator {'approved' if choice == 'approve' else 'rejected'} {what}{where}; it "
@@ -118,11 +120,15 @@ class Answers(Stage):
         return entry is not None and self.deciding_for(entry["proposal"]) is not None
 
     async def run_answer(self, item: dict[str, Any]) -> Any:
-        if item["kind"] == "inbox":
-            return await self.answer_inbox(item["body"], item["source"])
-        if item["kind"] == "card":
-            return await self.answer_card(item["body"], item["source"])
-        return await self.answer_rollback(item["body"], item["source"])
+        acting = operators.CURRENT.set(item.get("operator"))  # TRUST-1 (D77): recorded as the person who gave it
+        try:
+            if item["kind"] == "inbox":
+                return await self.answer_inbox(item["body"], item["source"])
+            if item["kind"] == "card":
+                return await self.answer_card(item["body"], item["source"])
+            return await self.answer_rollback(item["body"], item["source"])
+        finally:
+            operators.CURRENT.reset(acting)
 
     # ----- a request read again once the system changed under its approval -----
 

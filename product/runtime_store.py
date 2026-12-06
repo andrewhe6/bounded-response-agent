@@ -13,7 +13,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from product import chain, integration_settings, paths
+from product import chain, integration_settings, operators, paths
 from product.integration_settings import StorageSettings
 
 
@@ -49,7 +49,9 @@ class RuntimeJournal:
         # Q27b: a follow-up's finding; T3 (D50): the techniques the report names and the ones the rules tagged.
         # SKILL-2 (D66): the facts and explanations the text fields were written from; older reports have none.
         optional = ({"mode", "event_sequence", "evidence_digest", "anomaly_ids", "follow_up", "techniques", "techniques_seen",
-                     "facts", "explanations"} if kind == "reports" else set())
+                     "facts", "explanations"} if kind == "reports" else {"operator"})
+        if kind == "audit" and "operator" not in record and operators.label():
+            record = {**record, "operator": operators.label()}  # TRUST-1 (D77): who acted, with their role
         if type(record) is not dict or not fields <= set(record) or set(record) - fields - optional:
             raise ValueError("Invalid journal record fields.")
         identifier = record["report_id" if kind == "reports" else "audit_id"]

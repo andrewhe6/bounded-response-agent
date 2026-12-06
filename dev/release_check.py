@@ -2,7 +2,8 @@
 Run it from a clone:
 
     python dev/release_check.py                             the suite and its coverage, ruff, the types, the lock, its
-                                                            audit and the wheel
+                                                            bill of materials, the release key, its audit and the
+                                                            wheel
     python dev/release_check.py --labs ../bounded-response-docker
                                                             and each lab's own tests, and verify.py in process and --local
     python dev/release_check.py --labs ../bounded-response-docker --docker
@@ -147,6 +148,18 @@ def check_lock(runner: Runner) -> Result:
     return Result(code == 0, last_line(output), output)
 
 
+def check_sbom(runner: Runner) -> Result:
+    """The bill of materials (TRUST-3) reads from the lock: every package, with what needs it."""
+    code, output = runner([sys.executable, str(ROOT / "dev" / "sbom.py"), "--check"])
+    return Result(code == 0, last_line(output), output)
+
+
+def check_release_key(runner: Runner) -> Result:
+    """The release key (TRUST-2): one key pinned in the code and both installers, with the release check as written."""
+    code, output = runner([sys.executable, str(ROOT / "dev" / "release_sign.py"), "--check"])
+    return Result(code == 0, last_line(output), output)
+
+
 def check_audit(runner: Runner) -> Result:
     code, output = runner([sys.executable, str(ROOT / "dev" / "lock.py"), "--audit"])
     found = [line.strip() for line in output.splitlines() if "vulnerabilit" in line.lower()]
@@ -272,6 +285,8 @@ def plan(args: argparse.Namespace, runner: Runner, work: Path) -> list[tuple[str
         ("ruff", lambda: check_ruff(runner)),
         ("types", lambda: check_types(runner)),
         ("lock", lambda: check_lock(runner)),
+        ("bill of materials", lambda: check_sbom(runner)),
+        ("release key", lambda: check_release_key(runner)),
         ("audit", lambda: check_audit(runner)),
         ("wheel", lambda: check_wheel(runner, work)),
     ]
