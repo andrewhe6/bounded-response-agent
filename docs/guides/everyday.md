@@ -1,7 +1,7 @@
 # Everyday use
 
 What a small team uses once a system is attached: why an instance isn't acting, an incident's report, flags marked
-expected, and the trends over days. Each works from the terminal, the dashboard and, where it spans systems, the hub,
+expected, the trends over days, the model's use today and notifications. Each works from the terminal, the dashboard and, where it spans systems, the hub,
 with the same words ([every action in both places](../reference/places.md)).
 
 ## Why isn't it acting?
@@ -71,3 +71,16 @@ instance starts again.
 The numbers come from each day's counts in the store, which trusted code adds to as things happen; RUN-1's pruning of
 old incidents, requests and decisions leaves them, for 400 days. They hold counts and times only: no secret, label or
 event text.
+
+## Notifications
+
+An instance can tell a person who isn't watching that a request waits, an automatic action ran, a control failed its
+verification, an incident was escalated, the instance stopped or was disabled, or a record's chain broke (FINAL-03,
+D60): by a webhook signed with a key you keep, by email, or on this computer's desktop. Add a `[notify]` table to the
+system's `integrations.toml` in the private folder ([settings](../reference/settings.md#notify)), start the instance
+again, and try it with `bounded-agent notify <system> test` or *Send a test* in Controls.
+
+A notification only tells. It names what happened with Bounded Response's own words and identifiers, never a target or
+the evidence, and links to the dashboard on `127.0.0.1`; you answer there, in the terminal or in the hub, never from
+the notification. [Notifications](../reference/notifications.md) shows a webhook's body and how its receiver checks the
+signature.

@@ -216,6 +216,7 @@ class Execution(Stage):
         if task is not None and not task.done():
             task.cancel()
         self.lease.release()
+        self.end_notify()  # FINAL-03: the instance's last words
 
     async def call_control_tool(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
         async with Client(self.mcp) as mcp_client:
@@ -305,6 +306,7 @@ class Execution(Stage):
         mission = MISSION_MET.get(result.get("mission_requirements_met"), "unknown")
         self.note_request(proposal, "applied" if status == "verified" else "failed")
         self.history_outcome(proposal, status, result)
+        self.notify_execution(proposal, status, self.executor_state.get("authorized_by") == "policy")  # FINAL-03
         if status == "verified":
             self.incident("verified", f"{proposal['action']} verified: the control {effect}; the mission "
                                       f"requirement is {mission}", stage="verified", refs=refs)

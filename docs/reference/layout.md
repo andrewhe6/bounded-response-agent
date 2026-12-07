@@ -102,6 +102,7 @@ missing. Two rules shape the layout:
 | `steps.py` | The agents' steps in words, from what trusted code records (DASH-2, D70) |
 | `timing.py` | Stage times: each incident's spans, what they add up to, and their words (SPEED-1) |
 | `timeutil.py` | Timestamps |
+| `notify.py` | Notifications that only notify (FINAL-03, D60): the `[notify]` table, what a notification says, batched, rate-limited and sent by webhook (signed), email or the desktop |
 
 ## `webapp/`: the dashboard and its API
 
@@ -129,6 +130,7 @@ missing. Two rules shape the layout:
 | `observe.py` | The choices that change nothing, started on the pick or the operator's choice, and ended by a person (OPT-5) |
 | `everyday.py` | Flags marked expected and the baseline additions they suggest (USE-5); each day's counts and the trends (USE-6) |
 | `permanence.py` | Which changes have no undo, and which undo the system no longer allows, for the page to mark (DASH-12) |
+| `notify.py` | The instance's notifications (FINAL-03): what each stage tells a person who isn't watching, the records' chains checked by the watch, and `/api/notify` |
 | `mcp_tools.py` | The MCP server |
 
 ## `bounded_agent/`: the command

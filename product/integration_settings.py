@@ -21,12 +21,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Mapping
 
-from product import paths
+from product import notify, paths
 from product.detection.anomaly import DetectionSettings
 
 INTEGRATIONS_PATH = paths.settings_dir() / "integrations.toml"  # an attached system's own folder (Q2)
-# The core's own tables; every other table names a connector.
-CORE_TABLES = frozenset({"watch", "detection", "storage"})
+# The core's own tables; every other table names a connector. FINAL-03: `[notify]`, the channels that tell a person
+# what happened (product/notify.py).
+CORE_TABLES = frozenset({"watch", "detection", "storage", "notify"})
 CONNECTOR_NAME = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 # The watch's limits: (default, lowest, highest).
 WATCH_LIMITS = {"scan_seconds": (2, 2, 30), "undo_quiet_seconds": (30, 10, 600),
@@ -125,13 +126,14 @@ def _load(path: Path) -> dict[str, Any] | None:
     if (len(connectors) != 1 or not CONNECTOR_NAME.fullmatch(next(iter(connectors)))
             or type(data[next(iter(connectors))]) is not dict):
         raise ValueError("integrations.toml must hold exactly one connector table, named for its connector, "
-                         "and at most one [watch], one [detection] and one [storage] table.")
+                         "and at most one [watch], one [detection], one [storage] and one [notify] table.")
     for table in CORE_TABLES:
         if table in data and type(data[table]) is not dict:
             raise ValueError(f"[{table}] must be a table.")
-    _watch(data.get("watch", {}))  # a bad [watch], [detection] or [storage] table makes the whole file invalid
+    _watch(data.get("watch", {}))  # a bad [watch], [detection], [storage] or [notify] table makes the whole file invalid
     _detection(data.get("detection", {}))
     _storage(data.get("storage", {}))
+    _notify(data.get("notify", {}), path.parent)
     return data
 
 
@@ -146,6 +148,11 @@ def _storage(table: dict[str, Any]) -> StorageSettings:
             raise ValueError(f"[storage] {key} must be a whole number from {lowest} to {highest}.")
         values[key] = value
     return StorageSettings(**values)
+
+
+def _notify(table: dict[str, Any], base: Path) -> notify.NotifySettings:
+    """FINAL-03: the `[notify]` table (product/notify.py checks it); relative secret files resolve beside the file."""
+    return notify.parse(table, base, paths.config_dir())
 
 
 def _detection(table: dict[str, Any]) -> DetectionSettings:
@@ -208,6 +215,13 @@ def load_storage_settings(path: Path | None = None) -> StorageSettings:
     """RUN-1: the [storage] limits; the defaults when the file or the table is missing."""
     data = _load(Path(path or INTEGRATIONS_PATH))
     return _storage((data or {}).get("storage", {}))
+
+
+def load_notify_settings(path: Path | None = None) -> notify.NotifySettings:
+    """FINAL-03: the [notify] channels; none when the file or the table is missing."""
+    path = Path(path or INTEGRATIONS_PATH)
+    data = _load(path)
+    return _notify((data or {}).get("notify", {}), path.parent)
 
 
 _cached_storage: tuple[Any, StorageSettings] | None = None

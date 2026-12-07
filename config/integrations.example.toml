@@ -75,3 +75,26 @@ journal_files = 5
 # agent.log rotates at this size (1-1024 MB), keeping this many rotated files (1-100).
 log_megabytes = 5
 log_files = 3
+
+# Optional (FINAL-03): notifications that only notify, to a person who isn't watching. Leave it out for none.
+# A notification says what happened and links to the dashboard on 127.0.0.1; it never answers a request, and never
+# carries a target, the evidence, a secret or the model's words. Each secret's file is in the private folder.
+# [notify]
+# batch_seconds = 30        # what happens within this many seconds goes in one message (5-600)
+# per_hour = 12             # messages a channel in any hour (1-120); what is held goes in the next one
+# events = ["request_waiting", "automatic_action", "verification_failed", "escalated", "stopped", "disabled",
+#           "chain_broken", "not_answering", "watch_stalled", "store_unwritable", "budget_spent"]
+#
+# [notify.webhook]          # JSON, signed: X-Bounded-Signature (docs/reference/notifications.md)
+# url = "https://hooks.example.com/bounded-response"
+# key_file = "secrets/notify-webhook.key"   # one line, at least 16 characters; the receiver holds it too
+#
+# [notify.email]            # SMTP with STARTTLS (or security = "tls"; "none" only to a relay on 127.0.0.1)
+# host = "smtp.example.com"
+# port = 587
+# sender = "bounded-response@example.com"
+# recipients = ["ops@example.com"]
+# user = "bounded-response"
+# password_file = "secrets/smtp-password.txt"
+#
+# [notify.desktop]          # a desktop notification on this computer

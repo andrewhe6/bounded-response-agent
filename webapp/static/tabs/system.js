@@ -123,6 +123,26 @@ export function additionsModel(expected) {
   }));
 }
 
+// Pure (FINAL-03): the notification channels as the page shows them: each one's kind and host, what it sent and what
+// failed; never a secret, a path or a query.
+export function notifyModel(notify) {
+  const found = notify || {};
+  if (!found.on) {
+    return { on: false, words: 'No channel is set up. Add a [notify] table to the system’s integrations.toml: a webhook, '
+      + 'email or the desktop (see the settings reference).', rows: [] };
+  }
+  return {
+    on: true,
+    words: `Batched every ${found.batch_seconds ?? '–'} seconds, at most ${found.per_hour ?? '–'} messages a channel an hour`
+      + (found.queued ? `; ${found.queued} to send` : '') + '. A notification only tells: it answers nothing.',
+    rows: (found.channels || []).map((item) => ({
+      channel: item.channel, to: item.to || '–', sent: String(item.sent ?? 0),
+      failed: String((item.failed ?? 0) + (item.dropped ? ` (${item.dropped} dropped)` : '')),
+      last: item.last_error ? `failed: ${item.last_error}` : (item.last_sent_at ? `sent ${localTime(item.last_sent_at)}` : '–'),
+    })),
+  };
+}
+
 // Pure: the tab's sections.
 export function systemModel(overview) {
   const connector = overview.connector || {};
@@ -186,6 +206,16 @@ function command(text) {
   return h('span', { class: 'command' }, text);
 }
 
+// FINAL-03: the channels, and a test through each.
+function notifyGroup(model, name, actions) {
+  return group('Notifications',
+    h('p', { class: 'group-note' }, model.words),
+    model.rows.length ? table(['Channel', 'To', 'Sent', 'Failed', 'Last'], model.rows,
+      (item) => [item.channel, item.to, item.sent, item.failed, item.last]) : null,
+    h('p', null, h('button', { type: 'button', class: 'ghost', disabled: !model.on, onclick: () => actions.notifyTest() },
+      'Send a test'), ' ', command(`bounded-agent notify test ${name}`)));
+}
+
 export function loadSystem(overview, actions) {
   const model = systemModel(overview);
   const name = overview.served_system || '<system>';
@@ -212,6 +242,7 @@ export function loadSystem(overview, actions) {
     group('This instance', rows(model.watch.slice(0, 1)),
       h('p', null, h('button', { type: 'button', class: 'ghost', onclick: () => actions.pause(!model.paused) },
         model.paused ? 'Enable' : 'Disable'), ' ', command(`bounded-agent ${model.paused ? 'enable' : 'disable'} ${name}`))),
+    notifyGroup(notifyModel(overview.notify), name, actions),
     group('Unusual activity in the counters', rows(model.detection),
       model.anomalies.length ? table(['Anomaly', 'Rule', 'What was measured'], model.anomalies,
         (item) => [h('span', { class: 'mono' }, item.id), item.rule, item.summary])

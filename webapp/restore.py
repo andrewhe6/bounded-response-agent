@@ -207,6 +207,7 @@ class Restore(Stage):
                       open_as="restore", run_id=candidate["run_id"], title=f"Restore the system: {what}",
                       refs={"proposals": [proposal["rollback_id"]], "events": [candidate["key"]]})
         proposal["incident_id"] = self.incidents.current_id()  # FIX-16: its steps go to this incident
+        self.notify_undo(proposal)  # FINAL-03
         self.sync_restore()
         return 200, None
 
@@ -235,6 +236,7 @@ class Restore(Stage):
         with self.undo_incident(rollback):
             self.note_restore_outcome("undo", result)
             self.history_undo_outcome(rollback, result["status"], result.get("reason"))
+        self.notify_restore("undo", rollback, result["status"])  # FINAL-03
         if result["status"] in {"restored", "path_restored_mission_not_restored"}:
             # The path is restored: no longer in effect, on this target for a targeted control (Z4).
             record = self.agent_controls.get(rollback["reverses"]) or {}
@@ -268,6 +270,7 @@ class Restore(Stage):
             if result["status"] == "restored":
                 self.incident_changed(repair["action"])  # DASH-12: before the restore closes its incident
             self.note_restore_outcome("repair", result)
+        self.notify_restore("repair", repair, result["status"])  # FINAL-03
         if result["status"] != "denied":
             self.investigation_state.update({"status": "stale_evidence",
                                        "message": "Repair ended. Rerun Investigation."})

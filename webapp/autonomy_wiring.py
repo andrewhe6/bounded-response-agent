@@ -326,6 +326,8 @@ class AutonomyWiring(Stage):
         if state == "expired":  # Z1d: listed until a person dismisses it, at most a day
             record["ended_at"] = datetime.now(timezone.utc).isoformat()
         self.store.save_request(record, state)
+        if state in ("approval", "waiting"):  # FINAL-03: a person hears that it waits, once per request
+            self.notify_request(proposal)
         if state not in ("applied", "failed"):  # an outcome is recorded as the Execution agent reported it
             self.history_request(proposal, state, fields)
         if state in ("rejected", "expired"):  # FIX-13 (D75): what joined it is analyzed again

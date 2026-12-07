@@ -417,6 +417,31 @@ def watch(system: str, switch: str | None, say: Callable[[str], None] = print, *
     return 0
 
 
+def notify(system: str, test: bool, say: Callable[[str], None] = print, *, agent: Agent | None = None) -> int:
+    """`bounded-agent notify SYSTEM [test]` (FINAL-03): the channels its `[notify]` table sets up, what each sent and
+    what failed, or one test notification through each, with each channel's real outcome."""
+    agent = one(system, say, agent)
+    if agent is None:
+        return 1
+    if test:
+        status, reply = agent.call("POST", "/api/notify/test", {})
+        say(f"{system}: {reply.get('message') or refusal(reply)}")
+        return 0 if status == 200 else 1
+    view = agent.get("/api/notify")
+    if not view.get("on"):
+        say(f"{system}: no channel is set up. Add a [notify] table to its integrations.toml (a webhook, email or the "
+            "desktop); see the settings reference.")
+        return 0
+    say(f"{system}: batched every {view.get('batch_seconds')} seconds, at most {view.get('per_hour')} messages a channel "
+        f"an hour; {view.get('queued', 0)} to send. Of: {', '.join(view.get('events') or [])}.")
+    for item in view.get("channels") or []:
+        last = (f"last failed: {item['last_error']}" if item.get("last_error")
+                else f"last sent {item['last_sent_at']}" if item.get("last_sent_at") else "nothing sent yet")
+        say(f"  {item.get('channel')}: to {item.get('to')}; {item.get('sent', 0)} sent, {item.get('failed', 0)} failed"
+            + (f", {item['dropped']} dropped" if item.get("dropped") else "") + f"; {last}")
+    return 0
+
+
 def relearn(system: str, asker: Asker, say: Callable[[str], None] = print, *, agent: Agent | None = None) -> int:
     """`bounded-agent relearn SYSTEM`: the detector forgets the rates it learned and learns them again (audited)."""
     agent = one(system, say, agent)

@@ -45,6 +45,7 @@ and what waits for you, the records (*History*, *Evidence*, *Audit*) and the set
 | `map` | Maps the system again; `--show` shows the flows and maps | Flows: *Map again*; the map on Now | A system's view: *Map again* | `POST /api/map/start`, `GET /api/map` |
 | `watch` | Its watch on or off | Controls: *Switch the watch off/on* | A system's view: *Watch off*, *Watch on* | `POST /api/watch` |
 | `relearn` | The counters' rates learned again | Controls: *Learn the rates again* | | `POST /api/detection` |
+| `notify` | The notification channels, or a test through each (FINAL-03) | Controls: *Notifications*, *Send a test* | | `GET /api/notify`, `POST /api/notify/test` |
 | `incidents` | The incidents, or one with its timeline, steps and times | System panel: *Incidents*; History; an incident's drawer | | `GET /api/incidents` |
 | `report` | An incident's report, as Markdown or JSON (USE-3) | An incident's drawer: *Report (Markdown)*, *Report (JSON)* | | `GET /api/incidents/{incident_id}/report` |
 | `trends` | Over days: flags by rule and series, how requests ended, the times, the follow-ups, the model's use (USE-6) | Trends | A system's view: *The last 7 days* | `GET /api/trends` |

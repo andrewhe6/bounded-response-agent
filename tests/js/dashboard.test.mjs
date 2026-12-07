@@ -25,7 +25,7 @@ import { boardModel, incidentRow, stageWords, waitingByIncident } from '../../we
 import { historyRows } from '../../webapp/static/tabs/history.js';
 import { markChoices, reportLinks } from '../../webapp/static/drawer.js';
 import { trendsModel } from '../../webapp/static/tabs/trends.js';
-import { additionsModel, flowmapModel, historyModel, readinessItems, storageRows, systemModel } from '../../webapp/static/tabs/system.js';
+import { additionsModel, flowmapModel, historyModel, notifyModel, readinessItems, storageRows, systemModel } from '../../webapp/static/tabs/system.js';
 
 // A connector's map as the overview carries it (N9): the topology, and the state now and after.
 const TOPOLOGY = {
@@ -291,6 +291,18 @@ test('Controls say what keeps the instance from acting, with the one command tha
   assert.deepEqual(readinessItems({ readiness: { blockers: [{ key: 'approval_only', stops: 'acting automatically',
     words: 'its mode is Approval only', fix: 'bounded-agent mode shop bounded' }] } }),
   [{ title: 'Not acting automatically', words: 'its mode is Approval only', fix: 'bounded-agent mode shop bounded' }]);
+});
+
+test('the notification channels show their kind, host and outcomes, never a secret (FINAL-03)', () => {
+  assert.equal(notifyModel(undefined).on, false);
+  assert.match(notifyModel({ on: false }).words, /\[notify\] table/);
+  const model = notifyModel({ on: true, batch_seconds: 30, per_hour: 12, queued: 2, channels: [
+    { channel: 'webhook', to: 'https://hooks.example.com', sent: 3, failed: 1, dropped: 1, last_error: 'the webhook answered 500' },
+    { channel: 'desktop', to: 'this computer', sent: 0, failed: 0 }] });
+  assert.match(model.words, /every 30 seconds, at most 12 messages a channel an hour; 2 to send/);
+  assert.deepEqual(model.rows[0], { channel: 'webhook', to: 'https://hooks.example.com', sent: '3', failed: '1 (1 dropped)',
+    last: 'failed: the webhook answered 500' });
+  assert.equal(model.rows[1].last, '–');
 });
 
 test('an incident’s report downloads as the report command writes it (USE-3)', () => {

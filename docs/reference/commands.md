@@ -88,6 +88,7 @@ Each does what the dashboard's button does, over the same route, with the same c
 | `map <system>` | Maps the system again, and waits for the draft. Options: `--yes`, `--answers FILE`; `--show` only shows its flows, business functions and maps |
 | `watch <system> [on\|off]` | Whether its watch is on, or switches it |
 | `relearn <system>` | The detector learns the counters' rates again. Options: `--yes`, `--answers FILE` |
+| `notify <system> [test]` | The notification channels its `[notify]` table sets up (a webhook, email, the desktop), what each sent and what failed; `test` sends one test notification through each and says what each did (FINAL-03, [notifications](notifications.md)) |
 
 ## Examples
 

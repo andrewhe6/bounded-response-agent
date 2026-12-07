@@ -51,6 +51,7 @@ names every route.
 | `GET /api/autonomy`, `POST /api/autonomy` | The mode, the budget and the cooldown; change the mode |
 | `GET /api/detection`, `POST /api/detection` | The anomaly detector; learn the rates again |
 | `GET /api/map`, `POST /api/map/start` | The flow graph, the pinned map and the drift; map again |
+| `GET /api/notify`, `POST /api/notify/test` | The notification channels, by kind and host, with what each sent and what failed; one test notification through each (`{}`), answered with each channel's outcome: `200` when one went, `409` with no channel, `502` when none went (FINAL-03) |
 | `/mcp` | The MCP server, on loopback, with the local API token |
 
 ## Routes of the hub

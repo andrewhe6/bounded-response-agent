@@ -90,6 +90,9 @@ class Observe(Stage):
             self.incident("escalated", f"{chosen_by} escalated it to a person: {reason}; Bounded Response stops "
                                        "proposing for it until a person clears it", stage="proposed", refs=refs,
                           action=action)
+            # FINAL-03: who escalated, never why in the model's words (they may quote the evidence)
+            self.notify("escalated", f"An incident was escalated to a person ({chosen_by}): Bounded Response proposes "
+                        "nothing more for it until a person clears it.", incident_id=incident)
         self.observe_audit(action, proposal["proposal_id"], chosen_by)
         return True
 

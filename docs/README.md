@@ -49,6 +49,7 @@ Start with the [README](../README.md). Every word used here is in the
 | [Agent contract](contracts/agent-contract-v1/README.md) | What a system serves, and its [schemas](contracts/agent-contract-v1/schemas/) |
 | [Adapter template](../templates/adapter/README.md) | Serve the contract for an app |
 | [Action catalog](reference/action-catalog.md) | Every action, its tier and its business impact |
+| [Notifications](reference/notifications.md) | What an instance tells a person who isn't watching, by webhook, email or the desktop, and how a receiver checks a webhook's signature |
 | [Threat model](reference/threat-model.md) | What could go wrong, and what stops it |
 | [What the model sees](reference/model-inputs.md) | The fields each agent sends to the model's provider, and what never leaves |
 | [Making a release](reference/releasing.md) | The release key, the gate, a release's signed files, the bill of materials and the audit |
