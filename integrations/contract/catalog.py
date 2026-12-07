@@ -14,6 +14,7 @@ from typing import Any
 
 from contract_kit.system import FORMATS
 from product import option_kinds
+from integrations.contract import containers
 from integrations.contract.manifest import AUTONOMY_KINDS, MONITORING, Manifest
 
 
@@ -34,6 +35,8 @@ class Entry:
     # OPT-7 (D74): a change with no undo says why, and names the reversible action that must hold on its target first.
     permanent: str | None = None
     required_step: str | None = None
+    # OPT-3 (D80): a container-level control's service and network; None for the system's own actions
+    container: dict[str, str] | None = None
 
     @property
     def targeted(self) -> bool:
@@ -69,11 +72,29 @@ class Catalog:
                                      None, action["executable"], False, "reversal", targeting))
                 label = action["reversal_label"]
                 self._labels[action["reversal"]] = label[0].lower() + label[1:]
+        # OPT-3 (D80): the container-level controls of one opted-in service, after the system's own; executable only
+        # once pinned on a system whose data is synthetic, and never automatic
+        spec: dict[str, Any] = manifest.data.get("container_controls") or {}
+        self.CONTAINER_REPAIR: str | None = None
+        for action in containers.actions(spec) if spec else ():
+            where = {"service": spec["service"], "network": spec["network"]}
+            usable = manifest.pinned and manifest.synthetic
+            repair = action["kind"] == "repair"
+            entries.append(Entry(action["name"], action["target"], action["name"], action["reversal"], None,
+                                 action["disruption"], usable, repair, action["kind"], container=where))
+            self._labels[action["name"]] = action["label"][0].lower() + action["label"][1:]
+            if repair:
+                self.CONTAINER_REPAIR = action["name"]
+            else:
+                entries.append(Entry(action["reversal"], action["target"], action["reversal"], None, action["name"],
+                                     None, usable, False, "reversal", container=where))
+                label = action["reversal_label"]
+                self._labels[action["reversal"]] = label[0].lower() + label[1:]
         self.REGISTRY: dict[str, Entry] = {entry.name: entry for entry in entries}
         self.FORWARD: tuple[Entry, ...] = tuple(sorted(
             (entry for entry in entries if entry.reverses is None and not entry.repair),
             key=lambda entry: (entry.rank, entry.name)))
-        repairs = [entry.name for entry in entries if entry.repair]
+        repairs = [entry.name for entry in entries if entry.repair and entry.container is None]
         self.REPAIR = repairs[0] if repairs else None
         # Decision D23: an action of an allowed kind that the pinned manifest lists for autonomy. The
         # reviewed policy must list it too (the core's gate checks that).

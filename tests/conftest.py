@@ -18,6 +18,7 @@ os.environ.pop("OPENAI_API_KEY", None)
 
 import pytest  # noqa: E402
 
+from integrations.contract import containers  # noqa: E402
 from integrations.warehouse import deps as warehouse_deps  # noqa: E402
 from product import integration_settings, investigation  # noqa: E402
 from product.agent_store import AgentStore  # noqa: E402
@@ -63,6 +64,10 @@ def no_real_lab_or_watch_loop(monkeypatch):
     def refused(path):
         raise ValueError("Warehouse read unavailable or malformed: tests never read a real lab.") from OSError()
     monkeypatch.setattr(warehouse_deps, "read_docker", refused)
+
+    def no_engine(self, *arguments):  # OPT-3: a container-level control's readback reaches no Docker engine
+        raise containers.ContainerProblem("Tests never reach a Docker engine.")
+    monkeypatch.setattr(containers.Containers, "_docker", no_engine)
     monkeypatch.setattr(WatchWiring, "start_watch_loop", lambda self: None)
 
 

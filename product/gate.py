@@ -177,6 +177,10 @@ def judge(request: Mapping[str, Any], *, catalog: Any, policy: Any, history: Ite
                                        f"{hard['max_duration_seconds']} for {operation}"])
     elif parameters or duration is not None:
         return _outcome("denied", [f"{operation} has an exact target and takes no parameters or duration"])
+    if getattr(entry, "container", None) is not None and (consented is not None or chosen_by == "trusted_code"):
+        # OPT-3 (D80): a container-level control is a person's or the Response agent's choice, never on a real system
+        return _outcome("denied", [f"{operation} is a container-level control: never trusted code's pick, nor on a "
+                                   "real system"])
     permanent = getattr(entry, "permanent", None)  # OPT-7 (D74): a change with no undo
     if permanent and consented is not None:
         return _outcome("denied", [f"{operation} can't be undone, and a real system never takes a change with no undo"])
@@ -205,6 +209,8 @@ def judge(request: Mapping[str, Any], *, catalog: Any, policy: Any, history: Ite
     eligible = operation in autonomy.eligible_actions(policy, catalog)
     if permanent:
         why_not.append(f"{operation} can't be undone, so it always needs your approval and your acknowledgement")
+    elif getattr(entry, "container", None) is not None:
+        why_not.append(f"{operation} is a container-level control, which always needs your approval")
     elif not eligible:
         why_not.append(f"{operation} always needs your approval")
     if own_option:

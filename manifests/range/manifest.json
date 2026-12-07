@@ -3,6 +3,18 @@
   "system": "range",
   "title": "Synthetic company (range)",
   "data": "synthetic",
+  "container_controls": {
+    "project": "range-demo",
+    "service": "range",
+    "network": "default",
+    "disruption": 5,
+    "label": "the range's container",
+    "could_stop": "nothing: a restart only, while the range is down",
+    "mission_disruption": "the range's apps restart and every session signs in again",
+    "operations": [
+      "restart_service"
+    ]
+  },
   "contract_major": 1,
   "event_id_pattern": "^rng-[0-9]{6,12}$",
   "reference": {

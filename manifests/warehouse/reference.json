@@ -219,7 +219,12 @@
         "gather_evidence",
         "watch_closer",
         "wait_for_evidence",
-        "escalate"
+        "escalate",
+        "disconnect_service",
+        "reconnect_service",
+        "pause_service",
+        "unpause_service",
+        "restart_service"
       ],
       "observe_limits": {
         "watch_closer": {"max_seconds": 1800, "default_seconds": 900, "threshold_percent": 50, "scan_seconds": 2},
@@ -237,7 +242,12 @@
         "enable_account",
         "restore_primary",
         "reconnect_workstation",
-        "restart_order_service"
+        "restart_order_service",
+        "disconnect_service",
+        "reconnect_service",
+        "pause_service",
+        "unpause_service",
+        "restart_service"
       ],
       "constraints": [
         "Every action except continue_monitoring needs approval of the exact proposal, unless it may run automatically. Either way trusted code holds a one-use grant; the Execution agent rechecks every precondition and applies one control.",

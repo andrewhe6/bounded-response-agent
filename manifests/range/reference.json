@@ -577,7 +577,8 @@
         "gather_evidence",
         "watch_closer",
         "wait_for_evidence",
-        "escalate"
+        "escalate",
+        "restart_service"
       ],
       "observe_limits": {
         "watch_closer": {"max_seconds": 1800, "default_seconds": 900, "threshold_percent": 50, "scan_seconds": 2},
@@ -602,7 +603,8 @@
         "unblock_destination",
         "cancel_reset",
         "enable_account",
-        "reconnect_host"
+        "reconnect_host",
+        "restart_service"
       ],
       "constraints": [
         "Every action names one target the evidence shows, and acts on the local range only.",

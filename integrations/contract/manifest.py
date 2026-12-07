@@ -65,7 +65,7 @@ TOP_KEYS = {"manifest_version", "system", "title", "contract_major", "event_id_p
             "mission", "instructions", "actions", "probes", "functions", "labels", "map"}
 # Optional sections: detection (O6).
 OPTIONAL_KEYS = {"map", "checks", "computed", "rules", "counters", "comparison", "repair_rules", "analyze_at_once",
-                 "data"}
+                 "data", "container_controls"}  # OPT-3 (D80): one opted-in service's container-level controls
 ACTION_KEYS = {"name", "kind", "target", "reversal", "disruption", "executable", "autonomy", "label",
                "reversal_label", "could_stop", "mission_disruption"}
 # An action's effect for the comparison (O7, product/comparison.py): optional, with `comparison`.
@@ -178,6 +178,8 @@ def validate(data: Any) -> None:
     for key in ("investigation", "response"):
         _text(instructions[key], 4000, f"instructions.{key}")
     _actions(data["actions"])
+    if "container_controls" in data:
+        _containers(data)
     probes = data["probes"]
     if type(probes) is not list or len(probes) > 16 or len(set(probes)) != len(probes) or not all(
             type(name) is str and NAME.fullmatch(name) for name in probes):
@@ -295,6 +297,20 @@ def _actions(actions: Any) -> None:
             names.add(item) if item is not None else None
     _scopes(actions)
     _permanent(actions)
+
+
+def _containers(data: dict[str, Any]) -> None:
+    """OPT-3 (D80): container-level controls on one opted-in service, only on a system whose data is synthetic; their
+    names are the catalog's own, and a change with no undo still ranks above them."""
+    from integrations.contract import containers
+    spec = data["container_controls"]
+    containers.validate(spec)
+    if data.get("data") != "synthetic":
+        raise ValueError("container_controls are only for a system whose manifest says its data is synthetic.")
+    if any(name in containers.NAMES for action in data["actions"] for name in (action["name"], action["reversal"])):
+        raise ValueError("An action uses a name of the container-level controls.")
+    if any("permanent_reason" in action and action["disruption"] <= spec["disruption"] + 1 for action in data["actions"]):
+        raise ValueError("A change with no undo ranks above the container-level controls too.")
 
 
 def _permanent(actions: list[dict[str, Any]]) -> None:

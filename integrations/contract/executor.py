@@ -27,6 +27,7 @@ import secrets
 from datetime import datetime, timezone
 from typing import Any, Mapping
 
+from integrations.contract import containers
 from integrations.contract.client import ContractProblem
 from integrations.contract.evidence import (EVENT_KEYS, controls_agree, dependencies, extends, focused, history_complete,
                                             same_health, state_of, steady)
@@ -116,8 +117,9 @@ class ContractExecutor:
         self.produced.extend(item for item in event_ids if type(item) is str)
 
     def spec(self, name: str) -> Mapping[str, Any]:
+        """The manifest's action; a container-level control (D80) has none, and no probe: its readback verifies it."""
         forward = self.catalog.REGISTRY[name].reverses or name
-        return next(action for action in self.connector.manifest.actions if action["name"] == forward)
+        return next((action for action in self.connector.manifest.actions if action["name"] == forward), {})
 
     def audit(self, record: Mapping[str, Any], phase: str, **details: Any) -> bool:
         payload = json.dumps({"run": record.get("run_id"), "phase": phase, **details}, separators=(",", ":"))
@@ -156,8 +158,13 @@ class ContractExecutor:
             if not extends(page, again):
                 raise Stopped("inconclusive_evidence_changed")
             return {"data": data, "health": health, "controls": controls, "deployment": ready["deployment_id"]}
+        def with_containers() -> dict[str, Any]:
+            found = read()
+            # OPT-3 (D80): the opted-in container, read back with the system's own reads
+            found["containers"] = self.connector.containers.read() if self.connector.containers is not None else None
+            return found
         try:
-            return await asyncio.to_thread(read)
+            return await asyncio.to_thread(with_containers)
         except ContractProblem as problem:
             raise Stopped("inconclusive_run_changed" if problem.kind == "between_runs"
                           else "inconclusive_read_unavailable") from None
@@ -168,7 +175,10 @@ class ContractExecutor:
         return [event for event in after["data"]["events"] if event["sequence"] > mark]
 
     def in_effect(self, name: str, snapshot: Mapping[str, Any], target: str | None = None) -> bool | None:
-        """Whether a control holds: on its exact target, or for a targeted action (Q11) on `target`."""
+        """Whether a control holds: on its exact target, or for a targeted action (Q11) on `target`; a
+        container-level control (D80) by the container's readback."""
+        if self.catalog.REGISTRY[name].container is not None:
+            return containers.in_effect(name, snapshot.get("containers"))
         entry = snapshot["controls"]["controls"].get(name)
         if entry is None:
             return None
@@ -239,6 +249,8 @@ class ContractExecutor:
         if self.before_write is not None and self.before_write(action, before["data"]["latest_sequence"]) is not True:
             raise Stopped("denied_not_recorded")
         entry = self.catalog.REGISTRY[action]
+        if entry.container is not None:
+            return await self.send_container(record, entry, before, operation)
         body = self.body(action, operation, record)
         try:
             answer = await asyncio.to_thread(self.client.send, "controls", action, body)
@@ -271,6 +283,30 @@ class ContractExecutor:
         if not done:
             raise Stopped("apply_failed")
         return after, own[0]["event_id"]
+
+    async def send_container(self, record: Mapping[str, Any], entry: Any, before: Mapping[str, Any], operation: str
+                             ) -> tuple[dict[str, Any], str]:
+        """OPT-3 (D80): one container-level control, once, through the local docker CLI's fixed commands, verified by
+        the container's readback; the system's own events must show no control change meanwhile. Its record is named
+        for the system's latest event (`ctr-<sequence>`): no event of the system's is its own."""
+        if self.connector.containers is None or not entry.executable:
+            raise Stopped("denied_precondition")
+        try:
+            await asyncio.to_thread(self.connector.containers.apply, entry.name)
+        except containers.ContainerProblem:
+            self.audit(record, entry.name, operation=operation, status="failed")
+            raise Stopped("apply_failed") from None
+        self.audit(record, entry.name, operation=operation, status="applied")
+        after = await self.snapshot(record["run_id"])
+        if any(event["event_type"] == "control_changed" for event in self.since(before, after)):
+            raise Stopped("foreign_control")
+        if entry.repair:
+            done = after.get("containers") is not None and after["containers"]["running"] is True
+        else:
+            done = self.in_effect(entry.reverses or entry.name, after) is (entry.reverses is None)
+        if not done:
+            raise Stopped("apply_failed")
+        return after, f"ctr-{after['data']['latest_sequence']:06d}"
 
     async def probe(self, record: Mapping[str, Any], name: str | None, expect: str | None, before: Mapping[str, Any],
                     operation: str) -> Mapping[str, Any]:
@@ -394,6 +430,8 @@ class ContractExecutor:
                 or reversal.target != forward.target or not self.connector.manifest.pinned):
             return "denied_precondition"
         target = rollback.get("target")
+        if forward.container is not None:  # OPT-3 (D80): no system event is its own; its readback decides
+            return None if self.in_effect(forward.name, snapshot) else "denied_not_in_effect"
         control_event: Any = rollback.get("control_event_id")
         events = snapshot["data"]["events"]
         own = [event for event in events if event["event_id"] == control_event]
@@ -508,6 +546,8 @@ class ContractExecutor:
         if (entry is None or not entry.executable or repair.get("target") != entry.target
                 or not self.connector.manifest.pinned):
             return "denied_precondition"
+        if entry.container is not None:  # OPT-3 (D80): the container's restart, only while the system isn't healthy
+            return None if snapshot["health"]["healthy"] is not True else "denied_not_failed"
         service = snapshot["health"]["services"].get(entry.target)
         if service is None or service["available"]:
             return "denied_not_failed"

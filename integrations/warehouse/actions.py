@@ -13,6 +13,11 @@ from dataclasses import dataclass
 from product import option_kinds
 from product.autonomy import AUTONOMY_KINDS
 
+# OPT-3 (D80): the agent contract adapter's container-level controls share this reviewed policy; this connector has
+# none of them (integrations/contract/containers.py names them, and a test holds the two equal).
+CONTAINER_NAMES = frozenset({"disconnect_service", "reconnect_service", "pause_service", "unpause_service",
+                             "restart_service"})
+
 DESTINATION = "archive.example.test"
 FLOW = "workstation-07/warehouse-helper>archive.example.test"
 ACCOUNT = "svc-warehouse-helper"
@@ -143,10 +148,10 @@ def policy_covers(policy) -> bool:
     allowed, approval = _names(policy.get("allowed_actions")), _names(policy.get("approval_required_for"))
     if allowed is None or approval is None:
         return False
-    listed = set(allowed) - set(option_kinds.CORE)
+    listed = set(allowed) - set(option_kinds.CORE) - CONTAINER_NAMES
     return (MONITORING in listed and listed <= set(REGISTRY)
             and all(REGISTRY[name].reverses is None or REGISTRY[name].reverses in listed for name in listed)
-            and set(approval) == listed - {MONITORING}
+            and set(approval) - CONTAINER_NAMES == listed - {MONITORING}
             and {name for name, entry in REGISTRY.items()
                  if entry.executable and entry.reverses is None} <= listed)
 

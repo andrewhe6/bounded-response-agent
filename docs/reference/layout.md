@@ -187,6 +187,7 @@ missing. Two rules shape the layout:
 | `flows.py` | Its flows for the flow graph |
 | `executor.py` | One control, verified; the grant checks |
 | `runtime.py`, `docker_local.py` | Read-only container counters, on this computer's Docker only |
+| `containers.py` | Container-level controls on one opted-in service (D80), on this computer's Docker only |
 | `conformance.py` | The system check |
 
 ## `integrations/warehouse/`: the warehouse connector

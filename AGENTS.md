@@ -144,6 +144,12 @@ lab's is relaxed for it.
   needs the operator's acknowledgement wherever they approve it, only once its reversible step holds on the same
   target; it is never automatic, contain first, trusted code's pick or a saved option's step, and never on a real
   system.
+- Container-level controls (D80) are a fixed catalog: disconnect one service from one network, pause it (each with its
+  undo) and restart it as a repair, only on the one service of a local Compose project that a pinned manifest of a
+  synthetic system names in `container_controls` and its Compose file labels `bounded-response.container: control`.
+  They run as fixed `docker` argument lists on this computer's engine only, never from a container, through a socket
+  or another context, always after a person's approval (never automatic, contain first or trusted code's pick), and
+  are verified and reconciled by `docker inspect`'s readback. A real system has none.
 - The operator's mode (D17) is Bounded autonomy, Approval only or Observe only. In Observe only the grant
   authority refuses every grant, human or policy, at issue and again at consume. A switch to a mode that
   allows less applies at once; one that allows more applies only once it is recorded. When the pinned

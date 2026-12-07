@@ -19,8 +19,10 @@ containers through a fixed catalog of three operations and their undos, and noth
 
 - **Opted in, per service.** Only a service of a project attached on this computer whose Compose file labels it
   `bounded-response.container: control`, and only the services and networks the system's pinned manifest names in
-  its `container_controls`. The project, its containers and networks are read back with `docker compose ps` and
-  `docker inspect` and must match the manifest's names before anything runs.
+  its `container_controls`, which may narrow the catalog with `operations` (the range, one service, offers only the
+  restart: pausing or disconnecting it would cut off its own contract). `docker ps` must find exactly one container
+  by the project's and service's Compose labels, and `docker inspect` must show them and the opt-in label before and
+  after anything runs.
 - **This computer only.** The `docker` command runs on the host that runs the instance, against the local engine:
   never from a container, never through a mounted socket, never with `DOCKER_HOST`, a remote context or an SSH
   context (the same refusal as D21's reads). An instance that runs in a container has none of these controls.
