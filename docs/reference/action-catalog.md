@@ -22,6 +22,10 @@ Three rules hold for every action:
 - One control runs at a time, and it is verified before the next.
 - A control already in effect is denied before it is sent.
 
+Where a system offers the same control at more than one scope, each is its own option with its own tier, and the
+comparison lists the narrowest first (OPT-4): its manifest gives each one's `scope`, and the wider one names the
+narrower it widens (`same_as`). The warehouse and the portal offer one flow and the whole destination.
+
 ## Warehouse lab
 
 Policy `POL-WH-RESPONSE`, registry `integrations/warehouse/actions.py`. Least disruptive first. These

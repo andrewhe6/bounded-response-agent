@@ -14,7 +14,7 @@
   },
   "actions": [
     {
-      "name": "restrict_helper_flow", "kind": "restrict_flow",
+      "name": "restrict_helper_flow", "scope": "one flow", "kind": "restrict_flow",
       "target": "sync-worker/share-helper>partner.example.test", "reversal": "allow_helper_flow",
       "disruption": 1, "executable": true, "autonomy": true,
       "label": "Restrict share-helper's uploads to partner.example.test",
@@ -38,7 +38,8 @@
       "d3fend": ["D3-CR"]
     },
     {
-      "name": "block_partner_destination", "kind": "block_destination", "target": "partner.example.test",
+      "name": "block_partner_destination", "scope": "whole destination", "same_as": "restrict_helper_flow",
+      "kind": "block_destination", "target": "partner.example.test",
       "reversal": "unblock_partner_destination", "disruption": 3, "executable": true, "autonomy": false,
       "label": "Block partner.example.test", "reversal_label": "Unblock partner.example.test",
       "could_stop": "every upload to partner.example.test",

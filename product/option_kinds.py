@@ -169,6 +169,7 @@ def annotate(comparison: dict[str, Any], catalog: Any, scopes: Mapping[str, Any]
         scope = (scopes or {}).get(item.get("action"))
         if scope:
             item["scope"], item["same_as"] = scope.get("scope"), scope.get("same_as")
+    candidates = narrowest_first(candidates)
     units = len(comparison.get("suspicious_flows") or ()) or len(comparison.get("suspicious_request_ids") or ())
     units = units or sum(1 for item in candidates if item.get("targets") or item.get("supporting_event_ids"))
     monitoring = next((item for item in candidates if item.get("action") == MONITORING), None)
@@ -177,6 +178,24 @@ def annotate(comparison: dict[str, Any], catalog: Any, scopes: Mapping[str, Any]
     comparison["candidates"] = [*candidates[:at], *(core_candidate(name, units, left) for name in CORE),
                                 *candidates[at:]]
     return comparison
+
+
+def narrowest_first(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """OPT-4: the same control at a wider scope comes right after the narrower option it widens (`same_as`), whatever
+    the order before (after the last option of the narrower control, when it has several targets); everything else
+    keeps its place."""
+    present = {item.get("action") for item in candidates}
+    held = [item for item in candidates if item.get("same_as") in present and item.get("same_as") != item.get("action")]
+    if not held:
+        return candidates
+    rest = [item for item in candidates if not any(item is other for other in held)]
+    last = {item.get("action"): index for index, item in enumerate(rest)}
+    placed: list[dict[str, Any]] = []
+    for index, item in enumerate(rest):
+        placed.append(item)
+        if last[item.get("action")] == index:
+            placed += [other for other in held if other.get("same_as") == item.get("action")]
+    return placed
 
 
 def kinds_view(candidates: Iterable[Mapping[str, Any]]) -> dict[str, list[str]]:

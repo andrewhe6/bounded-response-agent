@@ -22,6 +22,7 @@
   "actions": [
     {
       "name": "restrict_network_flow",
+      "scope": "one flow",
       "kind": "restrict_flow",
       "target": "workstation-07/warehouse-helper>archive.example.test",
       "reversal": "allow_network_flow",
@@ -51,6 +52,7 @@
     },
     {
       "name": "block_one_destination",
+      "scope": "whole destination", "same_as": "restrict_network_flow",
       "kind": "block_destination",
       "target": "archive.example.test",
       "reversal": "unblock_one_destination",

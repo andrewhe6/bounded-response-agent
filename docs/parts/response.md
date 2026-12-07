@@ -37,8 +37,8 @@ Trusted code computes it from one capture, before any model reads it. Each optio
 | `action`, `target` | What would be done, to exactly what |
 | `disruption_rank` | Lower is less disruptive; monitoring is lowest |
 | `would_stop_observed_activity`, `leaves_open` | Whether it stops every suspicious unit, and what it leaves |
-| `preconditions_hold`, `failed_preconditions` | Whether its own checks pass now |
-| `executable` | Whether this build can run it |
+| `preconditions_hold`, `failed_preconditions`, `executable` | Whether its own checks pass now, and this build can run it |
+| `category`, `scope`, `same_as` | Its kind; how much it covers, and the narrower option it widens, listed just before it |
 | `affected_functions`, `mission_disruption`, `could_stop` | Its business impact, in words |
 | `enables` | The next step of a plan, if it makes one possible |
 | `supporting_event_ids` | The events a proposal must cite |

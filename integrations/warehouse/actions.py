@@ -80,8 +80,10 @@ AUTONOMY_ELIGIBLE = frozenset(name for name, kind in KINDS.items() if kind in AU
 # makes the isolation possible. Knowledge for the comparison's view, never a tier or a check.
 D3FEND = {"restrict_network_flow": ("D3-OTF",), "block_one_destination": ("D3-OTF",), "disable_account": ("D3-AL",),
           "activate_backup": (), "isolate_workstation": ("D3-NI",)}
-# OPT-4: the same control at each scope the warehouse offers, narrowest first (none declared yet).
-SCOPES: dict[str, dict[str, str | None]] = {}
+# OPT-4: the same control at each scope the warehouse offers; the wider names the narrower it widens.
+SCOPES: dict[str, dict[str, str | None]] = {
+    "restrict_network_flow": {"scope": "one flow", "same_as": None},
+    "block_one_destination": {"scope": "whole destination", "same_as": "restrict_network_flow"}}
 
 # Plain names for the activity log and the dashboard's status line, written to follow "to".
 # The dashboard's plain names are in integrations/warehouse/labels.py.

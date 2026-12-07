@@ -127,3 +127,28 @@ def test_a_core_option_is_checked_like_any_pick_with_its_duration_within_the_pol
 def test_the_schema_lists_the_offered_core_options():
     schema = response_schema(profile(), ("escalate",))
     assert schema["properties"]["action"]["enum"] == ["continue_monitoring", "restrict_network_flow", "escalate"]
+
+
+def test_the_wider_scope_comes_right_after_the_narrower_once_whatever_the_order():
+    """OPT-4: the same control at a wider scope follows the narrower option it widens, once, even when the narrower
+    one has several targets; everything else keeps its place."""
+    comparison = {"suspicious_flows": [{"host": "h"}], "candidates": [
+        {"action": "continue_monitoring"},
+        {"action": "block_one_destination"},
+        {"action": "disable_account"},
+        {"action": "restrict_network_flow", "target": "a"},
+        {"action": "restrict_network_flow", "target": "b"}]}
+    found = option_kinds.annotate(comparison, warehouse_actions, warehouse_actions.SCOPES)
+    controls = [(item["action"], item.get("target")) for item in found["candidates"]
+                if not option_kinds.core(item["action"]) and item["action"] != "continue_monitoring"]
+    assert controls == [("disable_account", None), ("restrict_network_flow", "a"), ("restrict_network_flow", "b"),
+                        ("block_one_destination", None)]
+    by_name = {item["action"]: item for item in found["candidates"]}
+    assert by_name["block_one_destination"]["scope"] == "whole destination"
+    assert by_name["block_one_destination"]["same_as"] == "restrict_network_flow"
+    assert by_name["restrict_network_flow"]["scope"] == "one flow" and "scope" not in by_name["disable_account"]
+
+
+def test_without_the_narrower_option_the_wider_keeps_its_place():
+    candidates = [{"action": "block_one_destination", "same_as": "restrict_network_flow"}, {"action": "x"}]
+    assert option_kinds.narrowest_first(list(candidates)) == candidates

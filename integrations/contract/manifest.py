@@ -75,6 +75,9 @@ TARGETED_KEYS = {"target_type", "target_format", "target_from", "parameters", "m
                  "default_duration_seconds"}
 # T4 (D50): the D3FEND techniques an action applies, from the vetted subset; without it, its kind's.
 KNOWLEDGE_KEYS = {"d3fend"}
+# OPT-4: the scope of an action, in a few words ("one flow", "whole destination"), and, for a wider one, the narrower
+# action of the same control it widens (`same_as`), which the comparison lists first.
+SCOPE_KEYS = {"scope", "same_as"}
 OUTCOMES = {"allowed", "denied", "failed"}
 MONITORING = "continue_monitoring"
 # Words a reviewed manifest never holds: what the lab's operators call their attacks and scenarios.
@@ -248,7 +251,7 @@ def _actions(actions: Any) -> None:
     names: set[str] = set()
     for action in actions:
         if (type(action) is not dict or not ACTION_KEYS <= set(action)
-                or set(action) - ACTION_KEYS - EFFECT_KEYS - TARGETED_KEYS - KNOWLEDGE_KEYS):
+                or set(action) - ACTION_KEYS - EFFECT_KEYS - TARGETED_KEYS - KNOWLEDGE_KEYS - SCOPE_KEYS):
             raise ValueError("An action has missing or unknown fields.")
         if "d3fend" in action:
             countermeasure_tags(action["d3fend"], where=f"Action {action.get('name')!r}")
@@ -284,6 +287,25 @@ def _actions(actions: Any) -> None:
             if item is not None and item in names:
                 raise ValueError(f"Action name {item!r} is used twice.")
             names.add(item) if item is not None else None
+    _scopes(actions)
+
+
+def _scopes(actions: list[dict[str, Any]]) -> None:
+    """OPT-4: a scope is a few words; `same_as` names another forward action of this manifest, with a scope, that is
+    no more disruptive, and never itself (one step: a chain of widenings names its narrowest)."""
+    by_name = {action["name"]: action for action in actions}
+    for action in actions:
+        name, scope, same = action["name"], action.get("scope"), action.get("same_as")
+        if "scope" in action and (type(scope) is not str or not re.fullmatch(r"[a-z][a-z0-9 ',-]{1,59}", scope)):
+            raise ValueError(f"Action {name!r}'s scope is a few lowercase words.")
+        if "same_as" not in action:
+            continue
+        narrower = by_name.get(same) if type(same) is str else None
+        if (scope is None or narrower is None or same == name or narrower.get("scope") is None
+                or "same_as" in narrower or narrower["kind"] == "repair"
+                or narrower["disruption"] > action["disruption"]):
+            raise ValueError(f"Action {name!r}'s same_as names a narrower action of this manifest, with its own scope "
+                             "and no wider rank.")
 
 
 def _map(value: Any) -> None:
