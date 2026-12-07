@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from product import option_kinds
 from product.autonomy import AUTONOMY_KINDS
 
 DESTINATION = "archive.example.test"
@@ -79,6 +80,8 @@ AUTONOMY_ELIGIBLE = frozenset(name for name, kind in KINDS.items() if kind in AU
 # makes the isolation possible. Knowledge for the comparison's view, never a tier or a check.
 D3FEND = {"restrict_network_flow": ("D3-OTF",), "block_one_destination": ("D3-OTF",), "disable_account": ("D3-AL",),
           "activate_backup": (), "isolate_workstation": ("D3-NI",)}
+# OPT-4: the same control at each scope the warehouse offers, narrowest first (none declared yet).
+SCOPES: dict[str, dict[str, str | None]] = {}
 
 # Plain names for the activity log and the dashboard's status line, written to follow "to".
 # The dashboard's plain names are in integrations/warehouse/labels.py.
@@ -131,14 +134,14 @@ def policy_covers(policy) -> bool:
 
     Every policy action is registered, a listed reversal comes with its action, monitoring is
     allowed, everything else needs approval, and nothing this build can execute lies outside
-    the policy.
+    the policy. The core's own options (OPT-5) may be listed too, never needing approval, each with its limits.
     """
-    if type(policy) is not dict:
+    if type(policy) is not dict or not option_kinds.policy_ok(policy):
         return False
     allowed, approval = _names(policy.get("allowed_actions")), _names(policy.get("approval_required_for"))
     if allowed is None or approval is None:
         return False
-    listed = set(allowed)
+    listed = set(allowed) - set(option_kinds.CORE)
     return (MONITORING in listed and listed <= set(REGISTRY)
             and all(REGISTRY[name].reverses is None or REGISTRY[name].reverses in listed for name in listed)
             and set(approval) == listed - {MONITORING}

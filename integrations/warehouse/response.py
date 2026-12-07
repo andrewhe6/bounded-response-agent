@@ -3,7 +3,7 @@
 from types import SimpleNamespace
 
 from integrations.warehouse import actions
-from product import carried
+from product import carried, option_kinds
 from product.comparison import ANSWERED, EARLIER_KEPT, EARLIER_UNSEEN, HISTORY_LIMITS, INCOMPLETE, PART_WINDOW, history_of
 from product.investigation import INVESTIGATION_TOOL_NAMES
 from integrations.warehouse.adapter import Replayed, WarehouseEvidence
@@ -324,7 +324,8 @@ def comparison(events, baseline, context, analyses=None):
             and not any(item["would_stop_observed_activity"] and item["preconditions_hold"] and item["executable"]
                         for item in candidates if item["action"] not in (ISOLATE, "activate_backup"))):
         backup["enables"] = ISOLATE
-    return {"baseline_id": baseline["id"], "policy_id": POLICY_ID,
+    # OPT-1: each option's kind and scope, and the core's own options (product/option_kinds.py)
+    return option_kinds.annotate({"baseline_id": baseline["id"], "policy_id": POLICY_ID,
         "provisional": True, "expected_orders_per_step": baseline["expected_orders_per_step"],
         "mission": mission, "gateway_blocked": rules["blocked"], "controls": controls,
         "completed_request_ids": [e["event_id"] for e in completed],
@@ -344,4 +345,5 @@ def comparison(events, baseline, context, analyses=None):
             "Change purpose and approval authenticity are recorded claims, not independently verified.",
             "Predicted control effects come from the lab contract; the Execution agent verifies them with fresh probes.",
             *([] if full_run else [EARLIER_KEPT if transfers["kept"] else EARLIER_UNSEEN]),
-            *([ANSWERED] if answered else []), *(HISTORY_LIMITS[held] if held == PART_WINDOW else ())]}
+            *([ANSWERED] if answered else []), *(HISTORY_LIMITS[held] if held == PART_WINDOW else ())]},
+        actions, actions.SCOPES)

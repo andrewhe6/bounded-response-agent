@@ -32,7 +32,7 @@ from integrations.contract.runtime import RuntimeReader
 from integrations.contract.settings import ContractSettings, load_contract_settings
 from integrations.contract.executor import ContractExecutor, ContractGrantChecks, derived
 from integrations.contract.tools import ContractMcpClient, captures, register_control_tools, register_tools
-from product import consent, techniques
+from product import consent, option_kinds, techniques
 from product.carried import activity
 from product.comparison import ANSWERED, HISTORY_LIMITS, INCOMPLETE, Model, history_of
 from product.comparison import matches as scanning_matches
@@ -87,6 +87,9 @@ class ContractConnector:
         # O10 (decision D21): the opted-in project's Docker runtime, read-only, when the settings name it.
         self.runtime = RuntimeReader(self.settings.docker_project) if self.settings.docker_project else None
         self.catalog = Catalog(self.manifest)
+        # OPT-4: the scope of each action that declares one, and the narrower action it widens
+        self.scopes = {action["name"]: {"scope": action["scope"], "same_as": action.get("same_as")}
+                       for action in self.manifest.actions if action.get("scope")}
         self.title = self.manifest.data["title"]
         self.system = self.manifest.system
         self.policy_id = self.manifest.data["reference"]["policy_id"]
@@ -340,7 +343,7 @@ class ContractConnector:
             # The same shape the model gives, with nothing grouped into units: Response can still
             # record continued monitoring (found live, Q7: a draft has no comparison, and Response
             # stopped as unavailable on the missing request lists).
-            return {"baseline_id": baseline["id"], "policy_id": self.policy_id, "provisional": True,
+            return option_kinds.annotate({"baseline_id": baseline["id"], "policy_id": self.policy_id, "provisional": True,
                     "mission": {"mission_supported": health["healthy"]}, "controls": context["controls"],
                     "completed_request_ids": [], "suspicious_flows": [], "suspicious_request_ids": [],
                     "denied_or_failed_request_ids": [], "receipt_ids": [], "request_count": 0,
@@ -357,7 +360,7 @@ class ContractConnector:
                     "uncertainties": ["The manifest has no comparison model: only monitoring and the actions "
                                       "the evidence names a target for are compared.",
                                       *([ANSWERED] if answered else []),
-                                      *HISTORY_LIMITS.get(held, ())]}
+                                      *HISTORY_LIMITS.get(held, ())]}, self.catalog, self.scopes)
         carried = context.get("carried") or {}
         checked = self.model.compare(events, baseline, {
             "answered": carried.get("answered"), "earlier": carried.get("run"), "own": carried.get("own"),
@@ -369,7 +372,8 @@ class ContractConnector:
         checked["answered"] = [*checked["answered"], *answered]
         if answered and ANSWERED not in checked["uncertainties"]:
             checked["uncertainties"] = [*checked["uncertainties"], ANSWERED]
-        return {"baseline_id": baseline["id"], **checked}
+        # OPT-1: each option's kind and scope, and the core's own options (product/option_kinds.py)
+        return option_kinds.annotate({"baseline_id": baseline["id"], **checked}, self.catalog, self.scopes)
 
     def targeted_candidates(self, events: list[dict[str, Any]], baseline: Mapping[str, Any],
                             context: Mapping[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:

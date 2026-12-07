@@ -55,7 +55,7 @@ FORWARD_KINDS = frozenset({"restrict_flow", "block_destination", "revoke_credent
                            # agent contract 1.3.0 (T9, D52): each needs approval; none is a kind that runs automatically
                            "block_client", "end_sessions", "reset_credential", "quarantine_file"})
 from product.autonomy import AUTONOMY_KINDS  # noqa: E402 - decision D23: the kinds the code allows
-from product import paths  # noqa: E402
+from product import option_kinds, paths  # noqa: E402
 from product.detection.rules import PATH  # noqa: E402
 from product.techniques import countermeasure_tags  # noqa: E402
 from contract_kit.system import FORMATS  # noqa: E402 - a targeted action's target formats (contract 1.1.0)
@@ -255,9 +255,11 @@ def _actions(actions: Any) -> None:
         if set(action) & TARGETED_KEYS:
             _targeted(action)
         name, reversal = action["name"], action["reversal"]
-        if (type(name) is not str or not NAME.fullmatch(name) or name == MONITORING
+        # OPT-1: monitoring and the core's own options (product/option_kinds.py) are never a system's action names
+        if (type(name) is not str or not NAME.fullmatch(name) or name == MONITORING or name in option_kinds.CORE
                 or action["kind"] not in FORWARD_KINDS
-                or (reversal is not None and (type(reversal) is not str or not NAME.fullmatch(reversal)))
+                or (reversal is not None and (type(reversal) is not str or not NAME.fullmatch(reversal)
+                                              or reversal in option_kinds.CORE))
                 or (action["kind"] == "repair") != (reversal is None)
                 or type(action["disruption"]) is not int or not 1 <= action["disruption"] <= 9
                 or type(action["executable"]) is not bool or type(action["autonomy"]) is not bool):

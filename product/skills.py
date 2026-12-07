@@ -32,7 +32,7 @@ from product.paths import shipped
 
 FOLDER = shipped("skills")
 # The SHA-256 of skills/index.json, which holds every skill's: a reviewed change pins again (dev/skills.py).
-INDEX_SHA256 = "cbabe9949f765658f30d3245584d59a732f4170fe5131f766885d8b209bad10a"
+INDEX_SHA256 = "fc7b053c466ac8d46278e0e47c30edd7c110002503c3fa9e39f0e3406f078a99"
 NAME = re.compile(r"^[a-z][a-z0-9-]{0,39}$")
 AGENTS = ("investigation", "response", "mapper")
 # When a skill applies: on every call of its agents, only when the input holds what it is about, or, for a

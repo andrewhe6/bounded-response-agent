@@ -35,6 +35,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from product import autonomy, countermeasures, gate, incidents
+from product import option_kinds
 from product import response as response_module
 from product.approvals import approvals
 from product.detection.rules import lookup
@@ -57,7 +58,7 @@ class Inbox(Stage):
         proposal = self.response_state.get("proposal")
         return bool(proposal and self.response_state["status"] == "completed" and proposal.get("approval_required")
                     and self.response_state.get("operator_choice") is None
-                    and proposal.get("action") != self.connector.catalog.MONITORING)
+                    and not option_kinds.changes_nothing(proposal.get("action"), self.connector.catalog))
 
     def park_waiting(self) -> None:
         """Move a proposal that waits for approval out of the slot and into the inbox, so Bounded Response
@@ -112,7 +113,7 @@ class Inbox(Stage):
         weighed (FIX-13, D75): its target and every target its comparison's options named."""
         proposal = self.response_state.get("proposal")
         if (self.response_state["status"] != "completed" or not proposal
-                or proposal["action"] == self.connector.catalog.MONITORING or not proposal.get("target")):
+                or option_kinds.changes_nothing(proposal["action"], self.connector.catalog) or not proposal.get("target")):
             return
         flags = list(self.watch.handed) or list(self.watch.analyzed)
         if (proposal["action"], proposal["target"]) not in self.covered:
@@ -223,7 +224,7 @@ class Inbox(Stage):
         approved while the next analysis ran was proposed again) asks nothing; the incident says so."""
         proposal = self.response_state.get("proposal")
         if (self.response_state["status"] != "completed" or not proposal
-                or proposal["action"] == self.connector.catalog.MONITORING or not proposal.get("target")
+                or option_kinds.changes_nothing(proposal["action"], self.connector.catalog) or not proposal.get("target")
                 or not self.holding(proposal["action"], proposal["target"])):
             return False
         words = f"{proposal['action']} -> {proposal['target']} is already in effect, so nothing is asked"
@@ -238,7 +239,7 @@ class Inbox(Stage):
         under the same ID, so the ID a person was shown stays the one to answer (found live)."""
         proposal = self.response_state.get("proposal")
         if (self.response_state["status"] != "completed" or not proposal
-                or proposal["action"] == self.connector.catalog.MONITORING):
+                or option_kinds.changes_nothing(proposal["action"], self.connector.catalog)):
             return
         same = next((entry for entry in self.inbox
                      if (entry["proposal"]["action"], entry["proposal"]["target"], entry["proposal"].get("parameters"))

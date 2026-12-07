@@ -119,7 +119,8 @@ def test_a_routine_report_gets_monitoring_from_trusted_code(kind):
         assert [a["action"] for a in p["alternatives"]] == [
             "restrict_network_flow", "block_one_destination", "disable_account", "activate_backup",
             "isolate_workstation"]
-        assert len(p["observed_comparison"]["candidates"]) == 6
+        assert len(p["observed_comparison"]["candidates"]) == 6 + 4  # OPT-1: and the core's four options
+        assert p["category"] == "observe"
         # SKILL-3: trusted code's own monitoring carries the structured fields too, the text written from them.
         assert p["rationale"]["stops_event_ids"] == [] and p["rationale"]["leaves_open"] == ""
         assert "model was not called" in p["rationale"]["why_this_option"]

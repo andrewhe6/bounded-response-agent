@@ -23,8 +23,9 @@ flowchart LR
 ## What it does
 
 - It compares the options with the evidence, the baseline, the mission and the pinned map.
-- It proposes the **least disruptive** option that stops every suspicious unit, and whose preconditions
-  hold.
+- It proposes the **least disruptive** option that stops every suspicious unit, and whose preconditions hold.
+- Each option has a kind (D82): **observe** (keep monitoring, gather evidence, watch closer, wait) and **escalate**
+  change nothing and run on the pick within the policy's limits; a **control** or a **repair** changes the system.
 - After a rejection, it re-thinks without the options you rejected.
 
 ## The comparison
@@ -131,8 +132,7 @@ target the evidence names. The Policy Gate judges it like any request, and it wa
 
 ## Where to see it
 
-- The dashboard's Proposal card: the option, its impact, the comparison, what it stops and why, why not the others.
-- `bounded-agent requests` and `follow`.
+- The Proposal card (the option and its kind, its impact, the comparison, why); `bounded-agent requests`, `follow`.
 
 ## Code and tests
 

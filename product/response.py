@@ -27,7 +27,7 @@ from product.investigation import (BUDGET_MESSAGE, MAX_TOOL_RESULT_BYTES,
                      model_retry_after,
                      model_refused)
 from product import aliases
-from product import carried, countermeasures, skills, techniques
+from product import carried, countermeasures, option_kinds, skills, techniques
 from product.comparison import less_disruptive_eligible
 from product.timeutil import in_window, timestamp
 # The reply's shape, trusted code's own picks and words, re-thinks and the reply's check are each in a module of
@@ -71,6 +71,9 @@ CONTAIN_FIRST: ContextVar[str | None] = ContextVar("contain_first", default=None
 # belongs to: {"shown": trusted code's view, "read": what the read-only MCP tool returned of it, or None}.
 PRECEDENTS: ContextVar[Callable[[dict[str, Any]], Awaitable[dict[str, Any] | None]] | None] = ContextVar(
     "precedents", default=None)
+# OPT-5: the core options this incident can't take now, each with why (evidence is gathered once per incident), set
+# by the server around the Response run; the model reads it as data, and trusted code refuses such a pick.
+OBSERVE_UNAVAILABLE: ContextVar[dict[str, str] | None] = ContextVar("observe_unavailable", default=None)
 
 
 class ResponseRunner:
@@ -309,6 +312,8 @@ class ResponseRunner:
                                 technique_view, selection.get("steps") or [])) else {}),
                             **({"precedents": precedents} if precedents is not None else {}),
                             "checked_reference_ids": sorted({policy_id, baseline_id}),
+                            # OPT-1: the option's kind, from the registry or the core, never from the model
+                            "category": option_kinds.category(selection["action"], profile.catalog),
                             "approval_required": selection["action"] in policy["approval_required_for"],
                             "mode": mode, "proposal_only": True,
                             # A warning for the operator, not a rejection (C4e).
@@ -389,6 +394,9 @@ class ResponseRunner:
                              | set(comparison["suspicious_request_ids"]))
             plan = APPROVED_PLAN.get()
             rejections = REJECTIONS.get() or []
+            # OPT-1: the core's own options the pinned policy offers, and those this incident can't take now (OPT-5)
+            core = option_kinds.offered(comparison, policy)
+            unavailable = {name: why for name, why in (OBSERVE_UNAVAILABLE.get() or {}).items() if name in core}
             # SPEED-3b: what doesn't change between calls first (the reviewed policy, baseline and records, the exact
             # targets), in a fixed order, and this run's report and evidence last, so the prompt cache serves the prefix.
             prompt = json.dumps({"policy": policy_result, "baseline": baseline_result,
@@ -398,6 +406,8 @@ class ResponseRunner:
                                  **({"saved_options": profile.saved_options}
                                     if getattr(profile, "saved_options", None) else {}),
                                  "task": "Independently review the Investigation report and propose one bounded action."
+                                         + (" Each option has a category: observe and escalate options change "
+                                            "nothing in the system; a control or a repair does." if core else "")
                                          + (" An approved plan's next step is waiting for this analysis: propose it "
                                             "if the fresh evidence still calls for it." if plan else "")
                                          + (" The operator rejected the options under rejections: re-think and "
@@ -405,6 +415,7 @@ class ResponseRunner:
                                             "least disruptive one rejected, preferring a less disruptive one."
                                             if rejections else ""),
                                  **({"approved_plan": plan} if plan else {}),
+                                 **({"options_unavailable_now": unavailable} if unavailable else {}),
                                  **(rethink_view(comparison, rejections) if rejections else {}),
                                  "investigation_report": report_view(report), "environment": context,
                                  "observed_comparison": comparison, "flow_review": flow_review,
@@ -421,7 +432,7 @@ class ResponseRunner:
             previous_id: str | None = None
             seen_call_ids: set[str] = set()
             citation_correction_used = False
-            schema = response_schema(profile)
+            schema = response_schema(profile, core)
             # D66: the skills trusted code picks for this call. Without them no model is called and, as when the
             # model can't be reached, nothing is proposed (D46).
             try:
@@ -492,7 +503,8 @@ class ResponseRunner:
                     selection = _validate_proposal(aliases.show(response.output_text, hidden), events=events,
                                                    references=references, context=context, policy=policy,
                                                    comparison=comparison, profile=profile,
-                                                   excused={item["action"] for item in rejections})
+                                                   excused={item["action"] for item in rejections}, core=core,
+                                                   unavailable=unavailable)
                 except ResponseCitationError as error:
                     reason = str(error)
                     can_retry = (not citation_correction_used and api_rounds < self.settings.max_api_rounds

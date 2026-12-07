@@ -78,6 +78,25 @@ export function listed(proposal) {
   return order.length ? found.sort((one, other) => place(one) - place(other)) : found;
 }
 
+// OPT-1 (pure): an option's kind, as the comparison names it; an older proposal's option is a control unless it is
+// monitoring.
+const KINDS = { observe: 'Observe', control: 'Control', repair: 'Repair', escalate: 'Escalate' };
+export function kindOf(item) {
+  const found = (item || {}).category;
+  if (KINDS[found]) return found;
+  return (item || {}).action === 'continue_monitoring' ? 'observe' : 'control';
+}
+
+// OPT-1 (pure): whether an option changes nothing in the system (observe or escalate): no gate, no grant, no approval.
+export function changesNothing(item) {
+  return ['observe', 'escalate'].includes(kindOf(item));
+}
+
+// OPT-1, OPT-4 (pure): an option's kind and, where the system declares one, its scope, as one line.
+export function kindLine(item) {
+  return KINDS[kindOf(item)] + ((item || {}).scope ? ` · ${item.scope}` : '');
+}
+
 // Z1a (pure): the targets an option may be chosen for, the proposal's own left out; one with an exact target has one.
 export function choices(item, proposal) {
   const named = (item.targets || []).length ? item.targets : [item.target];
@@ -124,7 +143,8 @@ function comparisonTable(proposal, act, choosable) {
   const rows = listed(proposal).map((item) => h('tr', {
     class: item.action === proposal.action ? 'chosen' : null,
   },
-  h('td', null, h('strong', null, actionLabel(item.action)), h('br'), h('small', { class: 'muted mono' }, item.target || 'no target'),
+  h('td', null, h('strong', null, actionLabel(item.action)), ' ', h('span', { class: `chip kind-${kindOf(item)}` }, kindLine(item)),
+    h('br'), h('small', { class: 'muted mono' }, item.target || 'no target'),
     unreviewed(proposal, item.action) ? [h('br'), h('small', { class: 'caution', title: unreviewed(proposal, item.action).flows.join('; ') },
       'May interrupt an unreviewed flow')] : null,
     past(proposal, item.action) ? [h('br'), h('small', { class: past(proposal, item.action).caution ? 'caution' : 'muted' },
@@ -260,11 +280,14 @@ export function proposalDetails(overview, act) {
   if (!proposal) return [];
   const report = overview.analysis && overview.analysis.investigation && overview.analysis.investigation.report;
   const awaiting = waitsForYou(response, proposal);
-  const monitoring = proposal.action === 'continue_monitoring';
+  const monitoring = changesNothing(proposal);
   const candidate = (proposal.observed_comparison.candidates || []).find((item) => item.action === proposal.action) || {};
-  const eligible = (item) => choices(item, proposal).length > 0 && item.action !== 'continue_monitoring' && item.preconditions_hold
+  const eligible = (item) => choices(item, proposal).length > 0 && !changesNothing(item) && item.preconditions_hold
     && item.executable && response.status === 'completed' && !response.operator_choice;
   return [
+    h('p', { class: 'muted' }, h('span', { class: `chip kind-${kindOf(proposal)}` }, kindLine({ ...candidate, ...proposal })), ' ',
+      changesNothing(proposal) ? 'Changes nothing in the system.' : kindOf(proposal) === 'repair'
+        ? 'Brings a failed service back; it has no undo.' : 'Changes the system; it has an undo unless marked otherwise.'),
     monitoring ? null : gateNotice(proposal.gate),
     (proposal.steps || []).length > 1 ? h('div', { class: 'notice info' },
       proposal.option === 'own' ? (proposal.derived_plan

@@ -72,6 +72,7 @@ missing. Two rules shape the layout:
 | `response.py` | The Response agent: its run, its model calls and its tools |
 | `response_shape.py` | What a Response agent's reply may hold, and its schema |
 | `response_options.py` | The options trusted code writes itself: its own pick (D46), monitoring, and each option's words |
+| `option_kinds.py` | Each option's kind (observe, control, repair, escalate) and the core's own options, offered as the policy lists them (OPT-1) |
 | `response_rethink.py` | A re-think after a rejection: what it is shown, and the picks trusted code refuses |
 | `response_check.py` | The check of a reply: its fields, citations, and an own option's steps |
 | `gate.py` | The Policy Gate |

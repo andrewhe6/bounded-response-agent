@@ -105,7 +105,7 @@ def test_registry_is_plain_data_without_io():
     imported = {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
     imported |= {node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
     # The kinds bounded autonomy allows (decision D23) are the core's constant, a pure import.
-    assert imported == {"__future__", "dataclasses", "product.autonomy"}
+    assert imported == {"__future__", "dataclasses", "product", "product.autonomy"}  # OPT-1: product.option_kinds
     with pytest.raises(AttributeError):
         actions.REGISTRY["block_one_destination"].executable = False  # frozen
 

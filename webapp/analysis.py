@@ -21,6 +21,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from product import autonomy, response, flowgraph, flowmap, investigation, timing
+from product import option_kinds
 from product import steps as agent_steps
 from product import watch as watch_loop
 from product.approvals import approvals
@@ -268,7 +269,7 @@ class Analysis(Stage):
             found: dict[str, Any] = {}
             for item in comparison.get("candidates") or []:
                 action = item.get("action")
-                if type(action) is not str or action == self.connector.catalog.MONITORING:
+                if type(action) is not str or option_kinds.changes_nothing(action, self.connector.catalog):
                     continue
                 target = item.get("target") or next(iter(item.get("targets") or []), "")
                 verdict = self.judge_now({"action": action, "target": target, "parameters": item.get("parameters") or {},

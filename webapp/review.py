@@ -25,6 +25,7 @@ from starlette.responses import JSONResponse
 import asyncio
 
 from product import decision_history
+from product import option_kinds
 from product import response as response_module
 from product.approvals import approvals
 from product.comparison import less_disruptive_eligible
@@ -87,7 +88,8 @@ class Review(Stage):
                 "rationale": rationale_by_code(candidate, reason, events=candidate["supporting_event_ids"][-6:]),
                 "mission_impact": f"{candidate['mission_disruption']} Affected functions: {affected or 'none'}."[:1000],
                 "other_options": options_by_code(comparison, candidate["action"],
-                                                 [item["action"] for item in comparison["candidates"]]),
+                                                 [item["action"] for item in comparison["candidates"]
+                                                  if not option_kinds.core(item["action"])]),
                 "open_questions": questions_by_code(comparison, "No model weighed this option: trusted code built "
                                                                 "it from the comparison."),
                 "event_ids": support,
@@ -111,7 +113,7 @@ class Review(Stage):
         there is none, Bounded Response's own recommendation once more; rejecting that ends it. An action
         the operator chose themselves is never suggested back to them. No model is called.
         """
-        if (proposal.get("mode") != self.connector.id or proposal["action"] == self.connector.catalog.MONITORING
+        if (proposal.get("mode") != self.connector.id or option_kinds.changes_nothing(proposal["action"], self.connector.catalog)
                 or proposal.get("after_rejection") == "resuggested" or self.proposal_evidence is None):
             return None
         comparison = proposal["observed_comparison"]
@@ -180,7 +182,7 @@ class Review(Stage):
                 if self.proposal_evidence is not None else {}
             # A targeted option may be aimed at any target the evidence names for it.
             named = (candidate or {}).get("targets") or [(candidate or {}).get("target")]
-            if (candidate is None or data["action"] == self.connector.catalog.MONITORING
+            if (candidate is None or option_kinds.changes_nothing(data["action"], self.connector.catalog)
                     or (data["action"], data["target"]) == (proposal["action"], proposal["target"])
                     or data["target"] not in named or not candidate["preconditions_hold"]
                     or not candidate["executable"] or policy.get("status") != "ok"
@@ -290,7 +292,7 @@ class Review(Stage):
             return JSONResponse({"error": "Proposal expired or evidence changed.", "changed": True}, status_code=409)
         choice = data["choice"]
         # Only a registered control gets a grant; monitoring is acknowledged without one.
-        control_approval = choice == "approve" and proposal["action"] != self.connector.catalog.MONITORING
+        control_approval = choice == "approve" and not option_kinds.changes_nothing(proposal["action"], self.connector.catalog)
         refusal = self.write_refusal() if control_approval else None
         if refusal is not None:
             return JSONResponse({"error": refusal}, status_code=409)
@@ -402,7 +404,7 @@ class Review(Stage):
 
     def answer_rejection(self, proposal: dict[str, Any], reason: str | None = None) -> None:
         """Answer a rejected proposal, under review_lock: re-think, stop proposing, or the fixed order."""
-        if proposal["action"] == self.connector.catalog.MONITORING:
+        if option_kinds.changes_nothing(proposal["action"], self.connector.catalog):
             return  # nothing was proposed to change, so there is nothing to step down from
         held = self.incident_rejections()
         rejections = held["rejections"]

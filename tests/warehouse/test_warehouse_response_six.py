@@ -49,7 +49,8 @@ def test_model_sees_six_actions_their_targets_and_the_candidates():
         assert schema["action"]["enum"] == SIX and schema["other_options"]["items"]["properties"]["action"]["enum"] == SIX
         prompt = json.loads(request["input"])
         assert prompt["exact_targets"] == {name: actions.REGISTRY[name].target for name in SIX}
-        assert [item["action"] for item in prompt["observed_comparison"]["candidates"]] == SIX
+        assert [item["action"] for item in prompt["observed_comparison"]["candidates"]
+                if item["category"] in ("control", "repair") or item["action"] == "continue_monitoring"] == SIX
         assert "all six" in request["instructions"] and "rule C12" in request["instructions"]
         dependencies = prompt["environment"]["mission_dependencies"]
         assert [item["id"] for item in dependencies] == ["DEP-WH-ORDER-INTAKE", "DEP-WH-ARCHIVE-RECON", "DEP-WH-REPORTING", "DEP-WH-LABEL-SYNC"]

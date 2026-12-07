@@ -82,6 +82,7 @@ line for each decision in force.
 - [0012](decisions/0012-trust.md): operators and their roles, signed releases, and a bill of materials
 - [0013](decisions/0013-real-systems.md): proposed: a real system's owner's consent, the authority it earns, and its data redacted
 - [0014](decisions/0014-real-targets.md): proposed: each kind of real target (own Compose apps, Linux hosts, remote Docker hosts, Kubernetes)
+- [0015](decisions/0015-more-options.md): proposed: container-level controls, flow rate limits that may run automatically, and the choices that change nothing
 
 [CHECKLIST.md](../CHECKLIST.md) is the plan: open work only, by priority.
 

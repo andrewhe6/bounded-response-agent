@@ -153,7 +153,7 @@ Decision D31. Every new action gets a reviewed tier, an exact target, a reversal
 preconditions and verification, and needs approval unless a later decision lets its kind run automatically (D23,
 D33).
 
-- [ ] **OPT-1 Option kinds in the core.** The comparison, the policy, the Response agent's schema, the Proposal card and the model's instructions take options of four kinds: observe (continue monitoring, gather evidence, watch closer, wait), control, repair and escalate. An option may carry a scope and a duration. Its tier comes from the reviewed policy, never from the model.
+- [x] **OPT-1 Option kinds in the core.** The comparison, the policy, the Response agent's schema, the Proposal card and the model's instructions take options of four kinds: observe (continue monitoring, gather evidence, watch closer, wait), control, repair and escalate. An option may carry a scope and a duration. Its tier comes from the reviewed policy, never from the model. Built: `product/option_kinds.py`, [decision D82](docs/decisions/0015-more-options.md).
 - [ ] **OPT-2 More lab controls.**
   - [ ] **OPT-2a Warehouse.** Repo bounded-response-docker. New controls with their reversals, for example rate-limiting one flow, quarantining one export and ending one account's sessions: the contract first, then control events, the `/controls` readback, a probe, the console and a `verify.py` group, in a MINOR release.
   - [ ] **OPT-2b Portal.** Repo bounded-response-docker. The same, for example rotating one API key instead of revoking it and rate-limiting the partner sync, in a MINOR release.

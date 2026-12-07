@@ -7,7 +7,7 @@ import re
 from typing import Any
 
 from product.model_calls import MAX_MODEL_JSON_BYTES, _json_object
-from product import techniques
+from product import option_kinds, techniques
 from product.response_shape import (ANOMALY_ID_RE, captured_anomalies, FIELDS, LEAVES_OPEN_MAX, MAX_QUESTIONS,
                                     MAX_RECOMMENDATIONS, MAX_STEPS, MAX_STOPS_CITED, MISSION_IMPACT_MAX_CHARS,
                                     OPERATION, OPTION_TEXT_MAX, OPTIONAL_FIELDS, QUESTION_MAX, RATIONALE_KEYS,
@@ -20,12 +20,27 @@ def _target_ok(catalog: Any, action: str, target: str) -> bool:
     return check(action, target) if check is not None else target == catalog.REGISTRY[action].target
 
 
-def _targeting(proposal: dict[str, Any], candidate: dict[str, Any], profile: Any) -> None:
+def _core_values(proposal: dict[str, Any], values: dict[str, Any], duration: Any, policy: Any) -> None:
+    """OPT-5: a core option takes no target and no parameters; watch closer and a wait take a duration within the
+    pinned policy's limits (its usual one when left out); gathering evidence and escalation take none."""
+    if values or proposal["target"] != "":
+        raise ResponsePolicyError(f"{proposal['action']} takes no target or parameters.")
+    proposal["parameters"] = {}
+    bounds = option_kinds.limits(policy, proposal["action"]) or {}
+    if "max_seconds" not in bounds:
+        if duration is not None:
+            raise ResponsePolicyError(f"{proposal['action']} takes no duration.")
+        proposal["duration_seconds"] = None
+    elif duration is None:
+        proposal["duration_seconds"] = bounds["default_seconds"]
+    elif type(duration) is not int or not 60 <= duration <= bounds["max_seconds"]:
+        raise ResponsePolicyError(f"{proposal['action']} lasts 60 to {bounds['max_seconds']} seconds.")
+
+
+def _targeting(proposal: dict[str, Any], candidate: dict[str, Any], profile: Any, policy: Any = None) -> None:
     """A targeted action's target is one the evidence names for it (Q11), and its parameters and
     duration are its own, or its usual ones when left out; an action with an exact target takes
     neither. The policy gate judges the values after (product/gate.py)."""
-    entry = profile.catalog.REGISTRY[proposal["action"]]
-    targeting = getattr(entry, "targeting", None)
     given, duration = proposal["parameters"], proposal["duration_seconds"]
     if (type(given) is not list or len(given) > 4
             or any(type(item) is not dict or set(item) != {"name", "value"} or type(item["name"]) is not str
@@ -33,6 +48,10 @@ def _targeting(proposal: dict[str, Any], candidate: dict[str, Any], profile: Any
             or len({item["name"] for item in given}) != len(given)):
         raise ValueError("Response parameters must be a list of distinct {name, value} integers.")
     values = {item["name"]: item["value"] for item in given}
+    if option_kinds.core(proposal["action"]):
+        _core_values(proposal, values, duration, policy)
+        return
+    targeting = getattr(profile.catalog.REGISTRY[proposal["action"]], "targeting", None)
     if proposal["action"] == profile.monitoring_action:
         # Monitoring changes nothing: stray values the model gives it are dropped (found live, Q16).
         proposal["parameters"], proposal["duration_seconds"] = {}, None
@@ -110,7 +129,7 @@ def _own_option(proposal: dict[str, Any], comparison: dict[str, Any], profile: A
         if saved is None:
             raise ResponsePolicyError("A listed option with steps is one of the saved options; an option the Response agent "
                                       "makes itself is `own`.")
-    if proposal["action"] == profile.monitoring_action or not 1 <= len(steps) <= MAX_STEPS:
+    if option_kinds.changes_nothing(proposal["action"], profile.catalog) or not 1 <= len(steps) <= MAX_STEPS:
         raise ResponsePolicyError(f"An own option is 1 to {MAX_STEPS} steps of control, the first the proposal itself.")
     candidates = {item["action"]: item for item in comparison["candidates"]}
     checked = []
@@ -120,7 +139,7 @@ def _own_option(proposal: dict[str, Any], comparison: dict[str, Any], profile: A
                 or type(step["operation"]) is not str or type(step["target"]) is not str or step["when"] not in WHEN):
             raise ValueError("A Response step names its operation, target, parameters, duration, when and within.")
         operation, entry = step["operation"], profile.catalog.forward(step["operation"])
-        if entry is None or getattr(entry, "repair", False) or operation == profile.monitoring_action:
+        if entry is None or getattr(entry, "repair", False) or option_kinds.changes_nothing(operation, profile.catalog):
             raise ResponsePolicyError(f"{operation} isn't an operation this system declares: put it in "
                                       "recommendations for the operator, never in a step.")
         targeted = getattr(entry, "targeting", None) is not None
@@ -175,7 +194,10 @@ def _strings(value: Any, *, minimum: int = 0, maximum: int = 12) -> bool:
 def _validate_proposal(raw: str, *, events: list[dict[str, Any]], references: set[str],
                        context: dict[str, Any], policy: dict[str, Any],
                        comparison: dict[str, Any], profile: Any,
-                       excused: frozenset[str] | set[str] = frozenset()) -> dict[str, Any]:
+                       excused: frozenset[str] | set[str] = frozenset(), core: Any = (),
+                       unavailable: Any = None) -> dict[str, Any]:
+    """A reply checked, field by field. `core` names the core's own options the pinned policy offers on this comparison
+    (OPT-1), and `unavailable` those the incident can't take now, with why (OPT-5: evidence already gathered once)."""
     proposal = _json_object(raw, MAX_MODEL_JSON_BYTES)
     if not set(FIELDS) - OPTIONAL_FIELDS <= set(proposal) <= set(FIELDS):
         raise ValueError("The Response proposal has missing or unknown fields.")
@@ -190,20 +212,28 @@ def _validate_proposal(raw: str, *, events: list[dict[str, Any]], references: se
     why = proposal["why_more_disruptive"]
     if why is not None and (type(why) is not str or len(why) > WHY_MAX_CHARS):
         raise ValueError(f"Response why_more_disruptive is null or text of at most {WHY_MAX_CHARS} characters.")
-    names, system = profile.actions, profile.mode
+    names, system = (*profile.actions, *(name for name in core if name not in profile.actions)), profile.mode
     action = proposal["action"]
     if type(action) is not str or action not in names or action not in policy["allowed_actions"]:
         raise ResponsePolicyError("The recommended action is not policy-allowed.")
-    if (action != profile.monitoring_action and action not in policy["approval_required_for"]):
-        raise ResponsePolicyError("Containment lacks an approval requirement in policy.")
-    # The connector's own rules for an action (its profile's `refuse_action`).
-    refusal = profile.refuse_action(action, comparison)
-    if refusal:
-        raise ResponsePolicyError(refusal)
-    # Actions come from the registry: registered, policy-allowed and executable.
-    refusal = profile.catalog.selectable(action, policy)
-    if refusal:
-        raise ResponsePolicyError(refusal)
+    if option_kinds.core(action):
+        # OPT-5: an observe option or escalation changes nothing in the system and never needs approval; the incident
+        # may not take it again (evidence is gathered once)
+        if action in (policy.get("approval_required_for") or []) or not option_kinds.policy_ok(policy):
+            raise ResponsePolicyError("The core options lack their limits in policy.")
+        if (unavailable or {}).get(action):
+            raise ResponsePolicyError(f"{action} isn't available now: {unavailable[action]}")
+    else:
+        if (action != profile.monitoring_action and action not in policy["approval_required_for"]):
+            raise ResponsePolicyError("Containment lacks an approval requirement in policy.")
+        # The connector's own rules for an action (its profile's `refuse_action`).
+        refusal = profile.refuse_action(action, comparison)
+        if refusal:
+            raise ResponsePolicyError(refusal)
+        # Actions come from the registry: registered, policy-allowed and executable.
+        refusal = profile.catalog.selectable(action, policy)
+        if refusal:
+            raise ResponsePolicyError(refusal)
     candidate = next(item for item in comparison["candidates"] if item["action"] == action)
     if not candidate["preconditions_hold"]:
         failed = ", ".join(candidate["failed_preconditions"])
@@ -215,8 +245,8 @@ def _validate_proposal(raw: str, *, events: list[dict[str, Any]], references: se
     if proposal["plan_next"] is not None and proposal["plan_next"] != candidate.get("enables"):
         raise ResponsePolicyError(profile.plan_next_rule)
     target = proposal["target"]
-    _targeting(proposal, candidate, profile)
-    if type(target) is not str or not _target_ok(profile.catalog, action, target):
+    _targeting(proposal, candidate, profile, policy)
+    if type(target) is not str or not (option_kinds.core(action) or _target_ok(profile.catalog, action, target)):
         raise ResponsePolicyError("The action target is outside the synthetic policy scope.")
     _own_option(proposal, comparison, profile)
     value = proposal["mission_impact"]
@@ -253,11 +283,11 @@ def _validate_proposal(raw: str, *, events: list[dict[str, Any]], references: se
     if (type(others) is not list or compared is None or len(compared) != len(others)
             or any(set(item) != {"action", "would_stop", "why_not"} or not _text(item["would_stop"], 1, OPTION_TEXT_MAX)
                    or not _text(item["why_not"], 1, OPTION_TEXT_MAX) for item in others)
-            or not set(names) - {action} - set(excused) <= compared <= set(names) - {action}):
+            or not set(profile.actions) - {action} - set(excused) <= compared <= set(names) - {action}):
         raise ResponseComparisonError("The proposal did not compare the other allowed actions: list each other "
                                       f"allowed action once in other_options, each with what it would stop and why "
                                       f"not ({OPTION_TEXT_MAX} characters each): "
-                                      f"{', '.join(sorted(set(names) - {action}))}.")
+                                      f"{', '.join(sorted(set(profile.actions) - {action}))}.")
     event_ids = proposal["event_ids"]
     if type(event_ids) is not list:
         raise ResponseCitationError("Response event_ids must be a list of event ID strings.")

@@ -99,6 +99,8 @@ An instance runs one loop. Each part of it is a **stage**.
 | **report** | What the Investigation agent writes. |
 | **comparison** | Trusted code's account of every option: what it would stop, and what it would cost. |
 | **option** | One choice in the comparison. |
+| **kind** (of an option) | What an option is, from the registry or the core, never the model: **observe** (continued monitoring, gather evidence, watch closer, wait with a deadline), **control**, **repair** or **escalate**. An observe option or escalation changes nothing in the system (D82). |
+| **scope** | How much one control covers, where a system offers the same control at more than one (one flow, a whole destination). The comparison lists the narrowest first. |
 | **proposal** | The option the Response agent picks. |
 | **recommendation** | An option no connector can send. It is saved for you, and never sent. |
 | **plan**, **step** | Two or more options applied in order; each one is a step. |

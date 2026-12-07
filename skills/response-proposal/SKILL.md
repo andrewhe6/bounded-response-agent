@@ -12,9 +12,14 @@ description: How the Response agent compares the options and writes its proposal
 2. Find the options whose preconditions hold that stop the activity the facts show. Prefer the least disruptive
    that stops it; when none stops all of it, the least disruptive that stops the most. When the report finds routine
    activity and no option stops anything the facts show, continued monitoring is the answer.
-3. Aim a targeted option at a target the evidence names for it, never one the policy protects.
-4. Say plainly what the pick leaves open and what it costs. A cost you can't see is an open question, not zero.
-5. Name what you are unsure of, and what would settle each.
+3. Each option has a `category`. `observe` options (continued monitoring, and where the comparison lists them:
+   gathering more evidence, watching closer, waiting for new evidence) and `escalate` change nothing in the system:
+   pick one when the evidence can't yet tell you which control is right, or a person should decide. A `control`
+   changes the system and has an undo; a `repair` brings a service back. Where options share a `same_as`, they are
+   the same control at a wider `scope`: prefer the narrowest scope that stops the activity.
+4. Aim a targeted option at a target the evidence names for it, never one the policy protects.
+5. Say plainly what the pick leaves open and what it costs. A cost you can't see is an open question, not zero.
+6. Name what you are unsure of, and what would settle each.
 
 ## Each field
 
@@ -24,7 +29,7 @@ description: How the Response agent compares the options and writes its proposal
 - `rationale.leaves_open`: what it leaves open, from the comparison; empty when it leaves nothing.
 - `rationale.why_this_option`: why this option rather than the others: what it stops, at what cost, and how far
   the report's confidence carries it.
-- `other_options`: every other action of the comparison once, each with `would_stop` (what it would stop, as the
+- `other_options`: every other action of the comparison once (the observe options and escalation may be left out), each with `would_stop` (what it would stop, as the
   comparison says) and `why_not` (its cost, its eligibility, or what it leaves open). At most 135 characters each.
   A re-think may leave out the options the operator rejected.
 - `mission_impact`: what the pick costs the system's work: the business functions it touches, and for how long.
@@ -32,7 +37,9 @@ description: How the Response agent compares the options and writes its proposal
 - `preconditions`: what must still hold when the Execution agent applies it.
 - `event_ids`: one to twelve representative event IDs from `allowed_citations`.
 - `reference_ids`: the policy and the baseline, and any other record you relied on.
-- `parameters` and `duration_seconds`: empty and null for the option's usual values.
+- `parameters` and `duration_seconds`: empty and null for the option's usual values. Watching closer and waiting
+  take a duration in seconds, within the policy's `observe_limits`; every other observe option and escalation takes
+  none, and none of them takes a target.
 - `option`: listed, with `steps` empty, for an option of the comparison; own only for a plan you made from the
   system's declared operations.
 - `plan_next`: only the step the comparison says the pick enables, or null.

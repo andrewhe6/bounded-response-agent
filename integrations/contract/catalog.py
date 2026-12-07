@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from contract_kit.system import FORMATS
+from product import option_kinds
 from integrations.contract.manifest import AUTONOMY_KINDS, MONITORING, Manifest
 
 
@@ -91,12 +92,14 @@ class Catalog:
     def policy_covers(self, policy: Any) -> bool:
         """The reviewed policy and the registry agree: every policy action is registered, a reversal
         comes with its action, monitoring is allowed, everything else needs approval, and nothing
-        executable lies outside the policy."""
-        if type(policy) is not dict:
+        executable lies outside the policy. The core's own options (OPT-5) may be listed too, never needing
+        approval, each with its limits."""
+        if type(policy) is not dict or not option_kinds.policy_ok(policy):
             return False
         allowed, approval = policy.get("allowed_actions"), policy.get("approval_required_for")
         if type(allowed) is not list or type(approval) is not list:
             return False
+        allowed = [name for name in allowed if name not in option_kinds.CORE]
         if not set(allowed) <= set(self.REGISTRY) or MONITORING not in allowed:
             return False
         if set(allowed) - {MONITORING} != set(approval) - {MONITORING} or MONITORING in approval:

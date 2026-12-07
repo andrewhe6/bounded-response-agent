@@ -110,7 +110,8 @@ def test_the_comparison_aims_each_targeted_action_at_what_the_evidence_names(tmp
                "controls": evidence.controls, "mission_dependencies": [], "anomalies": evidence.anomalies}
     checked = env.connector.comparison(evidence.data["events"], env.connector.reviewed_baseline(), context)
     by_action = {item["action"]: item for item in checked["candidates"]}
-    assert set(by_action) == {"continue_monitoring", "rate_limit_logins", "disable_account"}
+    assert set(by_action) == {"continue_monitoring", "rate_limit_logins", "disable_account",
+                              "gather_evidence", "watch_closer", "wait_for_evidence", "escalate"}  # OPT-1
     limit = by_action["rate_limit_logins"]
     assert (limit["target"], limit["targets"], limit["parameters"], limit["duration_seconds"]) == (
         ATTACKER, [ATTACKER], {"per_minute": 3}, 300)

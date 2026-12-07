@@ -153,8 +153,10 @@ def test_proposal_json_carries_what_the_table_shows(review):
     proposal = browser.get("/api/response").json()["proposal"]
     assert proposal["less_disruptive_eligible"] == ["restrict_network_flow"]
     candidates = proposal["observed_comparison"]["candidates"]
-    assert [c["action"] for c in candidates] == ["continue_monitoring", "restrict_network_flow",
+    assert [c["action"] for c in candidates] == ["continue_monitoring", "gather_evidence", "watch_closer",
+        "wait_for_evidence", "escalate", "restrict_network_flow",
         "block_one_destination", "disable_account", "activate_backup", "isolate_workstation"]
+    assert [c["category"] for c in candidates] == ["observe"] * 4 + ["escalate"] + ["control"] * 5  # OPT-1
     for candidate in candidates:
         assert {"target", "disruption_rank", "would_stop_observed_activity", "affected_functions",
                 "mission_requirement_met", "preconditions_hold", "failed_preconditions", "executable",

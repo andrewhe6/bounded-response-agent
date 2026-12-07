@@ -62,11 +62,13 @@ def captured_anomalies(context: dict[str, Any]) -> set[str]:
             if type(item) is dict and type(item.get("anomaly_id")) is str}
 
 
-def response_schema(profile: Any) -> dict[str, Any]:
-    """The proposal's JSON schema for one connector: its comparable actions (C4e), and the next steps
-    a two-step plan may name (M3d), which the comparison must also say are enabled."""
+def response_schema(profile: Any, core: Any = ()) -> dict[str, Any]:
+    """The proposal's JSON schema for one connector: its comparable actions (C4e), the core's own options the pinned
+    policy offers (`core`, OPT-1), and the next steps a two-step plan may name (M3d), which the comparison must also
+    say are enabled."""
+    names = [*profile.actions, *(name for name in core if name not in profile.actions)]
     other = {"type": "object", "additionalProperties": False,
-             "properties": {"action": {"type": "string", "enum": list(profile.actions)},
+             "properties": {"action": {"type": "string", "enum": names},
                             "would_stop": {"type": "string", "description": "What this option would stop."},
                             "why_not": {"type": "string", "description": "Why it wasn't picked."}},
              "required": ["action", "would_stop", "why_not"]}
@@ -86,7 +88,7 @@ def response_schema(profile: Any) -> dict[str, Any]:
                 "required": ["question", "settled_by"]}
     return {"type": "object", "additionalProperties": False,
             "properties": {
-                "action": {"type": "string", "enum": list(profile.actions)},
+                "action": {"type": "string", "enum": names},
                 "target": {"type": "string"},
                 "rationale": rationale,
                 "other_options": {"type": "array", "items": other},
