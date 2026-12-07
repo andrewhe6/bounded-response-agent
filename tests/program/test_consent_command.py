@@ -82,6 +82,7 @@ def recorded_real(days_ago: float = 8, name: str = "shop") -> systems.Attached:
 def pinned(monkeypatch):
     monkeypatch.setattr(detach, "pin_state", lambda record: "pinned in the local lock")
     monkeypatch.setattr(consent_command, "_actions", lambda record: ACTIONS)
+    monkeypatch.setattr(consent_command, "drilled", lambda record, picked, copy, now=None: [])
 
 
 def no_trends(system, days, say):
@@ -104,7 +105,8 @@ def test_the_review_opens_after_the_observation_period_with_its_manifest_pinned_
     with pytest.raises(ValueError, match="Not an action of shop"):
         consent_command.review_step(record, asker(flags_reviewed=True, changes="block_everything"), said.append,
                                     trends=no_trends)
-    assert consent_command.review_step(record, asker(flags_reviewed=True, changes="rate_limit_logins", owner_agrees=True),
+    assert consent_command.review_step(record, asker(flags_reviewed=True, changes="rate_limit_logins",
+                                                     drill_system="shop_copy", owner_agrees=True),
                                        said.append, trends=no_trends) == 0
     assert "  (the trends of 9 days)" in said
     step = entry()["steps"][-1]
@@ -117,7 +119,8 @@ def test_a_kind_is_opted_in_only_after_the_review_and_only_for_an_agreed_action_
     record, said = recorded_real(), []
     assert consent_command.automatic_step(record, "rate_limit", asker(owner_agrees=True), said.append) == 1
     assert "isn't reviewed yet" in said[-1]
-    consent_command.review_step(record, asker(flags_reviewed=True, changes="rate_limit_logins", owner_agrees=True),
+    consent_command.review_step(record, asker(flags_reviewed=True, changes="rate_limit_logins",
+                                              drill_system="shop_copy", owner_agrees=True),
                                 said.append, trends=no_trends)
     assert consent_command.automatic_step(record, "isolate_host", asker(owner_agrees=True), said.append) == 1
     assert consent_command.automatic_step(record, "restrict_flow", asker(owner_agrees=True), said.append) == 1
@@ -159,3 +162,54 @@ def test_attach_takes_synthetic_or_real_from_its_options():
     assert cli.asker_for(args).answers["system_data"] == "real"
     with pytest.raises(SystemExit):
         cli.parser().parse_args(["attach", "shop", "--real", "--synthetic"])
+
+
+def history_of(system: str, *records: dict) -> None:
+    import json
+    import sqlite3
+    from contextlib import closing
+
+    from bounded_agent import agents
+    folder = agents.runtime(system)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "agent.sqlite3").unlink(missing_ok=True)
+    with closing(sqlite3.connect(folder / "agent.sqlite3")) as db:
+        db.execute("CREATE TABLE decisions (decision_id TEXT, created_at TEXT, record TEXT)")
+        for number, item in enumerate(records):
+            db.execute("INSERT INTO decisions VALUES (?, ?, ?)", (f"DEC-{number}", f"2026-12-0{number + 1}T00:00:00Z",
+                                                                  json.dumps(item)))
+        db.commit()
+
+
+def test_an_agreed_action_counts_only_once_it_was_drilled_on_a_synthetic_copy(home, monkeypatch):
+    real = recorded_real()
+    copy = attached("shop_copy")
+    monkeypatch.setattr(consent_command, "_actions", lambda record: ACTIONS)
+    assert consent_command.drilled(real, ["rate_limit_logins"], "shop") == ["shop isn't another attached system"]
+    assert "isn't recorded as synthetic" in consent_command.drilled(real, ["rate_limit_logins"], "shop_copy")[0]
+    consent_command.ask(copy, asker(system_data="synthetic"), lambda text: None)
+    assert "has no rate_limit_logins applied" in consent_command.drilled(real, ["rate_limit_logins"], "shop_copy")[0]
+    applied = {"action": "rate_limit_logins", "outcome": {"status": "verified", "at": "2026-12-01T00:00:00+00:00"}}
+    history_of("shop_copy", applied, {**applied, "outcome": {**applied["outcome"], "ends_at": "nonsense"}},
+               {**applied, "action": "disable_account", "undo": {"status": "restored"}})
+    assert consent_command.drilled(real, ["rate_limit_logins"], "shop_copy")  # applied, but never lifted
+    history_of("shop_copy", {**applied, "outcome": {**applied["outcome"], "ends_at": "2026-12-01T00:05:00+00:00"}})
+    assert consent_command.drilled(real, ["rate_limit_logins"], "shop_copy") == []  # ended by its own clock
+    history_of("shop_copy", {**applied, "undo": {"status": "restored"}})
+    assert consent_command.drilled(real, ["rate_limit_logins"], "shop_copy") == []  # undone
+    monkeypatch.setattr(consent_command, "_actions", lambda record: ACTIONS if record.system == "shop" else ACTIONS[1:])
+    assert "doesn't declare rate_limit_logins" in consent_command.drilled(real, ["rate_limit_logins"], "shop_copy")[0]
+
+
+def test_a_review_that_agrees_to_a_change_without_a_drill_records_nothing(home, monkeypatch):
+    monkeypatch.setattr(detach, "pin_state", lambda record: "pinned in the local lock")
+    monkeypatch.setattr(consent_command, "_actions", lambda record: ACTIONS)
+    record, said = recorded_real(), []
+    assert consent_command.review_step(record, asker(flags_reviewed=True, changes="rate_limit_logins",
+                                                     drill_system="nowhere", owner_agrees=True),
+                                       said.append, trends=no_trends) == 1
+    assert said[-1].startswith("Nothing was recorded. Drill each action") and len(entry()["steps"]) == 1
+    # and a review that agrees to nothing needs no drill
+    assert consent_command.review_step(record, asker(flags_reviewed=True, changes="none"), said.append,
+                                       trends=no_trends) == 0
+    assert "drill" not in entry()["steps"][-1]

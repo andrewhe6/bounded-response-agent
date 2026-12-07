@@ -17,6 +17,7 @@ Each file keeps the words of its time. A task that would cross a decision stops 
 | [0010](0010-fix-gaps.md) | The FIX gaps: what a joined flag owes the person (D75) |
 | [0011](0011-everyday-use.md) | Everyday use: recipes and expected flags (D76) |
 | [0013](0013-real-systems.md) | Real systems' safeguards: consent, earned authority and real data (D78), proposed |
+| [0014](0014-real-targets.md) | Real systems, target by target (D79), proposed |
 
 D1–D13 have their full text in [revision 7's checklist][rev7-decisions].
 
@@ -178,5 +179,16 @@ Full text: [0013](0013-real-systems.md).
   observes only for seven days, then needs approval for the actions its owner agreed to after a review, and runs a
   kind automatically only after its own opt-in, under limits stricter than any shipped policy; its evidence reaches a
   hosted model aliased and redacted, and a report or an export redacted.
+
+## Real systems, target by target (2026-12-06)
+
+Full text: [0014](0014-real-targets.md).
+
+- **D79. One shape per target, the same boundary for all.** *Proposed; accepted when Person A merges REAL-2 to
+  REAL-6.* Amends D58: a real Compose app's review names a copy with synthetic data each agreed action was drilled
+  on, and a control the app dropped is named, never resent; a Linux host through a helper on loopback with one
+  nftables set and its own identity, never a shell; a remote Docker host through an instance on the host itself,
+  reached through an SSH tunnel (D26 unchanged); Kubernetes through an in-cluster helper with a least-privilege Role in
+  one namespace.
 
 [rev7-decisions]: https://github.com/andrewhe6/bounded-response-agent/blob/053760a535d6e67d204eb9e0458b2e7701b3d830/CHECKLIST.md#decisions-already-made-2026-11-09

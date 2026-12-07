@@ -57,6 +57,20 @@ recorded step at a time, each with its owner's agreement, and the mode in force 
 - A real system's evidence reaches a hosted model aliased and redacted, and its reports and exports are redacted
   ([what the model sees](../reference/model-inputs.md)).
 
+### Each kind of real system
+
+Every kind takes the same steps (D79, [the real-systems guide](../guides/real-systems.md)). Before its review can agree
+to an action, that action ran on a copy with synthetic data, attached as its own system with the same actions, and
+was undone or ended there (the *drill*); the review names the copy. A control the system no longer shows in effect,
+when nothing lifted it, is named on the incident and counted as not in effect, never applied again by itself.
+
+| Kind | What Bounded Response reaches | What it may change | Its drill |
+| --- | --- | --- | --- |
+| Your own Compose app on this computer | The app's contract or the adapter attach generates | The actions its manifest declares and its owner agreed to | A copy of the project with synthetic data |
+| A Linux host without containers | The host helper on its loopback, with the instance on the host | One client refused for a while through one nftables set; never an address in session, protected or special | A disposable virtual machine |
+| A remote Docker host | The instance installed on the host, its pages through an SSH tunnel; never a remote engine | As for a Compose app, on the host | A virtual machine with a lab system |
+| Kubernetes | The helper in one namespace, through `kubectl port-forward` | One listed workload isolated by a NetworkPolicy for a while, one listed deployment scaled to zero, each with its undo | A local cluster (kind) |
+
 ## Disabled
 
 `bounded-agent disable <system>` (or Disable on the dashboard or the hub) stops an instance in place: no
@@ -125,8 +139,10 @@ These hold in every mode:
 | Disable and enable | `webapp/pause.py`, `bounded_agent/pausing.py` |
 | Grants | `product/grants.py` |
 | A system's standing | `product/consent.py`, `bounded_agent/consent_command.py` |
+| A control the system dropped | `product/watch_scan.py` |
+| The helpers for a host and a namespace | `templates/host/host_helper.py`, `templates/kubernetes/k8s_helper.py` |
 | Threats and their tests | [threat-model.md](../reference/threat-model.md) |
-| Tests | `tests/core/test_autonomy.py`, `tests/webapp/test_pause.py`, `tests/program/test_agents_per_system.py`, `tests/core/test_consent.py`, `tests/webapp/test_real_standing.py` |
+| Tests | `tests/core/test_autonomy.py`, `tests/webapp/test_pause.py`, `tests/program/test_agents_per_system.py`, `tests/core/test_consent.py`, `tests/webapp/test_real_standing.py`, `tests/program/test_consent_command.py`, `tests/webapp/test_dropped_control.py`, `tests/program/test_host_helper.py`, `tests/program/test_k8s_helper.py` |
 
 ## Related docs
 

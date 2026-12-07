@@ -1,0 +1,44 @@
+# Bounded Response's host helper (REAL-3, decision D79): its own user, only CAP_NET_ADMIN, loopback only.
+#   useradd --system --no-create-home --shell /usr/sbin/nologin bounded-response
+#   install -m 0644 bounded-response-host.service /etc/systemd/system/
+#   systemctl daemon-reload && systemctl enable --now bounded-response-host
+[Unit]
+Description=Bounded Response host helper (the agent contract for this host)
+After=network-online.target nftables.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=bounded-response
+Group=bounded-response
+# Reading sign-ins: journald's (systemd-journal) or the auth log's (adm) group.
+SupplementaryGroups=systemd-journal adm
+Environment=HOST_HELPER_CONFIG=/etc/bounded-response-host/host.json
+ExecStart=/usr/bin/python3 -E -s /opt/bounded-response-host/host_helper.py
+WorkingDirectory=/opt/bounded-response-host
+AmbientCapabilities=CAP_NET_ADMIN
+CapabilityBoundingSet=CAP_NET_ADMIN
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+UMask=0077
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

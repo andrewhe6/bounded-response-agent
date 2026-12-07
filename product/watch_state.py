@@ -129,6 +129,9 @@ class WatchState:
         self.last_flagged: datetime | None = None  # SPEED-2: when the last new flag came (settle_seconds)
         self.analyzed: list[dict[str, Any]] = []  # the flags the running analysis covers, for the map
         self.agent_controls: dict[str, dict[str, Any]] = {}  # from the server: its verified controls
+        # REAL-2 (D79): Bounded Response's own controls in effect at the last scan, with their run, so one the system
+        # dropped (an app's own restart) is named rather than counted as in effect.
+        self.held_own: dict[str, str] = {}
         self.sided: list[dict[str, Any]] = []  # SPEED-4: the flags analyses beside the running one cover
         self.handed: list[dict[str, Any]] = []  # every flag the latest analysis covers, to keep if it fails (Z1b)
         self.tries = 0                        # tries in a row that couldn't reach the model

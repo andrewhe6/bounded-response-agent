@@ -96,6 +96,40 @@ class WatchScan(WatchState):
         if self.incidents is not None and not self.incidents.timed("flagged"):
             self._time("flagged", happened or now, now, rule)
 
+    def _reconcile_held(self, scan: dict[str, Any], new: list[dict[str, Any]], mine: dict[str, int],
+                        applied: list[str]) -> None:
+        """REAL-2 (D79): an own control that held at the last scan and no longer does, though no `control_changed`
+        event lifted or ended it (as after the app's own restart), was dropped by the system. It is named, put on the
+        open incident and counted as not in effect; it is never sent again by itself. One the system still shows
+        applied after a restart of its run counts as applied outside Bounded Response, as any other."""
+        held, self.held_own = self.held_own, {name: scan["run_id"] for name in mine}
+        changed = {(event.get("detail") or {}).get("action") for event in new if event.get("event_type") == "control_changed"}
+        for name, run in held.items():
+            if name in mine:
+                continue
+            entry = self.connector.catalog.forward(name)
+            reversal = getattr(entry, "reversal", None)
+            if run == scan["run_id"] and ({name, reversal} & changed or name in applied):
+                continue  # lifted, ended or changed by the system's own record, or applied by someone else since
+            label = self.label(name)
+            if run != scan["run_id"] and name in applied:
+                text = (f"{label} still holds on the {self.words.system} after it started a new run; it counts as applied "
+                        "outside Bounded Response now, and its undo waits for a person")
+                self.note("warn", text)
+            elif run != scan["run_id"]:
+                text = (f"the {self.words.system} started a new run and no longer shows {label} in effect; Bounded "
+                        "Response counts it as not in effect and doesn't apply it again by itself")
+                self.note("warn", text)
+            else:
+                text = (f"{label} no longer holds on the {self.words.system}, though nothing lifted it (did the app "
+                        "restart?); Bounded Response counts it as not in effect and doesn't apply it again by itself")
+                self.note("warn", text)
+            if self.incidents is not None:
+                try:
+                    self.incidents.step("executor", text)
+                except Exception:
+                    pass
+
     def mark_resync(self) -> None:
         """Bounded Response is about to write to the system: its probe events are its own, even across a restart."""
         self.resync = True
@@ -233,6 +267,7 @@ class WatchScan(WatchState):
         # Applied controls this instance did not apply and verify itself: it can't propose their undo.
         mine = self.connector.own_controls(self.agent_controls, scan, tuple(applied))
         outside = [name for name in applied if name not in mine]
+        self._reconcile_held(scan, new, mine, applied)
         outside_events = {name: scan["control_events"].get(name) for name in outside}
         health = words.health(scan)
         doing = self.activity(snap)
