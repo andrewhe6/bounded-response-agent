@@ -242,6 +242,55 @@ def test_openai_asks_no_model_name_and_may_take_the_key_from_the_shell(tmp_path,
     assert KEY not in capsys.readouterr().out
 
 
+def test_a_local_server_takes_no_key_unless_it_needs_one(tmp_path, monkeypatch, capsys):
+    """FINAL-01 (D85): setup's gateway choice takes a local server that serves the Responses API on loopback. Its
+    model's name has no default, and it is asked for a key only when the person says it needs one: otherwise the key
+    file holds a placeholder that loads as any key does, so nothing that reads it changes."""
+    from product import investigation
+
+    monkeypatch.setenv(firstrun.ENV_KEY, KEY)  # never sent to anything but OpenAI's API
+    monkeypatch.setenv(paths.ENV, str(tmp_path / "local"))
+    asked, replies = [], iter(["2", "http://127.0.0.1:1234/v1", "", "local-model-7b", ""])
+    asker = Asker(interactive=True, read=lambda prompt: asked.append(prompt) or next(replies),
+                  secret=lambda prompt: pytest.fail("a key was asked for although the local server needs none"),
+                  write=print)
+    assert firstrun.main(asker=asker, check=False) == 0
+    assert asked == ["Choose 1-3 [openai]: ",
+                     "The base URL of the gateway or local server (an OpenAI-compatible Responses API): ",
+                     "The model's name, as the local server lists it: ",  # Enter: there is no default to take
+                     "The model's name, as the local server lists it: ",
+                     "Does the local server need an API key? (most need none) [y/N]: "]
+    settings = investigation.load_settings(tmp_path / "local" / "overrides.toml")
+    assert (settings.base_url, settings.model) == ("http://127.0.0.1:1234/v1", "local-model-7b")
+    assert investigation.load_api_key(settings.api_key_file) == firstrun.NO_KEY
+    out = capsys.readouterr().out
+    assert "That server is on this computer" in out and "with a placeholder" in out and KEY not in out
+    # One that needs a key is given it, typed without echo and never printed.
+    monkeypatch.setenv(paths.ENV, str(tmp_path / "keyed"))
+    keyed = Asker({"base_url": "http://localhost:8200/v1", "model": "served-model", "api_key_needed": True},
+                  interactive=True, read=lambda prompt: pytest.fail(prompt), secret=lambda prompt: KEY, write=print)
+    assert firstrun.main(asker=keyed, check=False) == 0
+    assert (tmp_path / "keyed" / "llm_gateway_key.txt").read_text(encoding="utf-8") == KEY + "\n"
+    assert KEY not in capsys.readouterr().out
+    # A script: the model's name is required, and no key is written unless it names a key file.
+    monkeypatch.setenv(paths.ENV, str(tmp_path / "script"))
+    local = {"base_url": "http://127.0.0.1:1234/v1"}
+    assert firstrun.main(asker=Asker(local, interactive=False), check=False) == 1
+    assert '"model"' in capsys.readouterr().out and not (tmp_path / "script" / "overrides.toml").exists()
+    assert firstrun.main(asker=Asker({**local, "model": "local-model-7b"}, interactive=False), check=False) == 0
+    key = tmp_path / "script" / "llm_gateway_key.txt"
+    assert key.read_text(encoding="utf-8") == firstrun.NO_KEY + "\n"
+    # Run again with the key file gone, it writes the placeholder again, asking nothing.
+    key.unlink()
+    assert firstrun.main(asker=Asker(interactive=False), check=False) == 0
+    assert key.read_text(encoding="utf-8") == firstrun.NO_KEY + "\n" and "with a placeholder" in capsys.readouterr().out
+    # A gateway off this computer still needs its key: the placeholder is a local server's alone.
+    monkeypatch.setenv(paths.ENV, str(tmp_path / "remote"))
+    assert firstrun.main(asker=Asker({"base_url": "https://gateway.example.test/v1", "api_key_needed": False},
+                                     interactive=False), check=False) == 1
+    assert '"api_key_file"' in capsys.readouterr().out and not (tmp_path / "remote" / "overrides.toml").exists()
+
+
 def test_a_setup_stopped_half_way_writes_no_model_settings(tmp_path, monkeypatch, capsys):
     """Found live (Q7): on Windows a closed input can look like a terminal. Setup then takes the
     defaults, stops at the key, and must leave no model settings without their key behind."""

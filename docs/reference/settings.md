@@ -29,8 +29,8 @@ Every key is required but `aliases`.
 | Key | Meaning | Range |
 | --- | --- | --- |
 | `model` | The model's name | 1–120 characters |
-| `base_url` | The gateway's base URL | HTTPS, or HTTP on loopback |
-| `api_key_file` | The file that holds the key; relative paths resolve beside this file | — |
+| `base_url` | The base URL of OpenAI's API, another gateway, or a local server ([choosing a model](../guides/install.md#choosing-a-model)) | HTTPS, or HTTP on `127.0.0.1` or `localhost` |
+| `api_key_file` | The file that holds the key; relative paths resolve beside this file. For a local server that needs no key, setup writes `no-key-for-a-local-server` in it, which the server ignores | — |
 | `max_tool_calls` | Tool calls per agent | 1–32 |
 | `max_api_rounds` | Model rounds per agent | 2–16 |
 | `max_output_tokens` | Output tokens per call | 300–8,000 |

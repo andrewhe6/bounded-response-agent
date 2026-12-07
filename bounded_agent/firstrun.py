@@ -2,9 +2,12 @@
 
 It creates the private folder (`BRA_CONFIG_DIR`, else ~/.bounded-response-conf)
 outside every repository and asks which model Bounded Response's analyses use (Q7): OpenAI's API, another
-OpenAI-compatible gateway that serves the Responses API, or none for now. For a model it writes
+OpenAI-compatible gateway that serves the Responses API or a local server on this computer that does (FINAL-01), or
+none for now. For a model it writes
 `overrides.toml` from the shipped template and takes the key without echoing it (or copies it from
-a file, or, for OpenAI after a yes, from `OPENAI_API_KEY`) into the key file that `overrides.toml` names.
+a file, or, for OpenAI after a yes, from `OPENAI_API_KEY`) into the key file that `overrides.toml` names. A local
+server gets a key only when the person says it needs one; otherwise the key file holds `NO_KEY`, which the client
+sends with each request and the server ignores.
 OpenAI takes the default model without asking (EASE-1, D67); `--model` names another. With none, Bounded Response still watches, detects
 and flags, but analyzes nothing; running setup again adds a model. Then it makes the local lock's
 key and runs the setup checker's first checks. Run again, it keeps every file that exists and
@@ -31,22 +34,35 @@ DEFAULT_MODEL = "gpt-4.1-nano"
 ENV_KEY = "OPENAI_API_KEY"
 # H2a, in one line (EASE-1): what an analysis sends the model's provider, before the person chooses one.
 SENDS = ("With a model, each analysis sends its provider the system's events (client addresses and account names "
-         "among them), its reviewed baseline and map, and the comparison; never your tokens, grants or records. "
-         "Every field: docs/reference/model-inputs.md.")
+         "among them), its reviewed baseline and map, and the comparison; never your tokens, grants or records. A local "
+         "server that runs the model on this computer keeps them here. Every field: docs/reference/model-inputs.md.")
 MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,119}$")
 OPENAI = "https://api.openai.com/v1"
 PROVIDERS = [("openai", f"OpenAI's API ({OPENAI}): you need an OpenAI API key"),
-             ("gateway", "another OpenAI-compatible gateway that serves the Responses API: you give its URL"),
+             ("gateway", "another OpenAI-compatible gateway that serves the Responses API, or a local server on this "
+                         "computer that does: you give its URL"),
              ("none", "none for now: Bounded Response watches and flags but analyzes nothing; run setup again to add one")]
+# FINAL-01: what the key file holds for a local server that needs no key. The client sends a key with every request,
+# and a server that needs none ignores it; `bounded-agent check` fails it beside a base URL off this computer.
+NO_KEY = "no-key-for-a-local-server"
 
 
 def gateway(value: str) -> str:
-    """The gateway's base URL, as the Investigation agent will load it: HTTPS unless on loopback, no credentials."""
+    """The base URL of a gateway or a local server, as the Investigation agent will load it: HTTPS unless on
+    loopback, no credentials."""
     from product.investigation import _url
 
     if not value or any(character in value for character in '"\\\n'):
-        raise ValueError("Type the gateway's base URL, such as https://gateway.example/v1.")
+        raise ValueError("Type the base URL, such as https://gateway.example/v1, or http://127.0.0.1:1234/v1 for a "
+                         "local server.")
     return _url(value)
+
+
+def on_this_computer(base_url: str | None) -> bool:
+    """FINAL-01: whether the model's base URL is a local server (loopback), as redaction reads it (D78)."""
+    from product.consent import loopback
+
+    return base_url is not None and loopback(base_url)
 
 
 def model_name(value: str) -> str:
@@ -83,10 +99,14 @@ def key_path(overrides: Path, text: str | None = None) -> Path:
     return path if path.is_absolute() else overrides.parent / path
 
 
-def key_value(asker: Asker, *, openai: bool, environ=os.environ) -> str:
+def key_value(asker: Asker, *, openai: bool, local: bool = False, environ=os.environ) -> str:
     """The model's key, never printed: from the file the answers name, typed without echo, or, for OpenAI,
     the `OPENAI_API_KEY` this shell has set, once the person says yes (EASE-1). A script uses that only
-    when its answers say `"api_key_env": true`."""
+    when its answers say `"api_key_env": true`. A local server (FINAL-01) is asked for a key only when the person
+    says it needs one, as a script's answers do with `"api_key_needed": true`; otherwise it gets `NO_KEY`."""
+    if local and not asker.has("api_key_file") and not asker.yes(
+            "api_key_needed", "Does the local server need an API key? (most need none)", default=False):
+        return NO_KEY
     found = (environ.get(ENV_KEY) or "").strip() if openai and not asker.has("api_key_file") else ""
     try:
         found = api_key(found) if found else ""
@@ -98,12 +118,21 @@ def key_value(asker: Asker, *, openai: bool, environ=os.environ) -> str:
     return asker.secret("api_key", "The model's API key (not shown)", check=api_key)
 
 
-def _openai(overrides: Path) -> bool:
-    """Whether the kept `overrides.toml` names OpenAI's API."""
+def _base_url(overrides: Path) -> str | None:
+    """The base URL the kept `overrides.toml` names, or None."""
     try:
-        return tomllib.loads(overrides.read_text(encoding="utf-8-sig")).get("base_url") == OPENAI
+        value = tomllib.loads(overrides.read_text(encoding="utf-8-sig")).get("base_url")
     except (OSError, UnicodeError, tomllib.TOMLDecodeError):
-        return False
+        return None
+    return value if type(value) is str else None
+
+
+def wrote_key(key: Path, value: str) -> str:
+    """What setup says of the key file it wrote: never the key, and a local server's placeholder named as one."""
+    if value == NO_KEY:
+        return (f"Wrote the key file {key.name} with a placeholder, as the local server needs no key; if it needs one, "
+                "put it on the file's first line instead.")
+    return f"Wrote the key file {key.name} (not shown)."
 
 
 def setup(asker: Asker, *, say: Callable[[str], None] = print) -> int:
@@ -123,9 +152,10 @@ def setup(asker: Asker, *, say: Callable[[str], None] = print) -> int:
         if key.exists():
             say(f"Kept the key file {key.name} (never shown or overwritten).")
         else:
-            value = key_value(asker, openai=_openai(overrides))
+            kept = _base_url(overrides)
+            value = key_value(asker, openai=kept == OPENAI, local=on_this_computer(kept))
             private.write(key, value + "\n")
-            say(f"Wrote the key file {key.name} (not shown).")
+            say(wrote_key(key, value))
     else:
         say(SENDS)
         provider = "gateway" if asker.has("base_url") else asker.choose(
@@ -136,22 +166,28 @@ def setup(asker: Asker, *, say: Callable[[str], None] = print) -> int:
                 "run bounded-agent setup again.")
         else:
             base_url = OPENAI if provider == "openai" else asker.text(
-                "base_url", "The gateway's base URL (an OpenAI-compatible Responses API)", check=gateway)
-            # EASE-1: OpenAI takes the default model unasked; `--model` (the answer `model`) names another.
+                "base_url", "The base URL of the gateway or local server (an OpenAI-compatible Responses API)",
+                check=gateway)
+            local = on_this_computer(base_url)
+            # EASE-1: OpenAI takes the default model unasked; `--model` (the answer `model`) names another. A local
+            # server's has no default (FINAL-01): only the server knows the names it serves.
             model = (model_name(str(asker.answers.get("model", DEFAULT_MODEL)).strip()) if base_url == OPENAI else
-                     asker.text("model", "The model name", default=DEFAULT_MODEL, check=model_name))
+                     asker.text("model", "The model's name, as the local server lists it" if local else "The model name",
+                                default=None if local else DEFAULT_MODEL, check=model_name))
             text = render(paths.shipped(TEMPLATE).read_text(encoding="utf-8"), base_url, model)
             key = key_path(overrides, text)
             # Every answer first, the key included: a setup stopped half way writes nothing.
-            new_key = None if key.exists() else key_value(asker, openai=base_url == OPENAI)
+            new_key = None if key.exists() else key_value(asker, openai=base_url == OPENAI, local=local)
             private.write(overrides, text)
             say(f"Wrote overrides.toml: model {model} at {base_url}"
                 + ("; to use another, edit its model line." if base_url == OPENAI else "."))
+            if local:
+                say("That server is on this computer: what an analysis sends goes to it alone, unless it sends it on.")
             if new_key is None:
                 say(f"Kept the key file {key.name} (never shown or overwritten).")
             else:
                 private.write(key, new_key + "\n")
-                say(f"Wrote the key file {key.name} (not shown).")
+                say(wrote_key(key, new_key))
     from bounded_agent import review
     from integrations.contract import local_lock
 

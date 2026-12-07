@@ -3,10 +3,11 @@
 
 # The model name and the base URL of an OpenAI-compatible gateway that implements the
 # Responses API (POST <base_url>/responses) with function tools and strict JSON-schema output.
-# A remote gateway must use HTTPS.
+# A remote gateway must use HTTPS; a local server on this computer may use http://127.0.0.1:<port>/v1.
 model = "gpt-4.1-nano"
 base_url = "https://your-gateway.example/v1"
-# The file that holds the API key on one line. Relative paths resolve beside this file.
+# The file that holds the API key on one line. Relative paths resolve beside this file. For a local
+# server that needs no key, setup writes no-key-for-a-local-server in it, which the server ignores.
 api_key_file = "llm_gateway_key.txt"
 
 # Limits for each agent that uses a model (Investigation, then Response). Investigation often reads several

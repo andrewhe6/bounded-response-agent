@@ -102,6 +102,27 @@ def test_a_bad_key_file_fails_without_echoing_it(setup, capsys):
     assert KEY not in output and "two words" not in output
 
 
+def test_a_local_servers_placeholder_passes_only_beside_a_local_server(setup, capsys):
+    """FINAL-01: for a local server that needs no key, setup writes a placeholder in the key file. The check says
+    so, and fails it beside a base URL off this computer, where a key is needed."""
+    from bounded_agent.firstrun import NO_KEY
+
+    checker, conf, _, _ = setup
+    (conf / "llm_gateway_key.txt").write_text(NO_KEY + "\n", encoding="utf-8")
+    remote = checker.check_model_settings()  # the fixture's gateway is https://gateway.example.test/v1
+    assert [(item.status, item.name) for item in remote] == [("OK", "Model settings"), ("FAIL", "API key")]
+    assert "isn't on this computer" in remote[1].detail and "Put the gateway key" in remote[1].fix
+    overrides = conf / "overrides.toml"
+    overrides.write_text(overrides.read_text(encoding="utf-8").replace("https://gateway.example.test/v1",
+                                                                       "http://127.0.0.1:1234/v1"), encoding="utf-8")
+    local = checker.check_model_settings()
+    assert [(item.status, item.name) for item in local] == [("OK", "Model settings"), ("OK", "API key")]
+    assert "on a local server on this computer" in local[0].detail and "needs none" in local[1].detail
+    (conf / "llm_gateway_key.txt").write_text(KEY + "\n", encoding="utf-8")  # a local server that needs a key
+    assert checker.check_model_settings()[1].detail == "llm_gateway_key.txt holds one key (not shown)"
+    assert KEY not in capsys.readouterr().out
+
+
 def test_a_lab_without_a_run_is_a_warning_and_a_down_lab_fails(setup, capsys, monkeypatch):
     checker, _, reads, _ = setup
     reads.ready.update(run_id=None, peers=dict.fromkeys(LAB_PEERS))
