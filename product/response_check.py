@@ -265,6 +265,12 @@ def _validate_proposal(raw: str, *, events: list[dict[str, Any]], references: se
                          f"{MAX_STOPS_CITED} event IDs, what it leaves open ({LEAVES_OPEN_MAX}) and why this option "
                          f"({WHY_THIS_MAX}).")
     questions = proposal["open_questions"]
+    if type(questions) is list and len(questions) > MAX_QUESTIONS:
+        # FINAL-05 (found live in FIX's and OPT's runs): a reply refused only for listing more than eight open questions
+        # lost the model's pick to trusted code's. Its first eight are kept, the rest dropped, and the trace and the
+        # decision's record say how many; every other check of the reply holds as it is.
+        proposal["questions_dropped"] = len(questions) - MAX_QUESTIONS
+        proposal["open_questions"] = questions = questions[:MAX_QUESTIONS]
     if (type(questions) is not list or len(questions) > MAX_QUESTIONS
             or any(type(item) is not dict or set(item) != {"question", "settled_by"}
                    or not _text(item["question"], 1, QUESTION_MAX) or not _text(item["settled_by"], 0, SETTLED_MAX)

@@ -68,7 +68,10 @@ and what each option counters of the techniques seen, with plans it works out an
 3. **Check the pick**: its rationale (what it stops, on its events, and leaves open), every other option once
    with why not, its open questions, its exact target and values, the citations and the plan's next step; trusted
    code writes `reason`, `alternatives` and `uncertainties` from them. An invalid citation gets one correction; any
-   other reply that can't be used is answered by trusted code instead ([below](#when-the-reply-cant-be-used)).
+   other reply that can't be used is answered by trusted code instead ([below](#when-the-reply-cant-be-used)). Two
+   things are mended, never refused, and said: a policy or baseline left uncited is cited for it (Y10), and of more
+   than eight open questions the first eight are kept and the rest dropped (FINAL-05), so the model's pick stands;
+   its steps and the decision's record (`questions_dropped`) say how many.
 4. **Make the proposal**, bound to the run, the capture's digest, the policy's digest and the report. It
    expires after 15 minutes, or when the system changes under it.
 5. **Hand it on** to the Policy Gate.

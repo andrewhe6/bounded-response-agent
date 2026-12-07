@@ -28,7 +28,7 @@ TRACED = {
     "budget_exhausted": {"calls": 8}, "report_rejected": {"reason": "a fact cites nothing", "retrying": True},
     "report_accepted": {"report_id": "RPT-1", "risk_level": "needs_review", "response_review": True},
     "tool_rejected": {"tool": "apply_control"}, "precedents_unavailable": {}, "techniques_unavailable": {},
-    "citations_added": {"reference_ids": ["POL-SIGNIN-RESPONSE"]},
+    "citations_added": {"reference_ids": ["POL-SIGNIN-RESPONSE"]}, "questions_dropped": {"kept": 8, "dropped": 3},
     "fixed_order": {"reason": "invalid JSON", "action": "rate_limit_logins", "target": ATTACKER},
     "fixed_order_proposal": {"proposal_id": "DEC-1"}, "proposal_accepted": {"proposal_id": "DEC-1"},
     "model_needed": {"contested": ["rate_limit_logins"]}, "model_skipped": {"reason": "response_review is false"},

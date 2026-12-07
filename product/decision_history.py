@@ -175,6 +175,8 @@ def record(proposal: Mapping[str, Any], *, system: str, incident_id: str | None,
                   for step in (proposal.get("steps") or [])[:4]],
         "selected_by": SELECTED_BY.get(proposal.get("selected_by"), "model"),
         "reason": text(proposal.get("reason"), 300), "replaces": text(proposal.get("replaces_proposal_id"), 60),
+        # FINAL-05: open questions past eight that trusted code dropped from the model's reply, which it kept
+        "questions_dropped": proposal["questions_dropped"] if type(proposal.get("questions_dropped")) is int else 0,
         "precedents": [item["decision_id"] for item in shown.get("closest") or []][:MAX_CLOSEST],
         # T8 (D51): what the chosen option or plan counters, and the plan trusted code worked out, if it is one.
         "countermeasures": countered(proposal),
