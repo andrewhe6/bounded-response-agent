@@ -26,6 +26,7 @@ from typing import Any, Mapping
 
 from integrations.contract.client import ContractClient, ContractProblem, unrecorded
 from integrations.contract.manifest import Manifest
+from product import option_kinds
 from product.carried import activity, frozen, own
 from product.comparison import INCOMPLETE, PART_WINDOW, WHOLE_RUN, WHOLE_WINDOW
 from product.investigation import INVESTIGATION_TOOL_NAMES
@@ -204,8 +205,10 @@ class ContractEvidence:
         page = await asyncio.to_thread(self.client.held_events, self.run_id)
         return {key: page[key] for key in EVENT_KEYS}
 
+    runtime: Any = None  # OPT-5a: the container runtime, read once for an analysis that answers a gather (D21)
+
     async def capture(self, minutes: int, *, end: Any = None, anomalies: Any = None,
-                      carried: Any = None) -> "ContractEvidence":
+                      carried: Any = None, runtime: Any = None) -> "ContractEvidence":
         if type(minutes) is not int or not 1 <= minutes <= 60:
             raise ValueError("Investigation window must be 1-60 minutes.")
         ready = await asyncio.to_thread(self.client.read, "/ready")
@@ -219,6 +222,7 @@ class ContractEvidence:
         self.minutes = minutes
         self.anomalies = frozen_anomalies(anomalies, self.run_id)
         self.carried = frozen(carried, self.run_id)
+        self.runtime = deepcopy(runtime) if type(runtime) is dict else None
         self.health = await asyncio.to_thread(self._read, "/health")
         self.controls = await asyncio.to_thread(self._read, "/controls")
         self.catalog = self.references.catalog()
@@ -264,13 +268,16 @@ class ContractEvidence:
             "mode": self.mode, "system": self.manifest.system, "manifest": self.manifest.digest,
             "events": self.data, "health": self.health, "controls": self.controls,
             "window_end": self.end.isoformat(), "minutes": self.minutes, "references": self.catalog["sha256"],
-            "anomalies": self.anomalies, "carried": self.carried}, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+            "anomalies": self.anomalies, "carried": self.carried,
+            **({"runtime": self.runtime} if self.runtime is not None else {})},
+            sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
     def export(self) -> dict[str, Any]:
         """The capture as plain data, for the decision history (U1): what `digest` binds, and nothing else."""
         return deepcopy({"mode": self.mode, "system": self.manifest.system, "manifest": self.manifest.digest,
                          "references": self.catalog["sha256"], "window_end": self.end.isoformat(),
-                         **{name: getattr(self, name) for name in CAPTURED}})
+                         **{name: getattr(self, name) for name in CAPTURED},
+                         **({"runtime": self.runtime} if self.runtime is not None else {})})
 
     # ----- Investigation's view: the role's usual tools, over this capture -----
 
@@ -283,7 +290,8 @@ class ContractEvidence:
             raise ValueError("Investigation tools only.")
         if name == "get_it_recent_events":
             minutes, limit = args["minutes"], args["limit"]
-            if type(minutes) is not int or not 1 <= minutes <= 60 or type(limit) is not int or not 1 <= limit <= 100:
+            if (type(minutes) is not int or not 1 <= minutes <= 60 or type(limit) is not int
+                    or not 1 <= limit <= option_kinds.READ_LIMIT.get()):  # deeper only after a gather (OPT-5a)
                 raise ValueError("Invalid event window.")
             if not await self.is_current():
                 result = {"status": "stale_evidence", "run_id": self.run_id}
@@ -321,6 +329,7 @@ class ContractEvidence:
                       "history": self.history(), "carried": self.carried,
                       "reference_sha256": self.catalog["sha256"],
                       "mission_dependencies": dependencies(self.references),
+                      **({"container_runtime": self.runtime} if self.runtime is not None else {}),
                       "limitations": ["Read-only evidence. The Response agent only proposes; a control runs only after an "
                                       "operator approves the exact proposal, or the automatic checks pass for an "
                                       "eligible action, and the Execution agent rechecks it."]}
@@ -344,6 +353,7 @@ class Replayed(ContractEvidence):
             raise ValueError("The kept capture is of another system, manifest or reference.")
         for name in CAPTURED:
             setattr(self, name, deepcopy(saved[name]))
+        self.runtime = deepcopy(saved.get("runtime"))
         self.end = timestamp(saved["window_end"])
         if digest is not None and self.digest() != digest:
             raise ValueError("The kept capture doesn't match its digest.")

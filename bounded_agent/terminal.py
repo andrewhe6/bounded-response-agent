@@ -277,6 +277,40 @@ def choose(system: str, action: str | None, target: str | None, say: Callable[[s
     return 0
 
 
+# OPT-5 (D82): what a person may end of the choices that change nothing, and what each says once ended.
+OBSERVE_ENDS = {"end_closer": "Watching closer ended.", "end_wait": "The wait ended; the analysis runs again.",
+                "clear_escalation": "The escalation is cleared; its flags are analyzed again."}
+
+
+def observe(system: str, end: str | None, incident: str | None = None, say: Callable[[str], None] = print, *,
+            agent: Agent | None = None) -> int:
+    """`bounded-agent observe SYSTEM [--end WHAT] [--incident ID]`: what is being observed (watching closer, a wait,
+    escalations), or end one."""
+    agent = one(system, say, agent)
+    if agent is None:
+        return 1
+    if end is None:
+        observing = (agent.get("/api/overview?log_after=0").get("watch") or {}).get("observing") or {}
+        closer, wait = observing.get("closer"), observing.get("wait")
+        if closer:
+            say(f"Watching closer until {closer.get('until')}: {', '.join(closer.get('subjects') or []) or 'the flagged '
+                'units'} flag at {closer.get('percent')}% of their rules' thresholds (end it: --end end_closer).")
+        if wait:
+            say(f"Waiting for new evidence until {wait.get('until')} (end it now: --end end_wait).")
+        for item in observing.get("escalated") or []:
+            say(f"Escalated: {item.get('incident') or 'an incident'}: {item.get('reason')} "
+                f"(clear it: --end clear_escalation --incident {item.get('incident')}).")
+        if not (closer or wait or observing.get("escalated")):
+            say(f"{system}: nothing is being watched closer, waited for or escalated.")
+        return 0
+    status, reply = agent.call("POST", "/api/observe", {"end": end, **({"incident": incident} if incident else {})})
+    if status != 200:
+        say(f"Not ended: {refusal(reply)}")
+        return 1
+    say(f"{system}: {OBSERVE_ENDS[end]}")
+    return 0
+
+
 def analyze(system: str, say: Callable[[str], None] = print, *, wait: bool = True, agent: Agent | None = None,
             sleep: Callable[[float], None] = time.sleep, seconds: float = ANALYSIS_SECONDS) -> int:
     """`bounded-agent analyze SYSTEM`: Analyze now, within its own model budget, then how it ended."""

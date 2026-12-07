@@ -65,8 +65,17 @@
         "end_sessions",
         "lift_session_hold",
         "reset_credential",
-        "cancel_reset"
+        "cancel_reset",
+        "gather_evidence",
+        "watch_closer",
+        "wait_for_evidence",
+        "escalate"
       ],
+      "observe_limits": {
+        "watch_closer": {"max_seconds": 1800, "default_seconds": 900, "threshold_percent": 50, "scan_seconds": 2},
+        "wait_for_evidence": {"max_seconds": 3600, "default_seconds": 900},
+        "gather_evidence": {"per_incident": 1, "window_factor": 2, "paging_factor": 2}
+      },
       "approval_required_for": [
         "rate_limit_logins",
         "lift_login_limit",

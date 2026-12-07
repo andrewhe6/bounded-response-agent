@@ -46,6 +46,7 @@ missing. Two rules shape the layout:
 | `watch_settle.py` | The watch's settling: a follow-up, a restore, a join, a wait, or an automatic analysis |
 | `watch_retries.py` | The watch's tries again: flags kept after a model that couldn't be reached, until they leave the window |
 | `watch_activity.py` | The watch's activity line, log and status, the incidents' timeline, and the business rate |
+| `watch_observe.py` | The choices that change nothing, as the watch keeps them: gather evidence, watch closer, a wait, an escalation (OPT-5) |
 | `watch_ledger.py` | The call ledger: the last hour's model calls, which bound what the watch starts |
 | `detection/rules.py` | Evaluates reviewed detection rules |
 | `detection/predicates.py` | The predicates that checks and comparisons combine |
@@ -125,6 +126,7 @@ missing. Two rules shape the layout:
 | `watch_wiring.py` | What the watch may read and ask for |
 | `history.py` | The decision history's records, and its read routes |
 | `overview.py` | The page's read routes; an incident's report (USE-3) |
+| `observe.py` | The choices that change nothing, started on the pick or the operator's choice, and ended by a person (OPT-5) |
 | `everyday.py` | Flags marked expected and the baseline additions they suggest (USE-5); each day's counts and the trends (USE-6) |
 | `permanence.py` | Which changes have no undo, and which undo the system no longer allows, for the page to mark (DASH-12) |
 | `mcp_tools.py` | The MCP server |

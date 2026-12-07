@@ -37,6 +37,7 @@ and what waits for you, the records (*History*, *Evidence*, *Audit*) and the set
 | `requests` | What waits, what expired; `--dismiss`; `--details` | System panel: *Needs your decision*, *Dismiss*, *Dismiss all*, a request's *Details* | A system's view: *Waiting for you* | `GET /api/inbox`, `POST /api/inbox/dismiss`, `GET /api/response` |
 | `approve`, `reject` | Answers one request exactly | System panel: *Needs your decision*: *Approve*, *Reject* | *Approve*, *Reject* | `POST /api/response/review`, `/api/inbox/review`, `/api/rollback/review` |
 | `undo` | Asks for an undo or a repair | System panel: *In effect*, *Propose* | A system's view: *Propose its undo* | `POST /api/rollback/request` |
+| `observe` | What changes nothing is in force: end a watch closer or a wait, clear an escalation (OPT-5) | The bar under the header: *End now*, *Analyze now*, *Clear* | A system's view: *Observing* | `POST /api/observe` |
 | `choose` | Another eligible option | A request's *Details*: the comparison's *Choose* | A system's view: *Choose* | `POST /api/response/choose` |
 | `follow` | The loop as it goes, and the agents' steps (`--steps`) | System panel: the bar, the terminal, an incident's drawer and *What the agents are doing* | | `GET /api/overview` |
 | `mode` | Bounded autonomy, Approval only or Observe only | The bar's *Mode* | A system's view: *Mode* | `POST /api/autonomy` |

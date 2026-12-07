@@ -125,6 +125,29 @@ function undo(row, item) {
       action: item.action, target: item.target }) }, item.kind === 'repair' ? 'Propose its repair' : 'Propose its undo'));
 }
 
+// OPT-5: what the Response agent or a person chose that changes nothing in the system, with its own end: a watch
+// closer ends now, a wait gives way to an analysis, an escalation is cleared.
+function observingList(row) {
+  const seen = row.observing || {};
+  const end = (what, incident, label) => h('button', { type: 'button', class: 'ghost', onclick: () => post('/api/observe',
+    { system: row.system, end: what, ...(incident ? { incident } : {}) }) }, label);
+  const items = [];
+  if (seen.closer) {
+    items.push(h('p', null, `Watching closer until ${new Date(seen.closer.until).toLocaleTimeString()}: `
+      + `${(seen.closer.subjects || []).join(', ') || 'the flagged units'} flag at ${seen.closer.percent}% of their rules' thresholds `,
+    end('end_closer', null, 'End now')));
+  }
+  if (seen.wait) {
+    items.push(h('p', null, `Waiting for new evidence until ${new Date(seen.wait.until).toLocaleTimeString()} `,
+      end('end_wait', null, 'Analyze now')));
+  }
+  for (const item of seen.escalated || []) {
+    items.push(h('p', null, `Escalated to you${item.incident ? ` (${item.incident})` : ''}: ${item.reason || ''}`
+      + `${item.held ? ` · ${item.held} flagged event(s) wait` : ''} `, end('clear_escalation', item.incident, 'Clear')));
+  }
+  return items.length ? group('Observing', ...items) : null;
+}
+
 function steer(row) {
   return h('p', null,
     h('button', { type: 'button', class: 'ghost', disabled: row.analyzing ? '' : null,
@@ -245,6 +268,7 @@ function systemView(row) {
     blockerList(row.blockers),
     h('div', { class: 'groups' },
       group('Waiting for you', ...waitingFor(row, running)),
+      observingList(row),
       watching ? group('Mode', modes(row)) : null,
       group('Analyses', watching ? steer(row) : h('p', { class: 'muted' }, 'Its instance watches nothing now.'),
         folded(`${row.system} options`, 'Other options', (row.options || []).map((item) => option(row, item))),

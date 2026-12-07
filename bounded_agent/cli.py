@@ -214,6 +214,11 @@ def parser() -> argparse.ArgumentParser:
     choosing.add_argument("action", nargs="?")
     choosing.add_argument("--target", help="which target, for an option the evidence names several for")
     folder_options(choosing, runtime=False)
+    observing = commands.add_parser("observe", help="what is watched closer, waited for or escalated, or end one")
+    observing.add_argument("system")
+    observing.add_argument("--end", choices=("end_closer", "end_wait", "clear_escalation"))
+    observing.add_argument("--incident", help="which escalation to clear (the newest by default)")
+    folder_options(observing, runtime=False)
     analyzing = commands.add_parser("analyze", help="start an analysis now, then wait for how it ends")
     analyzing.add_argument("system")
     analyzing.add_argument("--no-wait", action="store_true", help="only start it")
@@ -456,12 +461,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             return terminal_views.evidence(args.system, args.event_id)
         return {"audit": terminal_views.audit, "usage": terminal_views.usage, "suggestions": terminal_views.suggestions,
                 "map": terminal_views.map_show}[command](args.system)
-    if command in {"mode", "choose", "analyze", "map", "watch", "relearn"}:
+    if command in {"mode", "choose", "analyze", "map", "watch", "relearn", "observe"}:
         from bounded_agent import terminal
         try:
             return {"mode": lambda: terminal.mode(args.system, args.mode, asker_for(args)),
                     "choose": lambda: terminal.choose(args.system, args.action, args.target),
                     "analyze": lambda: terminal.analyze(args.system, wait=not args.no_wait),
+                    "observe": lambda: terminal.observe(args.system, args.end, args.incident),
                     "map": lambda: terminal.map_again(args.system, asker_for(args)),
                     "watch": lambda: terminal.watch(args.system, args.switch),
                     "relearn": lambda: terminal.relearn(args.system, asker_for(args))}[command]()

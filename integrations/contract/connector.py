@@ -295,7 +295,11 @@ class ContractConnector:
 
     async def capture(self, minutes: int, *, end: Any = None, anomalies: Any = None,
                       carried: Any = None) -> ContractEvidence:
-        return await self._evidence().capture(minutes, end=end, anomalies=anomalies, carried=carried)
+        runtime = None
+        if self.runtime is not None and option_kinds.RUNTIME_READ.get():  # OPT-5a: a gather, where D21 opted in
+            runtime = await asyncio.to_thread(self.runtime.read)
+            runtime = runtime if runtime is not None else {"unavailable": self.runtime.problem or "not read"}
+        return await self._evidence().capture(minutes, end=end, anomalies=anomalies, carried=carried, runtime=runtime)
 
     def carry(self, notes: Any, scan: Mapping[str, Any]) -> dict[str, Any] | None:
         """Z5c: what the watch keeps of a run whose manifest describes approved changes (comparison.py)."""
@@ -310,7 +314,8 @@ class ContractConnector:
         evidence = ContractResponseEvidence(self.manifest, self.client, self._references, self.profile)
         if (isinstance(base, ContractEvidence) and getattr(base, "run_id", None) and base.minutes == minutes
                 and base.end.isoformat() == str(end) and await base.is_current()):
-            for name in ("run_id", "data", "end", "minutes", "anomalies", "carried", "health", "controls", "catalog"):
+            for name in ("run_id", "data", "end", "minutes", "anomalies", "carried", "health", "controls", "catalog",
+                         "runtime"):
                 setattr(evidence, name, getattr(base, name))
             return evidence
         return await evidence.capture(minutes, end=end, anomalies=anomalies, carried=carried)

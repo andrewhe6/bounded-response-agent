@@ -84,6 +84,7 @@ Each does what the dashboard's button does, over the same route, with the same c
 | --- | --- |
 | `mode <system> [bounded\|approval\|observe]` | Its mode, or switches it to **Bounded autonomy**, **Approval only** or **Observe only**. Options: `--yes`, `--answers FILE` |
 | `analyze <system>` | Starts an analysis (*Analyze now*) and waits for how it ends. Option: `--no-wait` |
+| `observe <system>` | What it watches closer, waits for or escalated (D82), or ends one: `--end end_closer`, `--end end_wait` (the analysis runs again now) or `--end clear_escalation [--incident ID]` |
 | `map <system>` | Maps the system again, and waits for the draft. Options: `--yes`, `--answers FILE`; `--show` only shows its flows, business functions and maps |
 | `watch <system> [on\|off]` | Whether its watch is on, or switches it |
 | `relearn <system>` | The detector learns the counters' rates again. Options: `--yes`, `--answers FILE` |

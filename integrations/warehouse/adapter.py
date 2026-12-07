@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from urllib.request import ProxyHandler, HTTPRedirectHandler, build_opener
 
 from integrations.warehouse.settings import load_warehouse_settings
+from product import option_kinds
 from product.carried import NOTHING, frozen, own
 from product.comparison import INCOMPLETE, PART_WINDOW, WHOLE_RUN, WHOLE_WINDOW
 from product.investigation import INVESTIGATION_TOOL_NAMES
@@ -422,7 +423,7 @@ class WarehouseEvidence:
         if name == "get_it_recent_events":
             minutes, limit = args["minutes"], args["limit"]
             if (type(minutes) is not int or not 1 <= minutes <= 60
-                    or type(limit) is not int or not 1 <= limit <= 100):
+                    or type(limit) is not int or not 1 <= limit <= option_kinds.READ_LIMIT.get()):  # OPT-5a
                 raise ValueError("Invalid warehouse window.")
             if not await self.is_current():
                 result = {"status": "stale_evidence", "run_id": self.run_id}

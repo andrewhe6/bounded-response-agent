@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { actionLabel, countdown, localTime, preconditionLabel, rate, RULES, seconds, setLabels, shortId, zoneLabel } from '../../webapp/static/format.js';
-import { besideText, modeView, reviewDestination, stageText, writeState } from '../../webapp/static/header.js';
+import { besideText, modeView, observingItems, reviewDestination, stageText, writeState } from '../../webapp/static/header.js';
 import { answeredNotice, choices, counters, evidenceNotice, listed, past, techniquesSeen, unreviewed, windowNotice } from '../../webapp/static/response.js';
 import { candidateWords } from '../../webapp/static/outcome.js';
 import { pageTitle, waitingCount } from '../../webapp/static/inbox.js';
@@ -684,4 +684,18 @@ test('TRUST-1: the signed-in operator\'s line, and nothing with sign-in off', ()
 
 test('TRUST-1: the list of operators is kept in the terminal, shown as its command', () => {
   assert.ok(terminalOnly('signin').some((item) => item.command.startsWith('bounded-agent operator add')));
+});
+
+test('OPT-5: what is watched closer, waited for or escalated, each with its end', () => {
+  const now = new Date('2026-12-06T10:00:00Z');
+  assert.deepEqual(observingItems({}, now), []);
+  const items = observingItems({
+    closer: { subjects: ['198.51.100.7'], percent: 50, until: '2026-12-06T10:10:00Z' },
+    wait: { until: '2026-12-06T10:05:00Z' },
+    escalated: [{ incident: 'INC-1', reason: 'looks deliberate', held: 2 }],
+  }, now);
+  assert.deepEqual(items.map((item) => item.end), ['end_closer', 'end_wait', 'clear_escalation']);
+  assert.match(items[0].text, /198\.51\.100\.7 flag at 50%/);
+  assert.match(items[2].text, /looks deliberate · 2 flagged event\(s\) wait/);
+  assert.equal(items[2].incident, 'INC-1');
 });

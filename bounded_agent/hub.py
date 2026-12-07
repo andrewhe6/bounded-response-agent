@@ -64,7 +64,8 @@ def describe(record: systems.Attached, agent: terminal.Agent | None) -> dict[str
     row: dict[str, Any] = {"system": record.system, "state": "not running", "mode": None, "waiting": [],
                            "link": None, "problem": None, "notice": None, "expired": [],
                            "options": [], "undo": [], "analyzing": False, "mapping": False, "timing": None,
-                           "watch": False, "autostart": autostarts(record.system), "blockers": [], "trends": None}
+                           "watch": False, "autostart": autostarts(record.system), "blockers": [], "trends": None,
+                           "observing": None}
     from bounded_agent import why
     if agent is None:
         row["state"] = "disabled, not running" if paused(record) else "not running"
@@ -98,6 +99,7 @@ def describe(record: systems.Attached, agent: terminal.Agent | None) -> dict[str
     row["analyzing"] = bool((overview.get("analysis") or {}).get("running"))
     row["mapping"] = bool(((overview.get("flowmap") or {}).get("mapper") or {}).get("running"))
     row["watch"] = (overview.get("watch") or {}).get("enabled") is not False  # D71: its watch's switch
+    row["observing"] = (overview.get("watch") or {}).get("observing")  # OPT-5: a watch closer, a wait, escalations
     timed = overview.get("timing") or {}  # SPEED-1: the newest incident's stage times, in words
     row["timing"] = {"incident_id": timed.get("incident_id"), "lines": list(timed.get("lines") or [])[:20]} if timed else None
     waiting = terminal.waiting(record.system, overview.get("response") or {}, overview.get("inbox") or {},
@@ -215,6 +217,14 @@ class Hub:
         return self.send(data["system"], "/api/analysis/start", {
             "minutes": (overview.get("watch") or {}).get("window_minutes", 60),
             "mode": (overview.get("connector") or {}).get("id", "")}, "An analysis started.")
+
+    def observe(self, data: Any) -> tuple[int, dict[str, Any]]:
+        """OPT-5 (D82): end a watch closer or a wait, or clear an escalation, on one system."""
+        incident = {"incident"} if type(data) is dict and "incident" in data else set()
+        if not self.named(data, "end", *incident) or data["end"] not in terminal.OBSERVE_ENDS:
+            return 400, {"error": "Name a listed system and what to end (end_closer, end_wait or clear_escalation)."}
+        return self.send(data["system"], "/api/observe", {key: data[key] for key in ("end", *incident)},
+                         terminal.OBSERVE_ENDS[data["end"]])
 
     def map(self, data: Any) -> tuple[int, dict[str, Any]]:
         if not self.named(data):
@@ -383,7 +393,8 @@ def version_lines() -> list[str]:
 ROLES = {"/api/answer": "approver", "/api/dismiss": "approver", "/api/choose": "approver", "/api/undo": "approver",
          "/api/analyze": "approver", "/api/check": "viewer", "/api/mode": "admin", "/api/map": "admin",
          "/api/watch": "admin", "/api/pause": "admin", "/api/lifecycle": "admin", "/api/autostart": "admin",
-         "/api/detach": "admin", "/api/demo": "admin", "/api/attach": "admin", "/api/review": "admin"}
+         "/api/detach": "admin", "/api/demo": "admin", "/api/attach": "admin", "/api/review": "admin",
+         "/api/observe": "approver"}
 
 
 def create_app(hub: Hub) -> Any:
@@ -478,6 +489,7 @@ def create_app(hub: Hub) -> Any:
                              Route("/api/undo", posted(hub.undo, "/api/undo"), methods=["POST"]),
                              Route("/api/analyze", posted(hub.analyze, "/api/analyze"), methods=["POST"]),
                              Route("/api/map", posted(hub.map, "/api/map"), methods=["POST"]),
+                             Route("/api/observe", posted(hub.observe, "/api/observe"), methods=["POST"]),
                              Route("/api/pause", posted(hub.pause, "/api/pause"), methods=["POST"])])
 
 

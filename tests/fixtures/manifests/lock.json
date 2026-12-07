@@ -3,11 +3,11 @@
   "systems": {
     "notes": {
       "manifest": "a62a53bfefd656ea9657531bd5c5b2c7aa97fe370eea522fcd93f6636341c642",
-      "reference": "178d7f821e82dfa755cf719d39df3dc78508219ef3289ca808b358f9b38a7d6a"
+      "reference": "a49c280e5043cd535de81e745fd4f67d39f46ff5ae8e469de9bfa2875e6aac8a"
     },
     "signin": {
       "manifest": "c7834825bf5a1e50b73bd8ff0f93d8ab46a1f90cc89d41efaccfcd60992c714e",
-      "reference": "db691c88ff5a7eef20bfb5a5e08eef6e610893b2d7baeb2ca2a3b3967ea401b4"
+      "reference": "39ceaec882da83f5feaf7ce37d081a29ec15f72df27e4de14b56acc2a03f9190"
     }
   }
 }

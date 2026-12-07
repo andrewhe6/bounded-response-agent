@@ -43,6 +43,7 @@ names every route.
 | `GET /api/model-use` | The model ledger, and the ledger of automatic actions |
 | `GET /api/investigation`, `POST /api/analysis/start` | The Investigation agent's state; start an analysis |
 | `GET /api/response`, `POST /api/response/review`, `/api/response/choose` | The proposal; approve or reject it; choose another option |
+| `POST /api/observe` | End a watch closer or a wait, or clear an escalation (OPT-5): `end` is `end_closer`, `end_wait` or `clear_escalation`, with an optional `incident` |
 | `GET /api/inbox`, `POST /api/inbox/review`, `/api/inbox/dismiss` | The inbox, and what expired unanswered; answer a request in it; take an expired one off the list |
 | `GET /api/executor`, `POST /api/executor/start` | The Execution agent's state; run an approved control |
 | `GET /api/rollback`, `POST /api/rollback/request`, `/api/rollback/review` | Undo and repair: what could be proposed; ask for it; answer it |
@@ -62,6 +63,7 @@ names every route.
 | `POST /api/answer` | Approve or reject one request |
 | `POST /api/dismiss` | Take one expired request off its list |
 | `POST /api/choose` | Choose another option of the proposal that waits |
+| `POST /api/observe` | End one instance's watch closer or wait, or clear an escalation |
 | `POST /api/undo` | Ask for one undo or repair |
 | `POST /api/analyze`, `/api/map` | Start an analysis; map again |
 | `POST /api/mode` | Switch one instance's mode |

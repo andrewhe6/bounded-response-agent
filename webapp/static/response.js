@@ -359,6 +359,7 @@ export function renderResponse(overview, act) {
   if (response.operator_choice === 'policy') chip('Approved by policy', 'ok');
   else if (response.operator_choice === 'approve') chip(monitoring ? 'Acknowledged' : 'Approved', 'ok');
   else if (response.operator_choice === 'reject') chip('Rejected', 'bad');
+  else if (response.operator_choice === 'observe') chip('You chose a choice that changes nothing', 'ok');
   else if (awaiting) chip('Waiting for you', 'warn', proposal.expires_at);
   else if (response.status === 'denied') chip('Denied', 'bad');
   else if (response.status === 'recommended') chip('Recommendation', 'info');

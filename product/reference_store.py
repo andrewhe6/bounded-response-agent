@@ -18,6 +18,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Callable
 
+from product import option_kinds
 from product.decision_history import valid_policy as valid_history
 from product.detection.rules import standard
 from product.techniques import tags as technique_tags
@@ -34,7 +35,7 @@ TOP_KEYS = {"schema_version", "dataset_id", "version", "synthetic", "reviewed_on
 CORE_RECORD_KEYS = {
     # Reference 0.6.0 adds the policy's bounded-autonomy limits, and revision 9 (Q11) its gate limits.
     "response_policies": ({"id", "title", "allowed_actions", "approval_required_for", "constraints", "limitations"},
-                          {"autonomy", "limits", "history"}),
+                          {"autonomy", "limits", "history", "observe_limits"}),  # OPT-1: the core's own options
     # A function the mission or the business needs, what it depends on, and its backup.
     "mission_dependencies": ({"id", "function", "criticality", "depends_on"}, {"backup", "description"}),
 }
@@ -158,9 +159,9 @@ def _core_record(collection: str, record: dict[str, Any]) -> None:
         if not required <= set(record) or set(record) - required - optional:
             raise ValueError(f"Invalid reference record in {collection}.")
     if collection == "response_policies":
-        for key in ("allowed_actions", "approval_required_for", "constraints"):
+        for key, most in (("allowed_actions", 40), ("approval_required_for", 40), ("constraints", 20)):
             # A policy's action lists name every registered action, and its constraints every rule.
-            if not strings(record[key], maximum=20):
+            if not strings(record[key], maximum=most):
                 raise ValueError(f"Invalid reference field: {key}.")
         if not strings(record["limitations"]):
             raise ValueError("Invalid reference field: limitations.")
@@ -168,6 +169,8 @@ def _core_record(collection: str, record: dict[str, Any]) -> None:
             raise ValueError("Invalid reference field: title.")
         if "autonomy" in record and not _autonomy(record["autonomy"]):
             raise ValueError("Invalid policy autonomy.")
+        if not option_kinds.policy_ok(record):  # OPT-1: the core's options, each within the widest limits
+            raise ValueError("Invalid policy observe_limits.")
         from product.gate import valid_limits  # the gate reads them (Q11)
         if "limits" in record and not valid_limits(record["limits"]):
             raise ValueError("Invalid policy limits.")

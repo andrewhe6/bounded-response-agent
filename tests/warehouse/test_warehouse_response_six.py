@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from integrations.warehouse import actions
+from product import option_kinds
 from product.response import ResponseRunner
 from product.investigation import InvestigationRunner
 from integrations.warehouse.reference import WarehouseReferenceStore as ReferenceStore
@@ -46,7 +47,9 @@ def test_model_sees_six_actions_their_targets_and_the_candidates():
         assert result["status"] == "completed", result
         request = model.requests[0]
         schema = request["text"]["format"]["schema"]["properties"]
-        assert schema["action"]["enum"] == SIX and schema["other_options"]["items"]["properties"]["action"]["enum"] == SIX
+        offered = SIX + list(option_kinds.CORE)  # OPT-5: the core's options, which the pinned policy allows
+        assert schema["action"]["enum"] == offered
+        assert schema["other_options"]["items"]["properties"]["action"]["enum"] == offered
         prompt = json.loads(request["input"])
         assert prompt["exact_targets"] == {name: actions.REGISTRY[name].target for name in SIX}
         assert [item["action"] for item in prompt["observed_comparison"]["candidates"]

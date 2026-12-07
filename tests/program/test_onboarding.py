@@ -22,6 +22,7 @@ from integrations.contract.connector import ContractConnector
 from integrations.contract.manifest import load, validate
 from integrations.contract.settings import ContractSettings
 from bounded_agent import draft as drafting
+from product import option_kinds
 from product.reference_store import validate_envelope
 from adapter_app import adapter_module, ADMIN, App, CONTROL, READ, write
 from draft_client import signin_client
@@ -77,8 +78,10 @@ def test_the_draft_is_a_valid_manifest_that_observes_only(tmp_path):
     assert {action["name"] for action in manifest["actions"]} == {
         "restrict_export_flow", "revoke_key", "block_export_destination", "set_read_only", "restart_exporter"}
     assert not any(action["autonomy"] for action in manifest["actions"]) and "comparison" not in manifest
-    assert reference["response_policies"][0]["approval_required_for"] == reference["response_policies"][0][
-        "allowed_actions"][1:]
+    drafted = reference["response_policies"][0]  # OPT-5: the core's options are allowed and never need approval
+    assert drafted["approval_required_for"] == [name for name in drafted["allowed_actions"][1:]
+                                                 if name not in option_kinds.CORE]
+    assert drafted["observe_limits"] == option_kinds.default_limits()
     out = tmp_path / "drafts"
     folder = out / "notes"
     folder.mkdir(parents=True)
@@ -186,7 +189,8 @@ def test_the_sign_in_app_drafts_whole_with_no_manifest_written_by_hand(tmp_path,
     assert all(label and not label.endswith(".") for action in manifest["actions"]
                for label in (action["label"], action["reversal_label"]))
     policy = reference["response_policies"][0]
-    assert "autonomy" not in policy and policy["approval_required_for"] == policy["allowed_actions"][1:]
+    assert "autonomy" not in policy and policy["approval_required_for"] == [
+        name for name in policy["allowed_actions"][1:] if name not in option_kinds.CORE]
     assert policy["limits"] == {"protected": {"client": ["127.0.0.1", "::1"], "account": ["admin"]}}
 
     catalog = Catalog(Manifest(manifest, tmp_path, "draft", "draft", pinned=False))

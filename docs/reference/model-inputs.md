@@ -83,7 +83,7 @@ In the order the request sends them (SPEED-3b): what doesn't change between call
 | `events` | The capture's events in the window (up to 100 a page): each event's ID, time, type, source, outcome and detail, which holds what the system reports, such as client addresses, account names, hosts, processes, destinations, file and document names; and `made_by_bounded_response`, the IDs among them of Bounded Response's own controls' events and the Execution agent's probes, with a limitation that says they are no activity (FIX-15) |
 | `reference_catalog` | The reviewed reference's record IDs and digest |
 | `reference_records` | Every reviewed reference record: assets, baselines (the approved flows, processes, accounts and their ordinary use), behavior guides, response policies |
-| `environment` | The system's name, mission, health, controls in effect, the counters' anomalies, what the capture covers of its window, and the business functions' dependencies |
+| `environment` | The system's name, mission, health, controls in effect, the counters' anomalies, what the capture covers of its window, and the business functions' dependencies; after a gather of evidence (OPT-5a), where the project opted in (D21), its containers' state, health, restarts, traffic counters and networks (`container_runtime`) |
 | `techniques` | The ATT&CK techniques the reviewed rules tagged, as evidence |
 | `vetted_techniques` | The vetted subset's techniques, which a hypothesis may name |
 | `follow_up` | *On a follow-up only:* the control applied, its target and when, and the IDs of the events Bounded Response made itself (`made_by_bounded_response`: its controls' events and the Execution agent's probes) |

@@ -21,6 +21,7 @@ grant or changes anything: it names and checks.
 
 from __future__ import annotations
 
+from contextvars import ContextVar
 from typing import Any, Iterable, Mapping
 
 OBSERVE, CONTROL, REPAIR, ESCALATE = "observe", "control", "repair", "escalate"
@@ -55,6 +56,12 @@ LIMIT_KEYS: dict[str, dict[str, tuple[int, int]]] = {
     WAIT: {"max_seconds": (60, 3600), "default_seconds": (60, 3600)},
     GATHER: {"per_incident": (1, 1), "window_factor": (1, 2), "paging_factor": (1, 2)},
 }
+# OPT-5a: the most events one read of the evidence returns: 100, and deeper (at most the policy's paging factor
+# times) for an analysis that answers a gather of evidence, set for its task alone.
+READ_LIMIT: ContextVar[int] = ContextVar("read_limit", default=100)
+# OPT-5a: that analysis also reads the container runtime once, where the system's project already opted in to D21's
+# read-only reads (its `bounded-response.agent=read` label); nowhere else.
+RUNTIME_READ: ContextVar[bool] = ContextVar("runtime_read", default=False)
 
 
 def category(action: Any, catalog: Any) -> str | None:
@@ -82,6 +89,15 @@ def changes_nothing(action: Any, catalog: Any = None) -> bool:
 def core(action: Any) -> bool:
     """One of the core's own options (OPT-5), not monitoring."""
     return type(action) is str and action in CORE
+
+
+def default_limits() -> dict[str, dict[str, int]]:
+    """The limits a drafted policy gives the core's options (D82), within the widest: watch closer at most 30 minutes
+    (15 by default), thresholds halved, a scan every 2 seconds; a wait at most 60 minutes (15 by default); evidence
+    gathered once per incident, its window and paging doubled."""
+    return {CLOSER: {"max_seconds": 1800, "default_seconds": 900, "threshold_percent": 50, "scan_seconds": 2},
+            WAIT: {"max_seconds": 3600, "default_seconds": 900},
+            GATHER: {"per_incident": 1, "window_factor": 2, "paging_factor": 2}}
 
 
 def label(action: Any) -> str | None:

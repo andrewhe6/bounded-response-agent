@@ -178,6 +178,8 @@ class Review(Stage):
                 return deciding
             comparison = proposal["observed_comparison"]
             candidate = next((item for item in comparison["candidates"] if item["action"] == data["action"]), None)
+            if option_kinds.core(data["action"]):  # OPT-5 (D82): a choice that changes nothing runs at once
+                return self.choose_observe(request, proposal, candidate, data)
             policy: Any = self.proposal_evidence.references.lookup("response_policies", self.connector.policy_id) \
                 if self.proposal_evidence is not None else {}
             # A targeted option may be aimed at any target the evidence names for it.

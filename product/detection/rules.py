@@ -69,6 +69,35 @@ PLACEHOLDER = re.compile(r"\{([a-z_]{1,40}(?:\.[a-z_]{1,40})?)(?:\|([0-9]{1,3}))
 MAX_RULES, MAX_MATCH, MAX_VALUES, MAX_TEXT = 24, 6, 8, 240
 MAX_GROUPS, MAX_KEPT = 256, 1000          # a threshold rule's groups, and the events it keeps per group
 HORIZON = timedelta(hours=1)              # how long a group keeps its events: longer than any capture's window
+
+# OPT-5b (D82): watch closer. For a reviewed time, the threshold rules count the flagged units' groups (an address, a
+# client, an account) against a lower count: `percent` of the rule's own, at least 2. It holds only for events whose
+# own time falls between `since` and `until`, so judging an event again gives the same answer (a capture's comparison
+# is computed again before a grant), and it ends by itself. One instance serves one system (D22), so the table is the
+# process's; the watch sets it and clears it.
+CLOSER: dict[str, tuple[int, datetime, datetime]] = {}
+
+
+def watch_closer(values: Sequence[str], percent: int, since: datetime, until: datetime) -> None:
+    """Lower the thresholds for these group values between two moments (OPT-5b); percent is 50 to 100."""
+    if not 50 <= percent <= 100 or until <= since:
+        raise ValueError("Watch closer lowers a threshold to 50 to 100 percent, for a time that ends.")
+    for value in values:
+        if _scalar(value):
+            CLOSER[str(value)] = (percent, since, until)
+
+
+def closer_end(values: Sequence[str] | None = None) -> None:
+    """End watching closer, for these values or all."""
+    for value in list(CLOSER) if values is None else [str(item) for item in values]:
+        CLOSER.pop(value, None)
+
+
+def _closer_count(count: int, value: str, moment: datetime) -> int:
+    held = CLOSER.get(value)
+    if held is None or not held[1] <= moment < held[2]:
+        return count
+    return max(2, -(-count * held[0] // 100))
 REPEAT_FIELDS = ("repeat_count", "repeat_seconds")
 PRECEDED_FIELDS = ("preceded_count", "preceded_seconds")
 
@@ -178,7 +207,7 @@ class _Repeats:
         fired = self.fired.setdefault(name, {})
         if event_id in fired:
             return within
-        if within < self.count or any(abs(moment - when) < self.window for when in fired.values()):
+        if within < _closer_count(self.count, name, moment) or any(abs(moment - when) < self.window for when in fired.values()):
             return None
         fired[event_id] = moment
         for old in [item for item, when in fired.items() if when <= newest - horizon]:
@@ -223,14 +252,15 @@ class _Preceded:
         moment = _moment(event.get("timestamp"))
         if moment is None:
             return None
-        best = 0
+        best, needed = 0, self.count
         for path in self.by:
             value = lookup(event, path)
             if not _scalar(value):
                 continue
             group = self.seen[path].get(str(value)) or {}
             best = max(best, sum(1 for when in group.values() if moment - self.window <= when <= moment))
-        return best if best >= self.count else None
+            needed = min(needed, _closer_count(self.count, str(value), moment))
+        return best if best >= needed else None
 
 
 def _matches(event: Mapping[str, Any], match: Mapping[str, Any]) -> bool:

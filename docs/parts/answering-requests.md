@@ -24,6 +24,11 @@ flowchart LR
 - A request stays on its card under Your turn until new activity needs an analysis. Then it moves to the inbox, and
   the loop goes on.
 - Every answer records where it came from: the dashboard, the terminal or the hub.
+- Instead of a request, you may choose an option that changes nothing (D82): gather evidence, watch closer, wait or
+  escalate. It runs at once. Under the page's top bar, `bounded-agent observe` or the hub, you end a watch closer or
+  a wait, or clear an escalation; until you clear one, its incident's flags wait for you with no analysis.
+  Gather evidence analyzes again once, with a wider window, deeper paging and, where the project opted in (D21),
+  its containers' runtime.
 - A request says what came of the same option on the same unit before ("approved twice, verified twice; rejected
   once"), with the reasons people gave. The dashboard's History has every incident and decision.
 

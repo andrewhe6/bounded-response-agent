@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "dataset_id": "warehouse-configuration-proposal",
-  "version": "0.9.0-reviewed",
+  "version": "0.10.0-reviewed",
   "synthetic": true,
   "reviewed_on": "2026-11-22; section X: wording only, the glossary's terms; synthetic demo",
   "organization": "Warehouse lab: configuration proposal for operator and teammate review",
@@ -215,8 +215,17 @@
         "enable_account",
         "restore_primary",
         "reconnect_workstation",
-        "restart_order_service"
+        "restart_order_service",
+        "gather_evidence",
+        "watch_closer",
+        "wait_for_evidence",
+        "escalate"
       ],
+      "observe_limits": {
+        "watch_closer": {"max_seconds": 1800, "default_seconds": 900, "threshold_percent": 50, "scan_seconds": 2},
+        "wait_for_evidence": {"max_seconds": 3600, "default_seconds": 900},
+        "gather_evidence": {"per_incident": 1, "window_factor": 2, "paging_factor": 2}
+      },
       "approval_required_for": [
         "restrict_network_flow",
         "block_one_destination",

@@ -170,6 +170,11 @@ const actions = {
   },
   showDecision: (id) => openDecision(id, overview),
   openIncident: (id) => openIncident(id, overview),
+  endObserve: (end, incident) => act(async () => {  // `observe <system> --end ...`
+    await post('/api/observe', incident ? { end, incident } : { end });
+    return { end_closer: 'Watching closer ended.', end_wait: 'The wait ended; the analysis runs again.',
+      clear_escalation: 'The escalation is cleared; its flags are analyzed again.' }[end];
+  }),
   analyze: () => act(async () => {  // `analyze <system>`
     await post('/api/analysis/start', { minutes: ((overview && overview.watch) || {}).window_minutes || 60,
       mode: (overview && overview.connector && overview.connector.id) || '' });
@@ -398,6 +403,10 @@ function setupHeader() {
   byId('zone-label').textContent = `Times in ${zoneLabel()}`;
   byId('effect-toggle').addEventListener('change', () => overview && render());
   byId('analyze-now').addEventListener('click', () => actions.analyze());
+  byId('observing').addEventListener('click', (event) => {  // OPT-5: end a watch closer or a wait, clear an escalation
+    const button = event.target.closest('button[data-end]');
+    if (button) actions.endObserve(button.dataset.end, button.dataset.incident);
+  });
   for (const item of MODES) {
     const button = document.querySelector(`#mode-group [data-mode="${item.mode}"]`);
     button.addEventListener('click', () => act(async () => {

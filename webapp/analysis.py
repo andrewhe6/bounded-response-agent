@@ -154,6 +154,7 @@ class Analysis(Stage):
         self.investigation_state.update({"status": "running", "trace": [], "api_rounds": 0, "model_tool_calls": 0,
                                    "message": "The Investigation agent is reading evidence."})
         following = self.last_follow_up if investigation.FOLLOW_UP.get() is not None else None
+        self.observe_deeper()  # OPT-5a: deeper reads for this task alone, after a gather of evidence
         self.analysis_incident = self.incidents.current_id()  # SPEED-1: the incident this analysis's times go to
         # SPEED-3c: the Response agent's input, worked out while the Investigation agent runs
         self.response_ready = None
@@ -364,6 +365,8 @@ class Analysis(Stage):
                                       "changes", stage="proposed", refs=refs, action=proposal["action"])
             self.close_incident("monitoring", "Bounded Response keeps monitoring; nothing needed a response")
             return
+        if self.take_observe(proposal):  # OPT-5 (D82): a choice that changes nothing runs at once
+            return
         fixed = proposal.get("fixed_order")  # Z1a: trusted code's own pick, after a reply it couldn't use
         who = (f"the Response agent's reply couldn't be used ({fixed['why']}), so trusted code" if fixed
                else "the Response agent")
@@ -537,6 +540,7 @@ class Analysis(Stage):
             # FIX-13 (D75): flags re-raised after a rejection: the rejected options are shown and never picked again
             rejected = self.take_reraise_rejections()
             excluded = response.REJECTIONS.set(rejected) if rejected else None
+            unavailable = response.OBSERVE_UNAVAILABLE.set(self.observe_unavailable())  # OPT-5
             try:
                 async with Client(self.mcp) as mcp_client:
                     evidence_client = self.connector.evidence_client(mcp_client, evidence)
@@ -548,6 +552,7 @@ class Analysis(Stage):
             finally:
                 if excluded is not None:
                     response.REJECTIONS.reset(excluded)
+                response.OBSERVE_UNAVAILABLE.reset(unavailable)
                 response.APPROVED_PLAN.reset(plan)
                 response.GATE_VIEW.reset(gated)
                 response.PREPARED.reset(early)

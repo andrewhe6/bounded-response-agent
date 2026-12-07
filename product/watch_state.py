@@ -32,7 +32,8 @@ UNREACHED, NO_SKILLS = "the model can't be reached", "the agents' skills can't b
 ANSWERED_BADLY = {"model_output_invalid", "model_refused", "budget_exhausted", "tool_limit_reached",
                   "api_round_limit_reached"}
 SETTLED = {"completed", "reviewed", "denied", "recommended"}  # Response ended with an answer of its own
-SECOND_LOOK = ("retry-", "lapsed-", "plan-")  # Bounded Response's own second look, not a new flag
+# Bounded Response's own second look, not a new flag; OPT-5: gathering evidence, and a wait's deadline
+SECOND_LOOK = ("retry-", "lapsed-", "plan-", "gather-", "wait-")
 # Flagged activity has settled at a scan with no new event, or, on a system whose routine traffic
 # never stops (health checks, a traffic generator), once this many scans in a row brought no new flag.
 UNDO_QUIET = timedelta(seconds=30)         # [watch] undo_quiet_seconds: quiet this long, propose the undo
@@ -167,6 +168,9 @@ class WatchState:
         self._graph_dirty = False
         self._graph_saved_at: datetime | None = None
         self._resume()
+        load = getattr(self, "_observe_load", None)  # OPT-5: the observe options in force (product/watch_observe.py)
+        if load is not None:
+            load()
 
     def _resume(self) -> None:
         """Start from the saved cursor: the run, the last event scanned and the flags not yet analyzed."""
@@ -209,6 +213,9 @@ class WatchState:
             return
         if self._notes_key() != self._saved_notes and self.store.set_setting(RUN_NOTES, self.run_notes):
             self._saved_notes = self._notes_key()
+        persist = getattr(self, "_observe_persist", None)
+        if persist is not None:
+            persist()
         key = self._cursor_key()
         if key != self._saved and self.store.save_cursor(self.scanner.run_id, self.scanner.sequence,
                                                          self.pending, self.resync):
@@ -223,6 +230,10 @@ class WatchState:
         self.pending.clear()
 
     if TYPE_CHECKING:
+        # WatchObserve
+        def _escalation_hold(self) -> bool: ...
+        def _observe_tick(self, now: datetime) -> None: ...
+        def observe_view(self) -> dict[str, Any]: ...
         # WatchActivity
         def _close_incident(self, outcome: str, text: str) -> None: ...
         def _incident(self, kind: str, text: str, **fields: Any) -> None: ...

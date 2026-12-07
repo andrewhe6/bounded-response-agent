@@ -33,6 +33,7 @@ from typing import Any, Callable
 
 from bounded_agent.ask import NeedsAnswer
 from contract_kit.system import FORMATS
+from product import option_kinds
 from product.detection.rules import PATH, STANDARD_RULES
 
 INVESTIGATION = ("You are the Investigation agent for {title}, a synthetic system. Examine the event evidence and compare routine and "
@@ -368,7 +369,9 @@ def draft(client: Any, *, ask_target: Callable[[dict[str, Any]], str] | None = N
                                      "service that becomes unavailable, are worth investigating. One refused "
                                      "event alone is usually ordinary."}],
         "response_policies": [{"id": f"POL-{upper}-RESPONSE", "title": f"{title} response policy",
-                               "allowed_actions": names, "approval_required_for": names[1:], "constraints": [],
+                               "allowed_actions": [*names, *option_kinds.CORE],  # D82: the core's own options
+                               "approval_required_for": names[1:], "constraints": [],
+                               "observe_limits": option_kinds.default_limits(),
                                "limitations": ["A draft: every action needs approval until it is reviewed."]}]}
     guarded = protected(capabilities)
     if guarded:

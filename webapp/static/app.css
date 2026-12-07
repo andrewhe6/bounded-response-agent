@@ -717,3 +717,7 @@ body.side-collapsed .rail-count:not([hidden]) { display: inline-block; text-deco
 .side-nav li + li { border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent); padding-top: 2px; }
 .side-group { border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent); padding-top: var(--space-3); }
 .side-foot { border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent); margin-top: auto; padding-top: var(--space-3); }
+
+/* OPT-5: what is being observed, each with its end */
+.observing { display: flex; flex-wrap: wrap; gap: 0.4rem 0.8rem; align-items: center; margin: 0.3rem 0 0; font-size: 0.9rem; }
+.observing[hidden] { display: none; }

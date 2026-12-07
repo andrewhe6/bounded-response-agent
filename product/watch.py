@@ -57,6 +57,7 @@ from time import monotonic
 # call ledger, and the state they share. What its callers use of them is imported here, as before.
 from product.watch_activity import WatchActivity
 from product.watch_ledger import CallLedger as CallLedger
+from product.watch_observe import WatchObserve
 from product.watch_retries import WatchRetries
 from product.watch_scan import WatchScan
 from product.watch_settle import WatchSettle
@@ -65,7 +66,7 @@ from product.watch_state import (AUTO_MINUTES as AUTO_MINUTES, AUTO_ROUNDS as AU
                                  UNDO_QUIET as UNDO_QUIET, text as text)
 
 
-class Watch(WatchScan, WatchSettle, WatchActivity, WatchRetries, WatchState):
+class Watch(WatchScan, WatchSettle, WatchActivity, WatchRetries, WatchObserve, WatchState):
     """The tick logic over one connector. The server supplies the stage snapshot and the starters. Each tick reads
     one scan (WatchScan), then settles what it flagged (WatchSettle); the parts keep their state in WatchState."""
 
@@ -110,6 +111,7 @@ class Watch(WatchScan, WatchSettle, WatchActivity, WatchRetries, WatchState):
         if scan is None:
             return
         new, view = self._take(scan, snap, now)
+        self._observe_tick(now)  # OPT-5: watching closer and a wait end when due
         await self._settle(scan, snap, new, view, now)
 
 
@@ -120,14 +122,14 @@ async def run_forever(watch: Watch, interval: float | None = None) -> None:
     """Space tick starts by the interval (the watch's scan_seconds), with at most one tick in flight. On a system
     whose reads may wait for new events (contract 1.4.0, SPEED-2), the time between scans is a wait for the next
     event instead: the scan runs as soon as one arrives, at most every MIN_GAP seconds."""
-    interval = interval or watch.scan_seconds
     while True:
         started = monotonic()
         try:
             await watch.tick()
         except Exception:  # never relay exception text into the dashboard
             watch.note("warn", "scan failed; retrying")
-        left = max(0, interval - (monotonic() - started))
+        # OPT-5b: watching closer shortens the watch's own interval while it lasts
+        left = max(0, (interval or watch.scan_seconds) - (monotonic() - started))
         if await watch.wait_for_events(left):
             left = max(0, MIN_GAP - (monotonic() - started))
         await asyncio.sleep(left)
