@@ -40,7 +40,7 @@ def record(folder, *steps, kind="real") -> None:
 
 def reviewed(*changes) -> dict:
     return {"step": "reviewed", "at": (NOW - timedelta(days=1)).isoformat(timespec="seconds"), "by": "person",
-            "changes": list(changes), "flags_reviewed": True}
+            "changes": list(changes), "flags_reviewed": True, "drill": "signin_copy"}
 
 
 AUTOMATIC = {"step": "automatic", "at": (NOW - timedelta(hours=1)).isoformat(timespec="seconds"), "by": "person",

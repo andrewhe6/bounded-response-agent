@@ -1,0 +1,26 @@
+# REAL: real systems, target by target
+
+Tasks REAL-2 to REAL-6 of [the checklist](../../CHECKLIST.md), built on branch `real-systems`, stacked on REAL-1's
+`real` (decision [D79](../decisions/0014-real-targets.md), proposed), one commit per task. Each section says what was
+built, what checks it, and what is still to run. A task's box is ticked only once its drill and live checks are
+recorded here.
+
+## The owner's Compose apps (REAL-2, 2026-12-06)
+
+**Built.** `bounded-agent consent <system> review` asks which attached copy, with synthetic data, each agreed action
+was drilled on (`drill_system`), and records nothing until that copy is another attached system whose standing is
+synthetic, whose manifest declares each action with the same kind, and whose decision history shows each one applied
+and verified, then undone or ended by its own clock; the review step records the copy, and a signed review that
+agrees to any change without one doesn't verify. The watch compares Bounded Response's own controls with what each
+scan shows: one that vanished with no `control_changed` event (an app's own restart), or with a new run, is named in
+the log and on the open incident and counted as not in effect, never sent again by itself. The recipes (USE-4),
+redaction (D78) and `status`'s observation line were already there. [real-systems.md](../guides/real-systems.md) is
+the guide.
+
+**Checked.** `tests/program/test_consent_command.py` (a drill's every condition, and a review refused without one),
+`tests/core/test_consent.py` (a review step's drill in the signed record) and `tests/webapp/test_dropped_control.py`
+(on the sign-in test system: a limit the app dropped, one it lifted by its own clock, and a new run that kept or lost
+it).
+
+**Still to run.** The drill on a copy of one of the owner's apps, then the app itself attached with `--real`, live,
+within the cap Person A set (40 model calls for REAL-2 to REAL-6).

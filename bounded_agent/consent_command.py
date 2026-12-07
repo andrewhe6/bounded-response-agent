@@ -11,7 +11,9 @@ Attach asks the first question itself (`ask`), before it starts or changes anyth
 private folder's `consent.json`, signed with the local lock's key (product/consent.py); a running instance reads it
 on every check, so a step applies at its next one and a withdrawal at once. The record holds who answered and when;
 the questions are asked at the terminal, or answered from `--answers` (`system_data`, `owner`, `owner_agrees`,
-`flags_reviewed`, `changes`, `replace`). Nothing here runs a command or reaches the system.
+`flags_reviewed`, `changes`, `drill_system`, `replace`). A review that agrees to any action names the copy, with
+synthetic data, it was drilled on (REAL-2, D79): its decision history must show each one applied, verified and then
+undone or ended. Nothing here runs a command or reaches the system.
 """
 
 from __future__ import annotations
@@ -176,6 +178,47 @@ def _actions(record: Attached) -> list[dict[str, Any]]:
     return list(manifest.actions)
 
 
+def drilled(record: Attached, picked: list[str], copy_name: str, *, now: datetime | None = None) -> list[str]:
+    """REAL-2 (D79): what keeps `copy_name` from counting as the drill of `picked` on `record`, or nothing. The copy is
+    an attached system whose standing is synthetic, whose manifest declares each picked action with the same kind,
+    and whose decision history shows each one applied and verified, then undone or ended by its own clock."""
+    from bounded_agent import agents, history
+
+    copy = systems.load(copy_name)
+    if copy is None or copy.system == record.system:
+        return [f"{copy_name} isn't another attached system"]
+    if not standing_of(copy).synthetic:
+        return [f"{copy_name}'s data isn't recorded as synthetic (bounded-agent consent {copy_name})"]
+    kinds = {action["name"]: action.get("kind") for action in _actions(record)}
+    theirs = {action["name"]: action.get("kind") for action in _actions(copy)}
+    try:
+        decisions = history.records(agents.runtime(copy.system) / history.STORE)
+    except (history.Unreadable, ValueError):
+        decisions = []
+    now = now or datetime.now(timezone.utc)
+    missing = []
+    for name in picked:
+        if theirs.get(name) != kinds.get(name):
+            missing.append(f"{copy_name} doesn't declare {name} as {record.system} does")
+            continue
+        if not any(_drilled(item, name, now) for item in decisions):
+            missing.append(f"{copy_name}'s history has no {name} applied, verified and then undone or ended")
+    return missing
+
+
+def _drilled(item: dict[str, Any], name: str, now: datetime) -> bool:
+    outcome, undo = item.get("outcome") or {}, item.get("undo") or {}
+    if item.get("action") != name or outcome.get("status") != "verified":
+        return False
+    if undo.get("status") == "restored":
+        return True
+    try:
+        ends = datetime.fromisoformat(str(outcome.get("ends_at")))
+    except ValueError:
+        return False
+    return ends.tzinfo is not None and ends <= now
+
+
 def _real_entry(record: Attached, say: Callable[[str], None]) -> tuple[dict[str, Any], consent.Standing] | None:
     """The real system's entry, verified and not withdrawn; None (having said why) otherwise."""
     standing = standing_of(record)
@@ -241,13 +284,23 @@ def review_step(record: Attached, asker: Asker, say: Callable[[str], None], *, n
 
     picked = [name for name in asker.text("changes", "Which actions does its owner agree may change it (names, "
                                           "separated by commas, or none)", check=chosen).split(",") if name]
+    drill = None
+    if picked:  # REAL-2 (D79): each agreed action drilled on a copy with synthetic data first
+        drill = asker.text("drill_system", f"Which attached copy of {record.system}, with synthetic data, were "
+                           f"{', '.join(picked)} drilled on (applied, verified and undone there)?",
+                           check=lambda value: value.strip())
+        missing = drilled(record, picked, drill, now=now)
+        if missing:
+            say("Nothing was recorded. Drill each action on a copy with synthetic data first: "
+                + "; ".join(missing) + ".")
+            return 1
     if picked and not agreed(asker, f"Has {standing.owner} agreed that {', '.join(picked)} may change "
                                     f"{record.system}, each after a person's approval?"):
         say("Nothing was recorded.")
         return 1
     changes = list(dict.fromkeys(picked + [names[name]["reversal"] for name in picked if names[name].get("reversal")]))
     entry["steps"] = [*entry["steps"], step("reviewed", review.reviewer_name(asker, None), now, changes=changes,
-                                            flags_reviewed=True)]
+                                            flags_reviewed=True, **({"drill": drill} if drill else {}))]
     write(record.system, entry)
     say(f"Recorded the review of {record.system}'s observation period: Approval only from its next check; "
         + (f"only {', '.join(picked)} (and their undos) may change it, each after approval."

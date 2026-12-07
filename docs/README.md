@@ -10,6 +10,7 @@ Start with the [README](../README.md). Every word used here is in the
 | [Install](guides/install.md) | Install, upgrade and uninstall Bounded Response |
 | [Attach a system](guides/attach.md) | Connect a system, review it, and let Bounded Response act |
 | [Everyday use](guides/everyday.md) | Why an instance isn't acting, incident reports, flags marked expected, and trends |
+| [Real systems](guides/real-systems.md) | The owner's consent, a drill on a copy, the observation period, and each kind of real target |
 | [More than one operator](guides/operators.md) | Operators, their roles, sign-in, and reaching a page through an SSH tunnel |
 | [Demos](guides/demo.md) | The sign-in app, the warehouse lab (and how to present it) and the document portal |
 | [The range](guides/range.md) | Try every part of the loop on one lab system, with any simulated technique |
@@ -80,6 +81,7 @@ line for each decision in force.
 - [0011](decisions/0011-everyday-use.md): what a recipe for a well-known app and a flag marked expected may change
 - [0012](decisions/0012-trust.md): operators and their roles, signed releases, and a bill of materials
 - [0013](decisions/0013-real-systems.md): proposed: a real system's owner's consent, the authority it earns, and its data redacted
+- [0014](decisions/0014-real-targets.md): proposed: each kind of real target (own Compose apps, Linux hosts, remote Docker hosts, Kubernetes)
 
 [CHECKLIST.md](../CHECKLIST.md) is the plan: open work only, by priority.
 
@@ -103,5 +105,6 @@ each old task ID went.
   [DASH: a dashboard that shows its work](releases/DASH-dashboard.md),
   [USE: everyday use](releases/USE-everyday.md),
   [TRUST: operators, and releases you can check](releases/TRUST-checks.md),
-  [REAL: the safeguards for real systems](releases/REAL-safeguards.md)
+  [REAL: the safeguards for real systems](releases/REAL-safeguards.md),
+  [REAL: real systems, target by target](releases/REAL-targets.md)
 - [The scorecard](evaluation/scorecard.md): decisions with and without precedents, and prompt injection

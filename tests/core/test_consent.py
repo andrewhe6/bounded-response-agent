@@ -66,7 +66,7 @@ def test_a_real_system_earns_its_authority_one_recorded_step_at_a_time(tmp_path)
     assert [mode for mode in autonomy.MODES if observing.allows(mode)] == [autonomy.OBSERVE]
 
     reviewed = {"step": "reviewed", "at": at(2), "by": "person", "changes": ["rate_limit_logins", "lift_login_limit"],
-                "flags_reviewed": True}
+                "flags_reviewed": True, "drill": "shop_copy"}
     written(tmp_path, {"shop": real_entry(reviewed)})
     approving = standing(tmp_path)
     assert approving.ceiling == autonomy.OFF and approving.changes == {"rate_limit_logins", "lift_login_limit"}
@@ -198,6 +198,15 @@ SYNTHETIC_STEP = {"step": "recorded", "at": at(1), "by": "person"}
       "steps": [SYNTHETIC_STEP, {"step": "reviewed", "at": at(0), "by": "p", "changes": ["a", "a"],
                                  "flags_reviewed": True}]}, "isn't one consent"),
     ({"kind": "synthetic", "steps": [SYNTHETIC_STEP], "signature": 7}, "isn't signed"),
+    ({"kind": "synthetic", "steps": ["recorded"], "signature": "x"}, "isn't one consent"),
+    ({"kind": "synthetic", "steps": [{**SYNTHETIC_STEP, "step": "erased"}], "signature": "x"}, "isn't one consent"),
+    # REAL-2 (D79): a review that agrees to a change names the copy it was drilled on
+    ({"kind": "real", "owner": "o", "reads": "r", "signature": "x",
+      "steps": [SYNTHETIC_STEP, {"step": "reviewed", "at": at(0), "by": "p", "changes": ["a"], "flags_reviewed": True}]},
+     "isn't one consent"),
+    ({"kind": "real", "owner": "o", "reads": "r", "signature": "x",
+      "steps": [SYNTHETIC_STEP, {"step": "reviewed", "at": at(0), "by": "p", "changes": ["a"], "flags_reviewed": True,
+                                 "drill": "Not A System"}]}, "isn't one consent"),
 ])
 def test_an_entry_consent_didnt_write_is_named_and_observes(entry, why):
     assert why in consent.shape(entry)

@@ -107,8 +107,9 @@ signed, in the private folder (`consent.json`), and the system then moves up one
 1. **Observe only, for seven days.** It watches, analyzes and proposes; nothing runs. `bounded-agent status` says
    `real: observing, day 3 of 7`.
 2. **`bounded-agent consent <system> review`**, after the seven days, with its manifest pinned: it shows the flags of
-   those days, asks whether you reviewed them, and which of its actions its owner agreed may change it. Approval only
-   from then on, for those actions alone.
+   those days, asks whether you reviewed them, which of its actions its owner agreed may change it, and the copy with
+   synthetic data each was drilled on ([real systems](real-systems.md)). Approval only from then on, for those actions
+   alone.
 3. **`bounded-agent consent <system> automatic <kind>`**: its owner opts one kind in (such as `rate_limit`), which
    then runs automatically within limits stricter than any lab's: one at a time, one an hour, two minutes long.
 
@@ -252,7 +253,7 @@ give a file that holds it, as `<key>_file`.
 | `autostart` | Start the instance when you log in |
 | `review_now`; then for `review`: `protected.<target type>`, `autonomy.<action>`, `comparison`, `act` (or `confirm_wording` to `confirm_policy` with `--parts`), `reviewer`, `restart` | Review now; the protected targets; a five-minute automatic limit; the drafted comparison (no unless you say yes); the confirmation; who reviewed; restart the project with its tokens |
 | `remove` (for `detach`) | Remove the system's folders |
-| `flags_reviewed`, `changes`, `owner_agrees` (for `consent ... review`); `owner_agrees` (for `consent ... automatic`) | The observation period's flags reviewed; the actions its owner agreed may change it (a comma list, or `none`); their agreement |
+| `flags_reviewed`, `changes`, `drill_system`, `owner_agrees` (for `consent ... review`); `owner_agrees` (for `consent ... automatic`) | The observation period's flags reviewed; the actions its owner agreed may change it (a comma list, or `none`); the attached copy with synthetic data they were drilled on; their agreement |
 
 ## Add an event source or a control
 

@@ -141,6 +141,7 @@ An instance runs one loop. Each part of it is a **stage**.
 | **mode** | How far Bounded Response may go: **Bounded autonomy**, **Approval only** or **Observe only**. Capitalized, and bold in the docs. |
 | **mode check** | The last look at the mode, just before a control is sent. |
 | **standing** | Where a system stands from its consent record: the highest mode it allows. A real system's caps your mode until it has earned more (D78). |
+| **drill** | Each action a real system's owner agrees to, applied and undone first on a copy of the system with synthetic data; its review names the copy (D79). |
 | **observation period** | A real system's first seven days, in **Observe only**, before its review names the actions its owner agreed may change it. |
 | **redaction** | Secrets, tokens and email addresses replaced by marks before a real system's evidence reaches a hosted model, a report or an export. |
 | **disabled**, **enabled** | An instance that does nothing until you enable it, and one that works. |

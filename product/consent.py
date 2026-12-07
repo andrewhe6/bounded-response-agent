@@ -55,7 +55,7 @@ NAME = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 STEPS = ("recorded", "reviewed", "automatic", "withdrawn")
 ENTRY_KEYS = {"kind", "owner", "reads", "steps", "signature"}
 STEP_KEYS = {"recorded": {"step", "at", "by"}, "withdrawn": {"step", "at", "by"},
-             "reviewed": {"step", "at", "by", "changes", "flags_reviewed"},
+             "reviewed": {"step", "at", "by", "changes", "flags_reviewed", "drill"},
              "automatic": {"step", "at", "by", "kind"}}
 # D78: a real system's automatic actions, stricter than any shipped policy: one at a time, one an hour, ten minutes
 # apart at least, each for at most two minutes.
@@ -157,7 +157,11 @@ def serialize(systems: dict[str, Any]) -> str:
 
 
 def _step_shape(step: Any, first: bool) -> bool:
-    if type(step) is not dict or step.get("step") not in STEPS or set(step) != STEP_KEYS[step["step"]]:
+    if type(step) is not dict or step.get("step") not in STEPS:
+        return False
+    # REAL-2 (D79): a review that agrees to any change names the copy, with synthetic data, it was drilled on.
+    keys = STEP_KEYS[step["step"]]
+    if set(step) != keys and not (step["step"] == "reviewed" and not step.get("changes") and set(step) == keys - {"drill"}):
         return False
     if (step["step"] == "recorded") != first:
         return False
@@ -167,7 +171,7 @@ def _step_shape(step: Any, first: bool) -> bool:
         changes = step["changes"]
         return (type(changes) is list and len(changes) <= 64 and len(set(changes)) == len(changes)
                 and all(type(name) is str and NAME.fullmatch(name) for name in changes)
-                and step["flags_reviewed"] is True)
+                and step["flags_reviewed"] is True and ("drill" not in step or bool(SYSTEM.fullmatch(str(step["drill"])))))
     if step["step"] == "automatic":
         return step["kind"] in AUTONOMY_KINDS
     return True
