@@ -1,0 +1,13 @@
+{
+  "system": "myhost",
+  "event_prefix": "host",
+  "business_unit": "the host's SSH sign-ins",
+  "listen": {"port": 8795},
+  "secrets": {"read_token": "/etc/bounded-response-host/secrets/read.token",
+              "control_token": "/etc/bounded-response-host/secrets/control.token"},
+  "source": {"journal": "ssh.service"},
+  "firewall": {"table": "bounded_response", "set4": "blocked4", "set6": "blocked6"},
+  "protected": ["192.0.2.10"],
+  "max_duration_seconds": 600,
+  "ssh_port": 22
+}

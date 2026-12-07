@@ -21,6 +21,7 @@ missing. Two rules shape the layout:
 | `skills/` | The skills (D66): the reviewed instructions the agents that use a model read, pinned by digest |
 | `recipes/` | The reviewed attach recipes for well-known apps (USE-4, D76), pinned by digest in `bounded_agent/recipes.py` |
 | `templates/adapter/` | The adapter: code, Dockerfile, override and examples |
+| `templates/host/` | The host helper for a Linux host without containers (REAL-3): code, its nftables table, its systemd unit, an example |
 | `deploy/` | The container image and its override |
 | `install/` | The installers |
 | `config/` | Templates of the private settings, and the release's dependency lock (`requirements.lock`) |
@@ -214,6 +215,7 @@ missing. Two rules shape the layout:
 | `contract_kit/exec_control.py` | The control program for `control_via = "exec"` |
 | `contract_kit/validate.py` | The strict validator of the schemas |
 | `templates/adapter/adapter.py` | The adapter container |
+| `templates/host/host_helper.py` | The host helper: sshd's sign-ins as events, and one nftables set as its one control (REAL-3) |
 | `dev/demo.py` | Starts and stops the warehouse lab and an instance |
 | `dev/check_setup.py` | The setup check, before an install |
 | `dev/vendor_kit.py` | Copies or checks the contract kit |

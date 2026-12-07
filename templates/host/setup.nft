@@ -1,0 +1,21 @@
+#!/usr/sbin/nft -f
+# Bounded Response's host helper (REAL-3, decision D79): one table, loaded once by the host's owner, as root:
+#   nft -f /opt/bounded-response-host/setup.nft
+# The helper only adds and deletes elements of these two sets, each with a timeout; it never changes a rule.
+# To take it away: nft delete table inet bounded_response
+
+table inet bounded_response {
+    set blocked4 {
+        type ipv4_addr
+        flags timeout
+    }
+    set blocked6 {
+        type ipv6_addr
+        flags timeout
+    }
+    chain input {
+        type filter hook input priority filter - 10; policy accept;
+        ip saddr @blocked4 drop
+        ip6 saddr @blocked6 drop
+    }
+}

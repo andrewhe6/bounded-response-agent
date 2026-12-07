@@ -24,3 +24,20 @@ it).
 
 **Still to run.** The drill on a copy of one of the owner's apps, then the app itself attached with `--real`, live,
 within the cap Person A set (40 model calls for REAL-2 to REAL-6).
+
+## Linux hosts without containers (REAL-3, 2026-12-06)
+
+**Built.** `templates/host/`: the host helper (`host_helper.py`, standard library and `contract_kit`), its
+configuration's example, the nftables table it may change (`setup.nft`: two sets with timeouts and one input chain
+that drops their addresses), and a hardened systemd unit (its own user, only `CAP_NET_ADMIN`). It reads sshd's sign-ins
+from journald or the auth log, following the log across a rotation or a truncation, as `login` events; it declares one
+control, `block_client` (temporary, its undo `unblock_client`), which adds or deletes one element through `nft` with a
+fixed argument list; it refuses special, protected and in-session addresses, and every address when the sessions
+can't be read. The wheel ships the folder.
+
+**Checked.** `tests/program/test_host_helper.py` (27 tests), with `nft` and `ss` faked as the commands answer: the
+lines read and left out, a client refused through the right set and let in again, every address it must never
+refuse, an unreadable session list and a failing `nft`, each configuration mistake, and the log followed.
+
+**Still to run.** The drill on a disposable virtual machine (Person A provides it), then a real host, live, within the
+cap.

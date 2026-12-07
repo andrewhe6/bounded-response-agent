@@ -43,3 +43,27 @@ app's output and calls only the admin API the adapter's `adapter.json` names.
   Response applied no longer holds and nothing lifted it, the watch says so (`... no longer holds ..., though nothing
   lifted it (did the app restart?)`), puts it on the open incident and counts it as not in effect. It never sends it
   again by itself: the next analysis may propose it again, for your approval.
+
+## Linux hosts without containers
+
+The second target (REAL-3). A host with no Compose project gets a small **host helper**
+([templates/host/](../../templates/host/README.md)) that serves the agent contract on `127.0.0.1`, and Bounded
+Response is installed and attached on the same host.
+
+- **What it reads:** sshd's sign-ins, from journald (`"source": {"journal": "ssh.service"}`) or the auth log
+  (`"source": {"auth_log": "/var/log/auth.log"}`), each a standard `login` event, as the SSH host lab's are.
+- **What it may change:** one thing, `block_client`: one client address refused at the host's firewall for a while
+  (ten minutes by default, an hour at most), as an element with a timeout in one of the two nftables sets
+  `setup.nft` makes. Its undo, `unblock_client`, deletes the element. The helper never changes a rule.
+- **What it never refuses:** loopback, link-local, multicast and unspecified addresses; every address in
+  `protected` (put your own there); and every address with an SSH session open to the host when the request comes.
+  If it can't read the sessions, it refuses every address.
+- **Its rights:** its own system user, only `CAP_NET_ADMIN`, a hardened systemd unit, `nft`, `ss` and `journalctl`
+  with fixed argument lists, never a shell.
+
+Drill it on a disposable virtual machine first: the same helper, a made-up account to try passwords against from a
+second machine, and `--synthetic`. Then the real host, attached with `--real`.
+
+```
+bounded-agent attach http://127.0.0.1:8795 --real
+```
