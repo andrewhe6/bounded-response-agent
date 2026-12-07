@@ -26,7 +26,8 @@ def answers(tmp_path: Path, **more) -> dict:
                      "lift": {"method": "PATCH", "url": "http://api:8000/admin/users/ops", "body": {"off": False}},
                      "state": {"method": "GET", "url": "http://api:8000/admin/users/ops", "field": "off",
                                "equals": True}}],
-        "app_admin_token_file": str(tmp_path / "admin.token"), "started": False}
+        "app_admin_token_file": str(tmp_path / "admin.token"), "started": False,
+        "system_data": "synthetic"}  # REAL-1a: a test system's data is synthetic
     return {**base, **more}
 
 

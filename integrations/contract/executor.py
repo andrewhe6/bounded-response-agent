@@ -644,6 +644,7 @@ class ContractGrantChecks:
                     and entry.executable and type(item.get("rollback_id")) is str
                     and self.catalog.policy_covers(policy) and entry.name in policy["allowed_actions"]
                     and entry.name in policy["approval_required_for"]
+                    and entry.name in policy.get("consented_actions", [entry.name])  # REAL-1b (D78)
                     and datetime.now(timezone.utc) < timestamp(item["expires_at"]))
         except (KeyError, TypeError, ValueError, OSError, AttributeError):
             return False

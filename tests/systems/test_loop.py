@@ -113,7 +113,8 @@ def test_the_loop_from_attach_to_a_contained_follow_up(home, signin_listener, mo
 
     # 1. Attach: watched at once, its manifest drafted; no model yet, so the map waits for one.
     docker, said = FakeDocker(home / "project", {"signin": [port(live)]}, name="signin-demo"), []
-    assert attach.attach("signin-demo", Asker({}, interactive=False, assume_yes=True), say=said.append, runner=docker,
+    assert attach.attach("signin-demo", Asker({"system_data": "synthetic"}, interactive=False, assume_yes=True),
+                         say=said.append, runner=docker,
                          start=lambda record, port=None: agents.Status(True, 8001, "running"),
                          reads=attach.reads_open) == 0, said
     text = "\n".join(said)

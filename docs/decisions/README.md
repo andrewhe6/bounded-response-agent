@@ -16,6 +16,7 @@ Each file keeps the words of its time. A task that would cross a decision stops 
 | [0008](0008-tier-2.md) | Tier 2's build: agent contract 1.4.0 (D72) and contain first (D73) |
 | [0010](0010-fix-gaps.md) | The FIX gaps: what a joined flag owes the person (D75) |
 | [0011](0011-everyday-use.md) | Everyday use: recipes and expected flags (D76) |
+| [0013](0013-real-systems.md) | Real systems' safeguards: consent, earned authority and real data (D78), proposed |
 
 D1–D13 have their full text in [revision 7's checklist][rev7-decisions].
 
@@ -88,7 +89,7 @@ Full text: [0006](0006-revision-15.md).
 
 - **D56. Change control: Person A alone.** Every change, the safety boundaries included once their decision is recorded; one branch per area, one commit per task; a stacked pull request retargeted to `main` before its base merges.
 - **D57. Tiers and areas.** Open work in five tiers by priority, each task named by its area; the orders platform retired; `v2.0.0`–`v4.0.0` never tagged, `v5.0.0` next; one live milestone. *Amended by D68.*
-- **D58. Real systems.** Own Compose apps, then Linux hosts, remote Docker hosts and Kubernetes; Observe only first, Approval only after a reviewed observation period, automatic actions only after their own opt-in; the boundaries hold as written until task REAL-1.
+- **D58. Real systems.** Own Compose apps, then Linux hosts, remote Docker hosts and Kubernetes; Observe only first, Approval only after a reviewed observation period, automatic actions only after their own opt-in; the boundaries hold as written until task REAL-1. *D78 (proposed) builds REAL-1.*
 - **D59. Operators.** Several operators, each signed in and named in the record; the hub stays on loopback, reached through a tunnel.
 - **D60. Notifications, notify only.** They say what happened and link to the dashboard; they never answer a request.
 - **D61. Distribution.** Both repositories public at `v5.0.0`; still no registry.
@@ -166,5 +167,16 @@ Full text: [0012](0012-trust.md).
   sign-in on once someone is listed; the record names each operator. A release's `SHA256SUMS` signed with Person
   A's Ed25519 key, checked by the installers before they install; a CycloneDX bill of materials from the lock; a
   known vulnerability with a fix holds the release.
+
+## Real systems' safeguards (2026-12-06)
+
+Full text: [0013](0013-real-systems.md).
+
+- **D78. Consent, earned authority and real data.** *Proposed; accepted when Person A merges REAL-1.* Amends D17,
+  D26, D27 and D58: attach asks whether a system's data is synthetic or real and records a real system's owner's
+  consent, signed, in the private folder; with no record only a manifest that says synthetic is; a real system
+  observes only for seven days, then needs approval for the actions its owner agreed to after a review, and runs a
+  kind automatically only after its own opt-in, under limits stricter than any shipped policy; its evidence reaches a
+  hosted model aliased and redacted, and a report or an export redacted.
 
 [rev7-decisions]: https://github.com/andrewhe6/bounded-response-agent/blob/053760a535d6e67d204eb9e0458b2e7701b3d830/CHECKLIST.md#decisions-already-made-2026-11-09

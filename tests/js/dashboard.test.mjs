@@ -197,6 +197,11 @@ test('the three modes show which is on, and bounded autonomy needs the store', (
   assert.deepEqual(on.map((item) => [item.mode, item.pressed, item.disabled]), [
     ['bounded_autonomy', false, false], ['approval_only', false, false], ['observe_only', true, false]]);
   assert.equal(modeView({ mode: 'approval_only', store_available: false })[0].disabled, true);
+  // D78: a real system's standing allows only the modes it has earned, and the button says why
+  const real = modeView({ mode: 'observe_only', store_available: true, allowed_modes: ['observe_only'],
+    standing: { reason: 'observing, day 2 of 7' } });
+  assert.deepEqual(real.map((item) => [item.disabled, item.title]), [
+    [true, 'observing, day 2 of 7'], [true, 'observing, day 2 of 7'], [false, '']]);
   assert.deepEqual(writeState({ writes_allowed: true }).text, 'allowed');
   for (const [block, text] of [['observe_only', 'Observe only'], ['lease', 'another instance writes'],
     ['reconciling', 'reconciling a write'], ['no_store', 'no store: observing'], ['other', 'refused']]) {

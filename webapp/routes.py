@@ -301,6 +301,8 @@ def create_app(*, port: int = 8000, watch_loop: bool = True, connector: Any = No
     if type(port) is not int or not 1 <= port <= 65535:
         raise ValueError("port must be 1-65535")
     connector = connector or deps.connector()
+    from product import consent
+    consent.serve(lambda: consent.of(connector))  # REAL-1c: what the agents that call a model read of its evidence
     server = mcp_for(connector)
     app = server.streamable_http_app(streamable_http_path=MCP_PATH, stateless_http=True,
                                      json_response=True, host="127.0.0.1")

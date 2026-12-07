@@ -117,8 +117,21 @@ def parser() -> argparse.ArgumentParser:
                            help="run Bounded Response as a container on the system's network instead of on this computer")
     attaching.add_argument("--yes", action="store_true",
                            help="ask nothing: take every default, and stop at a question that has none")
+    data = attaching.add_mutually_exclusive_group()
+    data.add_argument("--synthetic", dest="data", action="store_const", const="synthetic",
+                      help="the system's data is synthetic: a lab, a test copy or a demo (REAL-1a)")
+    data.add_argument("--real", dest="data", action="store_const", const="real",
+                      help="the system is real: attach asks who owns it and records their consent (REAL-1a)")
     answers_option(attaching)
     folder_options(attaching, runtime=False)
+    consenting = commands.add_parser("consent", help="whether a system's data is synthetic or real, its owner's consent, "
+                                                     "and each step a real system earns (REAL-1)")
+    consenting.add_argument("system")
+    consenting.add_argument("action", nargs="?", default="show",
+                            choices=["show", "record", "review", "automatic", "withdraw"])
+    consenting.add_argument("kind", nargs="?", help="with automatic: the action kind (rate_limit or restrict_flow)")
+    answers_option(consenting)
+    folder_options(consenting, runtime=False)
 
     trying = commands.add_parser("demo", help="try it with no Docker: a synthetic sign-in app on loopback, attached "
                                               "with its shipped manifest (USE-1)")
@@ -318,7 +331,10 @@ def asker_for(args: argparse.Namespace):
     from bounded_agent.ask import Asker, load_answers
 
     try:
-        return Asker(load_answers(getattr(args, "answers", None)), assume_yes=bool(getattr(args, "yes", False)))
+        answers = load_answers(getattr(args, "answers", None))
+        if getattr(args, "data", None):  # attach --synthetic or --real (REAL-1a)
+            answers["system_data"] = args.data
+        return Asker(answers, assume_yes=bool(getattr(args, "yes", False)))
     except ValueError as error:
         raise SystemExit(f"{PROG}: {error}") from None
 
@@ -372,6 +388,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     if command in {"disable", "enable"}:
         from bounded_agent import pausing
         return pausing.disable(args.system, asker_for(args)) if command == "disable" else pausing.enable(args.system)
+    if command == "consent":
+        from bounded_agent import consent_command
+        return consent_command.main(args.system, args.action, args.kind, asker_for(args))
     if command == "operator":
         from bounded_agent import operator_command
         return operator_command.main(args.action, args.name, args.role, args.local)

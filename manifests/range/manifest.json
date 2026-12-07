@@ -2,6 +2,7 @@
   "manifest_version": 1,
   "system": "range",
   "title": "Synthetic company (range)",
+  "data": "synthetic",
   "contract_major": 1,
   "event_id_pattern": "^rng-[0-9]{6,12}$",
   "reference": {

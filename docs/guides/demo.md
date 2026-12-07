@@ -45,7 +45,7 @@ docker compose exec -T signin python verify.py      # "All checks passed."
 **2. Attach both, by their labels:**
 
 ```powershell
-bounded-agent attach --yes
+bounded-agent attach --yes --synthetic
 ```
 
 It lists *signin-demo: contract on 127.0.0.1:8780* and *authlog-demo: output read as bastion auth*,

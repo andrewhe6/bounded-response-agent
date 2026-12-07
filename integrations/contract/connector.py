@@ -32,7 +32,7 @@ from integrations.contract.runtime import RuntimeReader
 from integrations.contract.settings import ContractSettings, load_contract_settings
 from integrations.contract.executor import ContractExecutor, ContractGrantChecks, derived
 from integrations.contract.tools import ContractMcpClient, captures, register_control_tools, register_tools
-from product import techniques
+from product import consent, techniques
 from product.carried import activity
 from product.comparison import ANSWERED, HISTORY_LIMITS, INCOMPLETE, Model, history_of
 from product.comparison import matches as scanning_matches
@@ -478,9 +478,18 @@ class ContractConnector:
         entry = self.catalog.forward(proposal.get("action"))
         return proposal.get("target") if entry is not None and entry.targeted else None
 
+    @property
+    def synthetic_data(self) -> bool:
+        """Whether the manifest says the system's data is synthetic (REAL-1a, D78)."""
+        return self.manifest.synthetic
+
+    def standing(self) -> consent.Standing:
+        """Synthetic or real, and how far Bounded Response may act on the system now (REAL-1, D78)."""
+        return consent.read(self.system, lab_manifest=self.manifest.synthetic)
+
     def pinned_policy(self, references: Any) -> dict | None:
         """The reviewed policy, only while the manifest is pinned and the reference read is the
-        pinned one, byte for byte."""
+        pinned one, byte for byte; for a system that isn't a lab, as its standing lets it be used (D78)."""
         if not self.manifest.pinned:
             return None
         catalog = references.catalog()
@@ -488,7 +497,8 @@ class ContractConnector:
         if (catalog.get("status") != "ok" or catalog.get("sha256") != self.manifest.reference_digest
                 or result.get("status") != "ok"):
             return None
-        return result["record"]
+        return consent.stricter(result["record"], self.standing(), controls=[name for name in self.catalog.REGISTRY if name != MONITORING],
+                                kind_of=lambda name: getattr(self.catalog.forward(name), "kind", None))
 
     def proposal_effect(self, proposal: dict, evidence: Any) -> dict | None:
         """What approving the proposal would change, from the same model Response compared. It

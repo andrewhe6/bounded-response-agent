@@ -66,6 +66,8 @@ An instance runs one loop. Each part of it is a **stage**.
 | **catalogue** | The range's simulated techniques, lookalikes and entries aimed at a protected target: the lab operator's ground truth, never evidence. |
 | **target** | What an action acts on: one flow, one client, one account, one host. |
 | **unit** | One piece of activity a control can stop. For the warehouse lab: a flow of host, process, account and destination. |
+| **synthetic**, **real** | Whether a system's data is made up (a lab, a test copy) or someone's own. Attach asks, and records the answer; with no record, only a manifest that says `"data": "synthetic"` is (D78). |
+| **consent record** | `consent.json` in the private folder: each system's kind and, for a real one, its owner, what may be read and each step their consent took. Signed with the local lock's key. |
 
 ## Detection
 
@@ -138,6 +140,9 @@ An instance runs one loop. Each part of it is a **stage**.
 | **tier** | Who must authorize an action. It comes from the policy, never from a model. |
 | **mode** | How far Bounded Response may go: **Bounded autonomy**, **Approval only** or **Observe only**. Capitalized, and bold in the docs. |
 | **mode check** | The last look at the mode, just before a control is sent. |
+| **standing** | Where a system stands from its consent record: the highest mode it allows. A real system's caps your mode until it has earned more (D78). |
+| **observation period** | A real system's first seven days, in **Observe only**, before its review names the actions its owner agreed may change it. |
+| **redaction** | Secrets, tokens and email addresses replaced by marks before a real system's evidence reaches a hosted model, a report or an export. |
 | **disabled**, **enabled** | An instance that does nothing until you enable it, and one that works. |
 | **protected target** | A target no action may ever touch. |
 

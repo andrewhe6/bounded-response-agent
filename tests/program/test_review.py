@@ -224,7 +224,8 @@ def test_t25_attach_reaches_nothing_beyond_its_location(home, notes_listener, mo
     docker = FakeDocker(project, {"api": [port(live)]})
     (project / "compose.yaml").write_text("services: {api: {image: api}}\n", encoding="utf-8")
     before = {path: path.read_bytes() for path in project.rglob("*") if path.is_file()}
-    status = attach.attach("notes-demo", Asker({"control_url": f"http://127.0.0.1:{live}"}, interactive=False),
+    status = attach.attach("notes-demo", Asker({"control_url": f"http://127.0.0.1:{live}", "system_data": "synthetic"},
+                                               interactive=False),
                            say=lambda text: None, runner=docker,
                            start=lambda record, port=None: __import__("bounded_agent.agents").agents.Status(
                                True, 8001, "running"))

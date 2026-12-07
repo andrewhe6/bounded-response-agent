@@ -83,7 +83,8 @@ class State:
     """
 
     watch: Watch  # WatchWiring
-    autonomy_mode: str  # AutonomyWiring
+    autonomy_mode: str  # AutonomyWiring: the mode in force, the operator's capped by the standing (D78)
+    chosen_mode: str  # AutonomyWiring: the operator's switch
     paused: bool  # Pause
     last_follow_up: dict[str, Any] | None  # FollowUp
     undo_due: set[str]  # FollowUp (FIX-17)
@@ -350,6 +351,8 @@ class State:
             pass
 
     if TYPE_CHECKING:
+        # AutonomyWiring (D78)
+        def standing(self) -> Any: ...
         # Analysis
         def reviewed_map(self) -> dict[str, Any] | None: ...
         def flow_review(self, evidence: Any) -> Any: ...

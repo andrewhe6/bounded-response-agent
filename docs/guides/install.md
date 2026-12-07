@@ -176,7 +176,7 @@ On a first install, setup then names the running projects and, after one yes, go
 
 | Folder | What is in it | Default |
 | --- | --- | --- |
-| Private folder | The model settings (`overrides.toml`) and the API key file; the local lock (`lock.json`) and its key (`lock.key`); and, in `systems/<system>/`, each attached system's settings, tokens, overrides and manifest. Never inside a repository, never printed | `~/.bounded-response-conf`; `BRA_CONFIG_DIR` or `--config-dir` names another |
+| Private folder | The model settings (`overrides.toml`) and the API key file; the local lock (`lock.json`), the consent record (`consent.json`) and their key (`lock.key`); and, in `systems/<system>/`, each attached system's settings, tokens, overrides and manifest. Never inside a repository, never printed | `~/.bounded-response-conf`; `BRA_CONFIG_DIR` or `--config-dir` names another |
 | Runtime folder | One folder per system, `<system>/`: the store (`agent.sqlite3`), the journals, the log and the process ID | `~/.bounded-response-runtime`; `BRA_RUNTIME_ROOT` names another, and `BRA_RUNTIME_DIR` or `--runtime-dir` one instance's own |
 | System locks | One small file per system, so that only one instance writes to it | `<temp>/bounded-response-agent/locks` |
 | Login entry | One per-user entry that starts the instances when you log in, while any system wants it | Windows: `bounded-agent.cmd` in your Startup folder; macOS: `~/Library/LaunchAgents/org.bounded-response.agent.plist`; Linux: `~/.config/autostart/bounded-agent.desktop`; `BRA_LOGIN_HOME` names another home for it |

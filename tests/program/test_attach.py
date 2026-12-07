@@ -108,6 +108,7 @@ def run_attach(home, docker, answers, *, text="notes-demo", yes=False, **options
         started.append((record.system, port))
         return agents.Status(True, 8001, "running")
     options.setdefault("reads", lambda url: False)
+    answers = {"system_data": "synthetic", **answers}  # REAL-1a: a test system's data is synthetic
     status = attach.attach(text, Asker(answers, interactive=False, assume_yes=yes), say=said.append, runner=docker,
                            start=start, **options)
     return status, "\n".join(said), started
@@ -179,7 +180,7 @@ def test_attach_runs_the_printed_up_only_once_the_person_says_yes(home, notes_li
     docker = FakeDocker(home / "project", {"api": [port(live)]})
     visible, opened = Visible(), []
     replies = []
-    asker = Asker({"control_url": f"http://127.0.0.1:{live}"}, interactive=True,
+    asker = Asker({"control_url": f"http://127.0.0.1:{live}", "system_data": "synthetic"}, interactive=True,
                   read=lambda question: replies.append(question) or "", write=lambda text: None)
     said = []
     status = attach.attach("notes-demo", asker, say=said.append, runner=docker, visible=visible,
@@ -666,7 +667,7 @@ def test_attach_ends_in_the_review_in_one_sitting(home, signin_listener):
         if len(asked) > 20:
             raise EOFError  # a question asked again and again would end the test, not hang it
         return "y" if prompt.startswith("\nLet Bounded Response act") else ""
-    asker = Asker(interactive=True, read=read, write=said.append)
+    asker = Asker({"system_data": "synthetic"}, interactive=True, read=read, write=said.append)
     status = attach.attach(None, asker, say=said.append, runner=Projects(home, {"signin-demo": signin}),
                            start=lambda record, port=None: agents.Status(True, 8001, "running"),
                            reads=attach.reads_open, visible=visible, sleep=lambda seconds: None,

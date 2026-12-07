@@ -166,7 +166,7 @@ class Overview(Stage):
             "unhealthy": not watch.problem and (watch.last_scan or {}).get("healthy") is False,
             "calls_used": used, "calls_cap": watch.settings.model_calls_per_hour, "calls_free_at": frees,
             "mode": autonomy_now.get("mode"), "write_block": autonomy_now.get("write_block"),
-            "chain_broken": list(records.get("broken") or [])}
+            "chain_broken": list(records.get("broken") or []), "standing": autonomy_now.get("standing")}
         for key in ("pin_problem", "shipped", "control_token"):
             if key in described:
                 facts[key] = described[key]
@@ -404,6 +404,9 @@ class Overview(Stage):
         found = self.incident_report(request.path_params.get("incident_id", ""))
         if found is None:
             return JSONResponse({"error": "Unknown incident."}, status_code=404)
+        if not self.standing().synthetic:  # REAL-1c (D78): a report of a real system's evidence goes out redacted
+            from product import redact
+            found = redact.deep(found)
         name = f"{found['system']}-{found['incident']['incident_id']}-report.{wanted}"
         body, media = ((report.as_json(found), "application/json") if wanted == "json"
                        else (report.markdown(found), "text/markdown; charset=utf-8"))

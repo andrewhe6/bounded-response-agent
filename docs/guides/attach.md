@@ -8,8 +8,9 @@ confirmation; `bounded-agent review` runs the review again at any time.
 [Attach: how it works](../parts/attach.md) explains what happens inside.
 
 **What you can attach.** A local Docker Compose project with synthetic data, whose owner agreed: your
-own lab, another team's Docker lab, or an off-the-shelf app such as Gitea. Never a real system,
-account, firewall or host.
+own lab, another team's Docker lab, or an off-the-shelf app such as Gitea. A real system only with its
+owner's consent, which attach records: it then earns its authority step by step
+([synthetic or real](#synthetic-or-real)). Never a firewall, account or host a system doesn't declare.
 
 **What stays true throughout.**
 
@@ -36,13 +37,14 @@ account, firewall or host.
 ## 1. Attach
 
 ```
-bounded-agent attach [--yes]
+bounded-agent attach [--yes] [--synthetic | --real]
 ```
 
 You can name the project (`bounded-agent attach gitea-demo`), its folder (`bounded-agent attach
 C:\apps\gitea`), or, for a system that serves the agent contract on loopback, its read URL
 (`bounded-agent attach http://127.0.0.1:8775`). `--yes` takes every question's default. It stops at
-a question that has none, and names its answers-file key.
+a question that has none, and names its answers-file key; whether the data is synthetic or real has none
+outside a shipped manifest, so add `--synthetic` or `--real` ([synthetic or real](#synthetic-or-real)).
 
 **Systems that announce themselves.** A Compose service can say how it attaches, with a label:
 
@@ -90,6 +92,31 @@ asked: a service whose output no format reads, or a health URL when no health ch
 
 A no writes nothing. To change what attach proposes, say yes and edit `adapter.json` afterwards, or
 give other answers with `--answers` (the keys are below).
+
+### Synthetic or real
+
+Before it starts or changes anything, attach asks whether the system's data is **synthetic** (a lab, a test copy)
+or **real**. A system whose manifest this build ships is synthetic by default and can't be recorded as real; any
+other has no default, so `--yes` alone stops there: add `--synthetic` or `--real`
+(`bounded-agent attach gitea-demo --yes --synthetic`).
+
+For a real system attach asks who its owner is and whether they agreed that Bounded Response may read what attach
+found and propose changes to it. That answer has no default: a person gives it. The owner's consent is recorded,
+signed, in the private folder (`consent.json`), and the system then moves up one step at a time (D78):
+
+1. **Observe only, for seven days.** It watches, analyzes and proposes; nothing runs. `bounded-agent status` says
+   `real: observing, day 3 of 7`.
+2. **`bounded-agent consent <system> review`**, after the seven days, with its manifest pinned: it shows the flags of
+   those days, asks whether you reviewed them, and which of its actions its owner agreed may change it. Approval only
+   from then on, for those actions alone.
+3. **`bounded-agent consent <system> automatic <kind>`**: its owner opts one kind in (such as `rate_limit`), which
+   then runs automatically within limits stricter than any lab's: one at a time, one an hour, two minutes long.
+
+`bounded-agent consent <system> withdraw` is Observe only at once; `consent <system>` shows where it stands, and
+`consent <system> record` asks the first question again (a new observation period). A system attached before this
+question existed, whose manifest doesn't say its data is synthetic, observes only until you answer it with
+`bounded-agent consent <system>`. A real system's evidence reaches a hosted model aliased and redacted, and its
+reports and exports are redacted ([what the model sees](../reference/model-inputs.md#what-never-leaves)).
 
 **Success looks like** `Attached <system>'s folder: ~/.bounded-response-conf/systems/<system>`.
 
@@ -214,6 +241,7 @@ give a file that holds it, as `<key>_file`.
 | `project`, `system`, `read_url` | Which project, the system's short name, which listener serves reads |
 | `control_via` (`http` or `exec`), `control_url`, `exec_service`, `exec_program` | How controls reach the system. A Compose project's go over HTTP unless its label names a program or these keys say otherwise; asked only for a contract URL that a running project publishes (attach finds it with its two read-only commands): `exec` runs a program in one of its services, as the warehouse lab's adapter does with `contract-control` |
 | `committed_manifest` | Use the reviewed manifest this build ships for the system |
+| `system_data` (`synthetic` or `real`), `owner`, `owner_agrees` | Whether its data is synthetic or real (`--synthetic` and `--real` give it); for a real one, its owner and whether they agreed, which `--yes` never gives |
 | `model_provider` (`openai`, `gateway` or `none`), `base_url`, `model`, `api_key_file` | Setup's questions, when attach runs it first |
 | `adapter`, `log_services`, `logs`, `health`, `mission_service`, `mission_requirement`, `business_unit`, `actions`, `probes`, `counters`, `functions` | The adapter (`logs`, `health`, `actions` and `probes` take the template's `adapter.json` shapes) |
 | `log_format_<service>` (`access`, `json`, `auth` or `patterns`); for `json`: `json_kind_field_<service>`, `json_kinds_<service>`, `json_outcome_field_<service>`, `json_detail_<service>` | How each service writes its output, when `logs` isn't given |
@@ -224,6 +252,7 @@ give a file that holds it, as `<key>_file`.
 | `autostart` | Start the instance when you log in |
 | `review_now`; then for `review`: `protected.<target type>`, `autonomy.<action>`, `comparison`, `act` (or `confirm_wording` to `confirm_policy` with `--parts`), `reviewer`, `restart` | Review now; the protected targets; a five-minute automatic limit; the drafted comparison (no unless you say yes); the confirmation; who reviewed; restart the project with its tokens |
 | `remove` (for `detach`) | Remove the system's folders |
+| `flags_reviewed`, `changes`, `owner_agrees` (for `consent ... review`); `owner_agrees` (for `consent ... automatic`) | The observation period's flags reviewed; the actions its owner agreed may change it (a comma list, or `none`); their agreement |
 
 ## Add an event source or a control
 

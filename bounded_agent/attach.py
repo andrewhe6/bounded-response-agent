@@ -1,6 +1,7 @@
 """`bounded-agent attach`: one guided command from a location to a running instance (Q2, decision D26).
 
     bounded-agent attach [LOCATION] [--name SYSTEM] [--port N] [--container] [--answers FILE] [--yes]
+                         [--synthetic | --real]
 
 LOCATION is a Compose project's name, a folder holding its Compose files, or an agent-contract read
 URL on loopback. With none, attach attaches the projects whose services announce themselves with a
@@ -27,6 +28,11 @@ that has none (Q18b). On a computer `bounded-agent setup` hasn't prepared yet, a
 6. **Run** (Q2e, `bounded-agent start`): the settings (with `[watch] analyze_headless`, so its
    analyses run with no dashboard open, Q18e), a free loopback port, one instance in the background,
    and the dashboard, opened in the browser when someone is at the terminal.
+
+Between steps 2 and 3, before it starts or changes anything, attach asks whether the system's data is synthetic or
+real (REAL-1a, D78; `--synthetic`, `--real`, or `system_data` in `--answers`), and for a real system who owns it and
+whether they agree; it records the answer, signed, in the private folder (`bounded-agent consent`). A real system
+observes only until its observation period is reviewed.
 
 Until the manifest is pinned, attach and Bounded Response send the system nothing but reads. Attach runs no
 Docker command but the fixed reads (`ls`, `config`, and `logs` to propose a log format) and the
@@ -436,6 +442,15 @@ def manifest_step(record: Attached, say: Callable[[str], None], *, client=None, 
     return "drafted"
 
 
+def consent_step(record: Attached, asker: Asker, say: Callable[[str], None]) -> str:
+    """REAL-1a (D78): whether the system's data is synthetic or real, and for a real one its owner's consent, recorded
+    before attach starts or changes anything (`bounded-agent consent`, answers-file key `system_data`, or
+    `--synthetic`/`--real`). A shipped manifest's system is synthetic unless the person says otherwise, which it
+    refuses; any other has no default. A system already recorded isn't asked again."""
+    from bounded_agent import consent_command
+    return consent_command.ask(record, asker, say)
+
+
 def setup_step(asker: Asker, say: Callable[[str], None]) -> None:
     """`bounded-agent setup`, once per computer, when attach finds it hasn't run (Q7)."""
     from integrations.contract import local_lock
@@ -552,7 +567,7 @@ def attach(text: str | None, asker: Asker, *, name: str | None = None, port: int
                 return 1
         elif asker.assume_yes:
             say(f"No Compose project on this computer has a {LABEL} label: name the project to attach, "
-                "such as bounded-agent attach <project> --yes.")
+                "such as bounded-agent attach <project> --yes --synthetic.")
             return 1
     done = _attach_one(text, asker, **options)
     return _finish(done, asker, say, open_page, runner=runner, visible=visible) if isinstance(done, Attaching) else done
@@ -583,7 +598,13 @@ def _finish(done: Attaching, asker: Asker, say: Callable[[str], None], open_page
         say(f"Dashboard: {state.url}")
         if asker.interactive and state.url:
             open_page(state.url)  # the dashboard, on loopback; its page carries no secret
-    if pinned.startswith("pinned") and (reviewed or not done.watching):
+    from bounded_agent import consent_command
+    from product import consent
+
+    standing = consent_command.standing_of(record)
+    if not standing.synthetic:  # REAL-1b (D78): what its standing allows comes first
+        say(f"{record.system}: {consent.line(standing)}. " + (standing.reason or "") + ".")
+    elif pinned.startswith("pinned") and (reviewed or not done.watching):
         say(f"{record.system}: manifest {pinned}; its controls run only after your approval, or automatically "
             "where its pinned policy allows it.")
     else:
@@ -611,10 +632,12 @@ def _attach_one(text: str | None, asker: Asker, *, name: str | None, port: int |
                 record = no_contract(missing, asker, say, name=name, container=container, label=label, runner=runner)
                 if record is None:
                     return 1
+            consent_step(record, asker, say)  # REAL-1a: before attach starts or changes anything
             systems.save(record)
             say(f"Attached {record.system}'s folder: {record.folder}.")
         else:
             say(f"Continuing with {record.system}, attached at {record.project or record.read_url}.")
+            consent_step(record, asker, say)
         watching = watches_first(record, reads)
         if watching:
             say(f"{record.system}'s reads answer with no token: Bounded Response watches it now, with no token, no override "

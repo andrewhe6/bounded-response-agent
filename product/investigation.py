@@ -108,6 +108,7 @@ class InvestigationSettings:
     max_api_rounds: int
     max_output_tokens: int
     aliases: bool = False   # H2b: what the model reads names no client, account or document (product/aliases.py)
+    redact: bool = False    # REAL-1c: and holds no secret, token or email address (product/redact.py); never set by hand
 
 
 def _url(value: Any) -> str:

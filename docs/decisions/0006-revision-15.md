@@ -31,6 +31,13 @@ The safety boundaries in [AGENTS.md](../../AGENTS.md#safety-boundaries) change o
   targets from the evidence, never a free-form command; one Policy Gate; a one-use grant for every execution; the
   journal before every dispatch. Until task REAL-1 builds these safeguards and rewrites AGENTS.md's safety
   boundaries, those boundaries hold as written: no real system is attached and no real control is reached.
+
+  *Amended by D78 ([0013](0013-real-systems.md), 2026-12-06), which builds REAL-1:* the consent record in the
+  private folder, signed with the local lock's key; a system's standing (synthetic, real or unknown) capping the
+  operator's mode; seven days of Observe only, then a review that names what the owner agreed may change, then an
+  opt-in per kind; a real system's policy narrowed to those actions, with automatic limits stricter than any
+  shipped policy and no contain first; aliases and redaction for a real system's evidence before a hosted model, a
+  report or an export. Offering a local model first waits for MODEL-2.
 - **D59. Operators.** More than one person may answer requests. The hub and the dashboards stay on loopback;
   another operator reaches them through an SSH tunnel or a private network, which the guides describe. A sign-in
   names each operator and their role (viewer, approver, admin) in every approval, rejection, undo and mode change.

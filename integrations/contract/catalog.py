@@ -133,4 +133,6 @@ class Catalog:
         return (self.pinned and entry is not None and name != MONITORING and entry.executable
                 and self.target_ok(name, target)
                 and self.policy_covers(policy) and name in policy["allowed_actions"]
-                and name in policy["approval_required_for"])
+                and name in policy["approval_required_for"]
+                # REAL-1b (D78): on a real system, only what its owner agreed may be changed
+                and name in policy.get("consented_actions", [name]))

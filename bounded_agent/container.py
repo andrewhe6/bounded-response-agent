@@ -24,8 +24,9 @@ from product import __version__, paths
 
 OVERRIDE = "compose.agent.yaml"
 COPIED = ["server.py", "product", "integrations", "webapp", "contract_kit", "manifests", "reference", "skills"]
-# The local lock and the key that checks it (D27), read-only: Bounded Response never writes either.
-LOCK_FILES = ["lock.json", "lock.key"]
+# The local lock, the consent record (REAL-1a, D78) and the key that checks both (D27), read-only: the instance never
+# writes them.
+LOCK_FILES = ["lock.json", "consent.json", "lock.key"]
 
 
 def service_name(record: Attached) -> str:

@@ -2,6 +2,7 @@
   "manifest_version": 1,
   "system": "notes",
   "title": "Notes service (test system)",
+  "data": "synthetic",
   "contract_major": 1,
   "event_id_pattern": "^nts-[0-9]{6}$",
   "reference": {

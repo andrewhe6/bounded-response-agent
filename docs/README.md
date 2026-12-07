@@ -79,6 +79,7 @@ line for each decision in force.
 - [0010](decisions/0010-fix-gaps.md): what a flag that joined a waiting request is owed: analyzed again if it is rejected or expires
 - [0011](decisions/0011-everyday-use.md): what a recipe for a well-known app and a flag marked expected may change
 - [0012](decisions/0012-trust.md): operators and their roles, signed releases, and a bill of materials
+- [0013](decisions/0013-real-systems.md): proposed: a real system's owner's consent, the authority it earns, and its data redacted
 
 [CHECKLIST.md](../CHECKLIST.md) is the plan: open work only, by priority.
 
@@ -101,5 +102,6 @@ each old task ID went.
   [SPEED: stage times, before and after](releases/SPEED-timing.md),
   [DASH: a dashboard that shows its work](releases/DASH-dashboard.md),
   [USE: everyday use](releases/USE-everyday.md),
-  [TRUST: operators, and releases you can check](releases/TRUST-checks.md)
+  [TRUST: operators, and releases you can check](releases/TRUST-checks.md),
+  [REAL: the safeguards for real systems](releases/REAL-safeguards.md)
 - [The scorecard](evaluation/scorecard.md): decisions with and without precedents, and prompt injection

@@ -19,7 +19,8 @@ Every command but `list` and `version` takes `--config-dir DIR` (the private fol
 
 | Command | What it does |
 | --- | --- |
-| `attach [<location>]` | Attaches a system: a Compose project, its folder, a loopback contract URL, or an attached system to go on with. With no location, every labeled project. Options: `--yes`, `--name NAME`, `--port N`, `--container`, `--answers FILE` |
+| `attach [<location>]` | Attaches a system: a Compose project, its folder, a loopback contract URL, or an attached system to go on with. With no location, every labeled project. Before it starts or changes anything it asks whether the system's data is synthetic or real, and for a real one who owns it and whether they agree (REAL-1a, D78): a system attached with the manifest this build ships is synthetic unless you say otherwise; any other has no default, so `--yes` stops there. Options: `--yes`, `--synthetic` or `--real` (the answer to that question), `--name NAME`, `--port N`, `--container`, `--answers FILE` |
+| `consent <system> [record\|review\|automatic <kind>\|withdraw]` | Whether its data is synthetic or real, its owner's consent, and each step a real system earns (REAL-1, D78). With no step, where it stands (asked and recorded first when nothing is). `record` asks again (a real system starts observing anew); `review` records the review of a real system's observation period (at least 7 days, its manifest and baseline pinned, its flags reviewed) and the actions its owner agrees may change it, each after approval; `automatic rate_limit\|restrict_flow` opts one kind in to run automatically, within the stricter limits for real systems; `withdraw` makes it Observe only at once. Every step is signed in the private folder's `consent.json`. Option: `--answers FILE` |
 | `review <system>` | Reviews the draft, pins it and lets Bounded Response act, with one confirmation. One line a part; options: `--details` (every line), `--parts` (confirm each part), `--edit` (open the files in an editor first), `--reviewer NAME` (default: this computer's user name), `--answers FILE` |
 | `detach <system>` | Stops its instance and, after asking, removes its folders; first it offers to keep a copy of its decision history. Option: `--answers FILE` |
 
@@ -90,8 +91,9 @@ Each does what the dashboard's button does, over the same route, with the same c
 ## Examples
 
 ```
-bounded-agent attach --yes                     # every labeled project, watching only
-bounded-agent attach my-project --yes          # one project
+bounded-agent attach --yes --synthetic         # every labeled project with synthetic data, watching only
+bounded-agent attach my-project --yes --synthetic  # one project
+bounded-agent consent my-system                # synthetic or real, and where a real one stands
 bounded-agent review my-system                 # let Bounded Response act
 bounded-agent requests                         # what waits for you
 bounded-agent approve OP-1A2B3C4D5E6F          # approve one request

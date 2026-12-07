@@ -14,6 +14,11 @@ The mode (`POST /api/autonomy`: bounded autonomy, Approval only or Observe only,
 audited and kept in the store; a fresh store starts with bounded autonomy on, and without a
 working store it is Approval only. In Observe only the grant authority refuses every grant.
 
+The mode in force is the operator's, capped by the system's standing (REAL-1, D78, product/consent.py): a system
+whose data is synthetic allows every mode; a real system's allows Observe only until its observation period is
+reviewed, then Approval only, then Bounded autonomy once an action kind is opted in. A system nobody recorded as
+synthetic or real, and one whose consent record doesn't verify, observes only. A switch above the cap is refused with the reason.
+
 Pending authority is revoked (N6) when the reviewed reference changes under it, or when the
 operator switches to Observe only: held grants are cleared, the approval request expires, a waiting
 proposal or undo no longer applies, and the dashboard, the log and the audit say why.
@@ -31,7 +36,7 @@ from typing import Any
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from product import autonomy, gate, operators
+from product import autonomy, consent, gate, operators
 from product.approvals import approvals
 from product.integration import served_system
 from webapp import deps
@@ -54,9 +59,22 @@ class AutonomyWiring(Stage):
     """`/api/autonomy`, the overview's autonomy view, and the gate after each Response."""
 
     def init_autonomy(self) -> None:
-        self.autonomy_mode = autonomy.stored_mode(self.store)
+        self.chosen_mode = autonomy.stored_mode(self.store)
         self.grants.autonomy_allowed = self.autonomy_on
         self.grants.writes_allowed = self.writes_allowed
+
+    def standing(self) -> consent.Standing:
+        """Synthetic or real, and how far Bounded Response may act on this system now (D78), read afresh each time."""
+        return consent.of(self.connector)
+
+    @property
+    def autonomy_mode(self) -> str:
+        """The mode in force: the operator's switch, capped by the system's standing (D78)."""
+        return consent.clamp(self.chosen_mode, self.standing())
+
+    @autonomy_mode.setter
+    def autonomy_mode(self, mode: str) -> None:
+        self.chosen_mode = mode
 
     def autonomy_on(self) -> bool:
         """The mode check as the grant authority reads it: on, with a store that keeps the ledger."""
@@ -72,6 +90,9 @@ class AutonomyWiring(Stage):
         operation from before a restart not reconciled yet."""
         if getattr(self, "paused", False):  # Q21a: paused in place, as Observe only refuses
             return "paused", PAUSE_REFUSAL
+        standing = self.standing()
+        if standing.ceiling == autonomy.OBSERVE:  # D78: a real system observing, or one nobody recorded
+            return "standing", standing.reason or OBSERVE_REFUSAL
         if self.autonomy_mode == autonomy.OBSERVE:
             return "observe_only", OBSERVE_REFUSAL
         if not self.store.available:
@@ -108,7 +129,11 @@ class AutonomyWiring(Stage):
         policy = self.connector.pinned_policy(self.reviewed_references())
         due = autonomy.review_due(policy)
         block = self.write_block()
+        standing = self.standing()
         return {"mode": self.autonomy_mode, "modes": list(autonomy.MODES), "on": self.autonomy_on(),
+                "chosen_mode": self.chosen_mode,
+                "standing": standing.view(now, served_system(self.connector).split("/")[-1]),
+                "allowed_modes": [mode for mode in autonomy.MODES if standing.allows(mode)],
                 "writes_allowed": block is None, "write_block": block[0] if block else None,
                 "write_refusal": block[1] if block else None, "store_available": self.store.available,
                 "eligible_actions": autonomy.eligible_actions(policy, self.connector.catalog), "policy_pinned": policy is not None,
@@ -141,6 +166,10 @@ class AutonomyWiring(Stage):
             return JSONResponse({"error": "Supply exactly {\"mode\": \"bounded_autonomy\"|\"approval_only\"|"
                                           "\"observe_only\"}."}, status_code=400)
         mode, before = data["mode"], self.autonomy_mode
+        standing = self.standing()
+        if not standing.allows(mode):  # D78: never above what the system's standing allows
+            return JSONResponse({"error": standing.reason or "This system's standing doesn't allow that mode."},
+                                status_code=409)
         if mode == autonomy.ON and not self.store.available:
             return JSONResponse({"error": "The store is unavailable, so Bounded autonomy stays off."},
                                 status_code=409)
