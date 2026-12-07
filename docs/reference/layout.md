@@ -22,6 +22,7 @@ missing. Two rules shape the layout:
 | `recipes/` | The reviewed attach recipes for well-known apps (USE-4, D76), pinned by digest in `bounded_agent/recipes.py` |
 | `templates/adapter/` | The adapter: code, Dockerfile, override and examples |
 | `templates/host/` | The host helper for a Linux host without containers (REAL-3): code, its nftables table, its systemd unit, an example |
+| `templates/kubernetes/` | The Kubernetes helper for one namespace (REAL-5): code, its service account, Role and Deployment, its image |
 | `deploy/` | The container image and its override |
 | `install/` | The installers |
 | `config/` | Templates of the private settings, and the release's dependency lock (`requirements.lock`) |
@@ -216,6 +217,7 @@ missing. Two rules shape the layout:
 | `contract_kit/validate.py` | The strict validator of the schemas |
 | `templates/adapter/adapter.py` | The adapter container |
 | `templates/host/host_helper.py` | The host helper: sshd's sign-ins as events, and one nftables set as its one control (REAL-3) |
+| `templates/kubernetes/k8s_helper.py` | The Kubernetes helper: a namespace's events through the API server, and a NetworkPolicy and a scale to zero as its controls (REAL-5) |
 | `dev/demo.py` | Starts and stops the warehouse lab and an instance |
 | `dev/check_setup.py` | The setup check, before an install |
 | `dev/vendor_kit.py` | Copies or checks the contract kit |

@@ -55,3 +55,23 @@ the host, where the tokens live, and what a lost connection does to an operation
 
 **Still to run.** A remote lab (a virtual machine with Docker and a lab system, Person A provides it), reached through
 the tunnel; then a real remote host, live, within the cap.
+
+## Kubernetes (REAL-5, 2026-12-06)
+
+**Built.** `templates/kubernetes/`: the Kubernetes helper (`k8s_helper.py`, standard library and `contract_kit`), its
+image (`Dockerfile`, non-root) and `helper.json` (a service account, a Role in one namespace, its binding, a ConfigMap
+and a Deployment that is non-root, read-only and without capabilities). It reads the namespace's events and its pods'
+restarts through the API server, and declares two controls, each with its reversal: `isolate_workload` (kind
+`isolate_host`, temporary), a deny-all NetworkPolicy for one listed workload, and `scale_to_zero` (kind `degrade`),
+one listed deployment stopped with its replica count kept. It listens on its pod's loopback, reached through
+`kubectl port-forward`. When it starts again it lifts an isolation an earlier run left, and keeps a deployment an
+earlier run stopped stopped, named in its health. The wheel ships the folder. Threat-model T76.
+
+**Checked.** `tests/program/test_k8s_helper.py` (21 tests), through a fake API server that keeps NetworkPolicies and
+deployments as Kubernetes would: a workload isolated and released, a deployment stopped and restored with its count,
+protected, unlisted and malformed targets refused before the API server hears of them, an API server that refuses or
+is gone, the events read without their messages, what an earlier run left settled, each configuration mistake, and
+the Role checked for what it must never allow.
+
+**Still to run.** The drill on a local cluster (kind, Person A provides it), then a real namespace, live, within the
+cap.

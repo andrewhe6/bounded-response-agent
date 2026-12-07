@@ -91,3 +91,33 @@ tunnel.
 
 Drill it on a remote lab first: a virtual machine with Docker and one of the lab systems, attached on the VM with
 `--synthetic`, reached through the tunnel.
+
+## Kubernetes
+
+The fourth target (REAL-5). One namespace gets a small **Kubernetes helper**
+([templates/kubernetes/](../../templates/kubernetes/README.md)) that runs in it under a service account of its own and
+serves the agent contract on its pod's loopback; you reach it with `kubectl port-forward` and attach it as any other
+system.
+
+- **What it reads:** through the API server, the namespace's events (a `workload_event` each: its reason, the object
+  it is about and whether Kubernetes called it a warning, never its message) and its pods' restarts, as counters.
+- **What it may change:** two things, each with its undo, on a target the configuration lists and `protected` doesn't
+  name. `isolate_workload` (kind `isolate_host`, at most `max_isolation_seconds`, 15 minutes by default) creates a
+  NetworkPolicy that selects the workload's pods and allows nothing in or out; `release_workload` deletes it.
+  `scale_to_zero` (kind `degrade`) stops one deployment with its replica count kept in an annotation;
+  `restore_scale` puts the count back.
+- **Its rights:** a Role in its namespace only: read pods and events, create NetworkPolicies, and delete or patch
+  only the ones it names (`resourceNames`): never a Secret, `exec`, another namespace or a cluster role. Its pod runs
+  non-root, read-only, with every capability dropped.
+- **When it starts again:** an isolation an earlier run left is lifted and recorded, as the kit asks of a system that
+  starts a new run; a deployment an earlier run stopped stays stopped, and the helper's health names it until a person
+  restores it, or a new `scale_to_zero` takes it over, which changes nothing in the cluster.
+
+A NetworkPolicy isolates only where the cluster's network plugin enforces it: check yours. Drill it on a local cluster
+first ([kind](https://kind.sigs.k8s.io/)), with a copy of the workload and synthetic data, attached with `--synthetic`;
+then the real namespace, attached with `--real`.
+
+```
+kubectl -n shop port-forward deploy/bounded-response-helper 8796:8796
+bounded-agent attach http://127.0.0.1:8796 --real
+```

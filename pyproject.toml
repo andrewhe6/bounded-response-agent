@@ -59,7 +59,7 @@ manifests = ["*.json", "*.md", "*/*.json"]
 reference = ["*.json", "attack/*.json", "attack/*.md"]
 skills = ["*.json", "*.md", "*/SKILL.md"]
 templates = ["adapter/*.json", "adapter/*.md", "adapter/*.yaml", "adapter/Dockerfile", "host/*.json", "host/*.md",
-             "host/*.nft", "host/*.service"]
+             "host/*.nft", "host/*.service", "kubernetes/*.json", "kubernetes/*.md", "kubernetes/Dockerfile"]
 deploy = ["Dockerfile", "*.yaml"]
 config = ["*.example.toml", "requirements.lock"]
 recipes = ["*.json", "*.md"]

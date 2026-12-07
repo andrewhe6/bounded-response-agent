@@ -49,14 +49,17 @@ Amends D58; keeps D26, D78 and the threat model's T21 and T25 as they are.
 ### Kubernetes (REAL-5)
 
 - **An in-cluster helper** (`templates/kubernetes/`) serves the agent contract for one namespace, through a service
-  account whose Role allows only what it needs there: read pods, deployments and events; create and delete
-  NetworkPolicies it names; read and patch the scale of the deployments the configuration lists.
+  account whose Role allows only what it needs there: read pods and events; create NetworkPolicies, and read and
+  delete the ones it names; read and patch the deployments the configuration lists. Kubernetes can't limit a create by
+  name, so the owner's review agrees to that (T76).
 - **Two controls, each with its reversal:** isolate one workload with a deny-all NetworkPolicy on its pods
   (`isolate_host`), and scale one listed deployment to zero, keeping its replica count to restore (`degrade`).
 - **Reads through the API server**, never `kubectl exec`: the namespace's events and its pods' restarts and
   readiness, as contract events and counters.
-- Bounded Response reaches the helper through `kubectl port-forward` on loopback, or runs beside it. A local cluster
-  (kind) as the lab first.
+- Bounded Response reaches the helper through `kubectl port-forward` to its pod's loopback, where it listens alone.
+  When the helper starts again, it lifts an isolation an earlier run left, as the kit asks of a new run, and keeps a
+  deployment an earlier run stopped stopped, named in its health: it never starts a workload by itself. A local
+  cluster (kind) as the lab first.
 
 ### What stays (all targets)
 
