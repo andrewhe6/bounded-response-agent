@@ -48,6 +48,9 @@ FILE, KEY = "consent.json", "lock.key"
 VERSION = 1
 SYNTHETIC, REAL, UNKNOWN = "synthetic", "real", "unknown"
 OBSERVATION_DAYS = 7
+# FINAL-07 (D84): what every place a person meets real-system support says first.
+EXPERIMENTAL = ("Real-system support is experimental: it is tested offline and on one drill on a copy, never on a real "
+                "system. Drill each action on a copy with synthetic data first (docs/guides/real-systems.md).")
 MAX_BYTES = 256 * 1024
 MAX_STEPS = 50
 SYSTEM = re.compile(r"^[a-z][a-z0-9_]{0,31}$")

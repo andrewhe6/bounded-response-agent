@@ -5,6 +5,12 @@ accounts or business. Every real system follows the same steps (decision D78), a
 (D79). Until a target's live checks are recorded in [the records](../releases/README.md), treat its section as a
 drill on a copy, not a promise.
 
+> **Experimental** (D84). Real-system support ships, tested offline and on one drill on a copy with synthetic data,
+> but never on a real system. `attach --real` and `bounded-agent consent` say so first. The helpers for Linux hosts
+> and Kubernetes, and the remote Docker host's steps, are untested: use them on a copy only, for a drill. Today a
+> real system means the owner's own Compose app on this computer, drilled on a copy first
+> ([AGENTS.md](../../AGENTS.md#safety-boundaries)).
+
 [Modes and safety](../parts/modes-and-safety.md#a-real-systems-standing) explains the standing these steps earn.
 
 ## The steps every real system takes
@@ -46,7 +52,8 @@ app's output and calls only the admin API the adapter's `adapter.json` names.
 
 ## Linux hosts without containers
 
-The second target (REAL-3). A host with no Compose project gets a small **host helper**
+*Untested: for a drill on a disposable virtual machine only (D84).* The second target (REAL-3). A host with no
+Compose project gets a small **host helper**
 ([templates/host/](../../templates/host/README.md)) that serves the agent contract on `127.0.0.1`, and Bounded
 Response is installed and attached on the same host.
 
@@ -70,7 +77,8 @@ bounded-agent attach http://127.0.0.1:8795 --real
 
 ## Remote Docker hosts
 
-The third target (REAL-4). Bounded Response doesn't reach another computer's Docker engine: attach's commands run
+*Untested: for a drill on a virtual machine with a lab system only (D84).* The third target (REAL-4). Bounded
+Response doesn't reach another computer's Docker engine: attach's commands run
 only on the engine of the computer they run on, and a remote engine (`DOCKER_HOST`, a remote context) is refused
 (threat model T21, T25). Instead, the instance runs **on the host itself**, and you reach its pages through an SSH
 tunnel.
@@ -94,7 +102,7 @@ Drill it on a remote lab first: a virtual machine with Docker and one of the lab
 
 ## Kubernetes
 
-The fourth target (REAL-5). One namespace gets a small **Kubernetes helper**
+*Untested: for a drill on a local cluster only (D84).* The fourth target (REAL-5). One namespace gets a small **Kubernetes helper**
 ([templates/kubernetes/](../../templates/kubernetes/README.md)) that runs in it under a service account of its own and
 serves the agent contract on its pod's loopback; you reach it with `kubectl port-forward` and attach it as any other
 system.

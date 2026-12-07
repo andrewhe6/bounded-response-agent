@@ -448,7 +448,13 @@ def consent_step(record: Attached, asker: Asker, say: Callable[[str], None]) -> 
     `--synthetic`/`--real`). A shipped manifest's system is synthetic unless the person says otherwise, which it
     refuses; any other has no default. A system already recorded isn't asked again."""
     from bounded_agent import consent_command
-    return consent_command.ask(record, asker, say)
+    return consent_command.ask(record, asker, say, noted=real_said(asker))
+
+
+def real_said(asker: Asker) -> bool:
+    """Whether attach was told the system is real (`--real`, or `system_data` in `--answers`): it then says first that
+    real-system support is experimental (FINAL-07, D84)."""
+    return str(asker.answers.get("system_data", "")).strip().lower() == "real"
 
 
 def setup_step(asker: Asker, say: Callable[[str], None]) -> None:
@@ -543,6 +549,9 @@ def attach(text: str | None, asker: Asker, *, name: str | None = None, port: int
            open_page: Callable[[str], object] = webbrowser.open, reads: Callable[[str], bool] = reads_open) -> int:
     options = dict(name=name, port=port, container=container, say=say, runner=runner, prober=prober, start=start,
                    client=client, visible=visible, sleep=sleep, open_page=open_page, reads=reads)
+    if real_said(asker):  # FINAL-07 (D84): attach --real says first that real-system support is experimental
+        from product import consent
+        say(consent.EXPERIMENTAL)
     if text is None:
         try:
             setup_step(asker, say)
