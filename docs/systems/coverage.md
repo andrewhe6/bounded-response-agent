@@ -29,19 +29,19 @@ reviewed ones it leaves out. Written by `dev/coverage.py`; the offline suite che
 
 | Technique | Seen by | Countered by |
 | --- | --- | --- |
-| T1030 Data Transfer Size Limits | series upload_bytes | `restrict_helper_flow`, `block_partner_destination` |
+| T1030 Data Transfer Size Limits | series upload_bytes | `restrict_helper_flow`, `block_partner_destination`, `rate_limit_partner_sync` (in part) |
 | T1036.005 Match Legitimate Resource Name or Location | P2 | `set_read_only`, `quarantine_document` |
 | T1059 Command and Scripting Interpreter | P2 | `set_read_only`, `quarantine_document` |
 | T1080 Taint Shared Content | P7 | `quarantine_document` |
-| T1105 Ingress Tool Transfer | P7 | `restrict_helper_flow`, `block_partner_destination`, `quarantine_document` |
-| T1110 Brute Force | S4 | `revoke_reporting_key` |
+| T1105 Ingress Tool Transfer | P7 | `restrict_helper_flow`, `block_partner_destination`, `quarantine_document`, `rate_limit_partner_sync` (in part) |
+| T1110 Brute Force | S4 | `revoke_reporting_key`, `suspend_share_link` |
 | T1190 Exploit Public-Facing Application | S4 | nothing it declares |
-| T1213 Data from Information Repositories | P3, series documents_read | `revoke_reporting_key` |
-| T1485 Data Destruction | P3, series documents_written | `revoke_reporting_key`, `set_read_only` |
-| T1537 Transfer Data to Cloud Account | P1, limit L1 | `restrict_helper_flow`, `block_partner_destination` |
-| T1550.001 Application Access Token | P3 | `revoke_reporting_key` |
-| T1565.001 Stored Data Manipulation | P3, series documents_written | `revoke_reporting_key`, `set_read_only`, `quarantine_document` |
-| T1567 Exfiltration Over Web Service | P1, series upload_bytes, limit L1 | `restrict_helper_flow`, `block_partner_destination` |
+| T1213 Data from Information Repositories | P3, series documents_read | `revoke_reporting_key`, `suspend_share_link` |
+| T1485 Data Destruction | P3, series documents_written | `revoke_reporting_key`, `set_read_only`, `suspend_share_link` |
+| T1537 Transfer Data to Cloud Account | P1, limit L1 | `restrict_helper_flow`, `block_partner_destination`, `rate_limit_partner_sync` (in part) |
+| T1550.001 Application Access Token | P3 | `revoke_reporting_key`, `suspend_share_link` |
+| T1565.001 Stored Data Manipulation | P3, series documents_written | `revoke_reporting_key`, `set_read_only`, `quarantine_document`, `suspend_share_link` |
+| T1567 Exfiltration Over Web Service | P1, series upload_bytes, limit L1 | `restrict_helper_flow`, `block_partner_destination`, `rate_limit_partner_sync` (in part) |
 | T1595.003 Wordlist Scanning | S4 | nothing it declares |
 | T1685 Disable or Modify Tools | P5 | nothing it declares |
 

@@ -177,6 +177,11 @@ def judge(request: Mapping[str, Any], *, catalog: Any, policy: Any, history: Ite
                                        f"{hard['max_duration_seconds']} for {operation}"])
     elif parameters or duration is not None:
         return _outcome("denied", [f"{operation} has an exact target and takes no parameters or duration"])
+    # OPT-2 (D81): an exact control the system holds for a set time, from its pinned manifest, and then lifts itself
+    held = getattr(entry, "duration", None) if targeting is None else None
+    if type(held) is int and hard.get("max_duration_seconds") is not None and held > hard["max_duration_seconds"]:
+        return _outcome("denied", [f"{operation} lasts {held} seconds, over the hard limit of "
+                                   f"{hard['max_duration_seconds']}"])
     if getattr(entry, "container", None) is not None and (consented is not None or chosen_by == "trusted_code"):
         # OPT-3 (D80): a container-level control is a person's or the Response agent's choice, never on a real system
         return _outcome("denied", [f"{operation} is a container-level control: never trusted code's pick, nor on a "
@@ -223,6 +228,9 @@ def judge(request: Mapping[str, Any], *, catalog: Any, policy: Any, history: Ite
         why_not.append(f"a plan of {steps} steps needs your approval")
     # The automatic limits explain a wait only for an action that may run automatically at all (found live with
     # the range, section L: a block was said to be "longer than the automatic limit of 0").
+    if type(held) is int and eligible and held > automatic_rules.get("max_duration_seconds", 0):
+        why_not.append(f"{held} seconds is longer than the automatic limit of "
+                       f"{automatic_rules.get('max_duration_seconds', 0)}")
     if targeting is not None and eligible:
         if not matches(target, automatic_rules.get("targets") or [], target_format):
             why_not.append(f"{target} isn't one of the policy's eligible {targeting['target_type']}s")

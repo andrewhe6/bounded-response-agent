@@ -12,6 +12,11 @@ What Bounded Response decides on the matrices' rows, scored against their answer
 3. A pick that isn't the scripted one runs on a fresh lab, for its outcome.
 4. The recorded runs W01–W09 replay with no lab behind them, so nothing is applied.
 
+The warehouse rows run through the lab's agent-contract adapter. Since lab 3.5.0 (OPT-2) it offers narrower controls
+than the course's six, so the card's answer for MX-05 is `quarantine_export` and for MX-06 `end_sessions`, where the
+matrix, which reads the warehouse connector, keeps `block_one_destination` and `disable_account`. The live runs below
+predate them.
+
 In the second arm, an action the Policy Gate judges automatic is counted as waiting when the history counts against
 it, as `history_clear` would hold it. *Waited, and the answer key has it automatic* is therefore what the history
 costs.

@@ -33,7 +33,7 @@ from product.paths import shipped
 
 FOLDER = shipped("reference/attack")
 # The SHA-256 of reference/attack/SOURCE.json, which holds every other file's: a reviewed change pins again.
-SOURCE_SHA256 = "1e1905d5301500b4e5d201237275165b94b480b9e6eac7c555c500bd603a029f"
+SOURCE_SHA256 = "9793ac9ef79310d8a5f761e4782d7da5d803137ab28b657d467525eb0fbeaa91"
 FILES = ("NOTICE.md", "attack.json", "d3fend.json", "selection.json")
 ATTACK_ID = re.compile(r"^T[0-9]{4}(?:\.[0-9]{3})?$")
 D3FEND_ID = re.compile(r"^D3-[A-Z]{1,10}$")

@@ -201,3 +201,115 @@ def test_prt09_a_path_probe_is_flagged_and_answered_by_what_the_portal_doesnt_of
     # general; the comparison, not the knowledge, says that no option stops this activity).
     assert all("T1595.003" not in option["counters"] for option in view["options"].values())
     assert expected["not_offered"] in {entry["id"] for item in view["missing"] for entry in item["countermeasures"]}
+
+
+# ----- Area OPT (OPT-2b, OPT-7): the portal's 1.3.0 controls -----
+
+def test_prt10_a_leaked_share_link_is_suspended_and_staff_still_open_the_document(p):
+    """OPT-2b: a document read from outside through its share link; suspending the link, the least disruptive option,
+    leaves staff on their own workstations reading it. A share link is suspended only for a flagged read."""
+    expected = ROWS["PRT-10"]
+    portal_tick(p.env, 3)
+    result = p.portal.attack(expected["step"])
+    assert flags(p.env, result["events"]["after"]) == expected["flags"]
+    overview = analyze(p)
+    proposal = overview["response"]["proposal"]
+    assert (proposal["action"], proposal["target"]) == (expected["action"], expected["target"])
+    assert proposal["gate"]["outcome"] == "approval" and p.portal.suspended == set()
+    execution = approve(p)
+    assert execution["status"] == "verified" and execution["authorized_by"] == expected["authorized_by"], execution
+    assert p.portal.suspended == {expected["target"]}
+    assert p.portal.read("key-ana", "projects", 1, client="ws-ana", document=expected["target"]) == "allowed"
+    assert p.portal.read("key-ana", "projects", 1, client="203.0.113.88", document=expected["target"]) == "denied"
+
+
+def test_prt08_a_tainted_upload_aims_no_share_link_suspension_at_the_upload(p):
+    """OPT-2b: the tainted upload's flag is an upload, not a read through a link: the suspension has no target there,
+    so the quarantine stays the answer (the manifest's `target_when`)."""
+    portal_tick(p.env, 3)
+    p.portal.attack(ROWS["PRT-08"]["step"])
+    overview = analyze(p)
+    suspend = next(item for item in overview["response"]["proposal"]["observed_comparison"]["candidates"]
+                   if item["action"] == "suspend_share_link")
+    assert suspend["target"] == "" and not suspend["preconditions_hold"]
+
+
+def test_opt7_a_quarantined_document_is_purged_only_by_a_person_who_acknowledges_it(p):
+    """OPT-7 (D74): after the quarantine holds and someone tries the document again, deleting it for good is an option a
+    person may choose; it is approved only with the acknowledgement, and verified, with no undo."""
+    portal_tick(p.env, 3)
+    p.portal.attack(ROWS["PRT-08"]["step"])
+    overview = analyze(p)
+    purge = next(item for item in overview["response"]["proposal"]["observed_comparison"]["candidates"]
+                 if item["action"] == "purge_quarantined_file")
+    assert not purge["preconditions_hold"] and purge["failed_preconditions"][0].startswith("required_step_not_in_effect")
+    assert approve(p)["status"] == "verified"
+    document = ROWS["PRT-08"]["target"]
+    assert p.portal.read("key-ben", "shared", 1, client="ws-ben", log=True, document=document) == "denied"
+    overview = analyze(p)
+    proposal = overview["response"]["proposal"]
+    purge = next(item for item in proposal["observed_comparison"]["candidates"] if item["action"] == "purge_quarantined_file")
+    assert purge["preconditions_hold"] and purge["target"] == document and proposal["action"] != "purge_quarantined_file"
+    reply = p.browser.post("/api/response/choose", json={"proposal_id": proposal["proposal_id"],
+                                                         "action": "purge_quarantined_file", "target": document})
+    assert reply.status_code == 200, reply.text
+    chosen = reply.json()["proposal"]
+    assert chosen["gate"]["outcome"] == "approval" and "can't be undone" in chosen["gate"]["reason"]
+    exact = {key: chosen[key] for key in ("proposal_id", "action", "target")}
+    refused = p.browser.post("/api/response/review", json={**exact, "choice": "approve", "execute": True})
+    assert refused.status_code == 409 and refused.json()["acknowledge"] is True and p.portal.purged == set()
+    reply = p.browser.post("/api/response/review", json={**exact, "choice": "approve", "execute": True,
+                                                         "acknowledged": True})
+    assert reply.status_code == 200, reply.text
+    p.browser.portal.call(lambda: p.app.state.executor_task)
+    execution = p.browser.get("/api/overview").json()["execution"]
+    assert execution["status"] == "verified" and execution["authorized_by"] == "operator", execution
+    assert p.portal.purged == {document}
+    tick(p.browser, p.app)
+    assert "purge_quarantined_file" not in {item["action"] for item in p.browser.get("/api/rollback").json()["candidates"]}
+
+
+def test_opt2_the_partner_rate_limit_is_held_for_its_set_time_and_its_own_end_is_no_outside_change(tmp_path, monkeypatch):
+    """OPT-2b (D81): the rate limit on the partner uploads is an exact control the portal holds for five minutes and
+    lifts itself. Every apply sends that time, nobody chooses it; the gate lets it run automatically within the policy's
+    limits; and its end, the portal's own act, is never flagged as a change made outside Bounded Response."""
+    from datetime import datetime, timedelta, timezone
+    from integrations.contract.executor import ContractExecutor
+    from product import gate
+
+    env = start_portal(tmp_path, monkeypatch)
+    from product.reference_store import ReferenceStore
+    catalog = env.connector.catalog
+    policy = ReferenceStore(REPO / "manifests" / "portal" / "reference.json").lookup(
+        "response_policies", "POL-PORTAL-RESPONSE")["record"]
+    entry = catalog.REGISTRY["rate_limit_partner_sync"]
+    assert entry.duration == 300 and entry.temporary and not entry.targeted
+    body = ContractExecutor.body(type("Executor", (), {"catalog": catalog})(), "rate_limit_partner_sync", "OP-0000000000A1",
+                                 {"run_id": env.portal.contract.run_id})
+    assert body["duration_seconds"] == 300
+    assert "duration_seconds" not in ContractExecutor.body(type("Executor", (), {"catalog": catalog})(),
+                                                           "lift_partner_sync_limit", "OP-0000000000A2",
+                                                           {"run_id": env.portal.contract.run_id})
+    now = datetime.now(timezone.utc)
+    request = {"operation": "rate_limit_partner_sync", "target": entry.target}
+    assert gate.judge(request, catalog=catalog, policy=policy, now=now)["outcome"] == "automatic"
+    assert gate.judge({**request, "duration_seconds": 60}, catalog=catalog, policy=policy, now=now)["outcome"] == "denied"
+    shorter = {**policy, "limits": {"actions": {"rate_limit_partner_sync": {"automatic": {"max_duration_seconds": 120}}}}}
+    waits = gate.judge(request, catalog=catalog, policy=shorter, now=now)
+    assert waits["outcome"] == "approval" and "300 seconds is longer than the automatic limit of 120" in waits["reason"]
+    hard = {**policy, "limits": {"actions": {"rate_limit_partner_sync": {"hard": {"max_duration_seconds": 120}}}}}
+    assert gate.judge(request, catalog=catalog, policy=hard, now=now)["outcome"] == "denied"
+    # Applied through the portal's own contract, with the body the executor sends: a burst is refused until it ends.
+    headers = {"authorization": "Bearer " + (tmp_path / "portal-secrets" / "agent_control_token").read_text()}
+    status, answer = env.portal.contract.handle("POST", "/controls/rate_limit_partner_sync", headers,
+                                                json.dumps(body).encode())
+    assert status == 200 and answer["status"] == "applied", answer
+    assert env.portal.sync_limited
+    clock = env.portal.contract.clock
+    env.portal.contract.clock = lambda: clock() + timedelta(seconds=301)
+    ended = env.portal.contract.sweep()
+    assert [event["detail"]["reason"] for event in ended] == ["expired"] and not env.portal.sync_limited
+    baseline = env.connector.reviewed_baseline()
+    assert env.connector.classify(ended[0], baseline) is None
+    by_hand = {**ended[0], "detail": {**ended[0]["detail"], "reason": "operator"}}
+    assert env.connector.classify(by_hand, baseline)[0] == "P5"

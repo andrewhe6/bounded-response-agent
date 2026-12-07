@@ -126,7 +126,7 @@
         {"id": "R4", "kind": "alert", "title": "a control refused or denied activity", "match": {"event_type": "network_connection", "source_asset": "gateway", "outcome": ["denied", "failed"]}, "summary": "approved upload by {detail.process} to {detail.destination} {outcome_text}", "techniques": []},
         {"id": "R3", "kind": "alert", "title": "an inventory read beyond the baseline's readers or bound", "match": {"event_type": "db_query"}, "check": "read_unallowed", "summary": "{detail.process} as {detail.account} read {detail.rows} rows of {detail.table} ({detail.query}); the baseline doesn't allow that read", "techniques": ["T1005", "T1119", "T1213"]},
         {"id": "R4", "kind": "alert", "title": "a control refused or denied activity", "match": {"event_type": "control_denial"}, "summary": "{source_asset} refused an activity: {detail.reason}", "techniques": []},
-        {"id": "R5", "kind": "alert", "title": "a control changed outside Bounded Response", "match": {"event_type": "control_changed"}, "summary": "a control changed outside Bounded Response: {action_label} ({detail.target|80})", "techniques": ["T1685"]},
+        {"id": "R5", "kind": "alert", "title": "a control changed outside Bounded Response", "match": {"event_type": "control_changed"}, "except": [{"event_type": "control_changed", "source_asset": "gateway", "detail.action": "lift_flow_rate_limit"}], "summary": "a control changed outside Bounded Response: {action_label} ({detail.target|80})", "techniques": ["T1685"]},
         {"id": "R6", "kind": "alert", "title": "the order service unavailable", "match": {"event_type": "health_condition", "detail.available": false}, "summary": "the order service reports it is unavailable", "techniques": []},
         {"id": "I1", "kind": "info", "title": "an approved change recorded", "match": {"event_type": "change_record", "detail.status": "approved"}, "summary": "approved change {detail.change_id} recorded for {detail.process}: {detail.purpose|80}", "techniques": []}
       ],
@@ -220,6 +220,13 @@
         "watch_closer",
         "wait_for_evidence",
         "escalate",
+        "rate_limit_flow",
+        "quarantine_export",
+        "end_sessions",
+        "wipe_staged_export",
+        "lift_flow_rate_limit",
+        "release_export",
+        "allow_sessions",
         "disconnect_service",
         "reconnect_service",
         "pause_service",
@@ -243,6 +250,13 @@
         "restore_primary",
         "reconnect_workstation",
         "restart_order_service",
+        "rate_limit_flow",
+        "quarantine_export",
+        "end_sessions",
+        "wipe_staged_export",
+        "lift_flow_rate_limit",
+        "release_export",
+        "allow_sessions",
         "disconnect_service",
         "reconnect_service",
         "pause_service",
@@ -266,11 +280,15 @@
         "restart_order_service (target order-service) restarts the order service only while it has failed, after approval of the exact proposal. It changes no control and has no reversal; an orders probe verifies it.",
         "Automatic actions: an action in autonomy.eligible_actions may run without a per-action approval only while the operator's mode allows it, before review_due and within the limits. Reversals and repairs always need approval.",
         "An automatic action must stop every suspicious flow with no less disruptive eligible option, on complete and current evidence, with a healthy mission and nothing else executing; any failed check falls back to approval.",
-        "An approved flow counts as suspicious too while an alert anomaly names it: its uploads far above their learned rate, or over a reviewed limit. An anomaly is evidence to weigh, never proof of intent."
+        "An approved flow counts as suspicious too while an alert anomaly names it: its uploads far above their learned rate, or over a reviewed limit. An anomaly is evidence to weigh, never proof of intent.",
+        "Through the lab's agent-contract adapter only (lab 3.5.0): rate_limit_flow workstation-07/warehouse-helper>archive.example.test holds the helper's archive uploads to 64 KiB a minute for five minutes; the gateway lifts it by itself.",
+        "Also through the adapter: quarantine_export workstation-07/stock-export stops archive-sync's staged export; end_sessions svc-warehouse-helper@workstation-07 stops that account's processes there, and the label sync on workstation-08 goes on.",
+        "wipe_staged_export workstation-07/stock-export deletes the quarantined export for good: never automatic, only while quarantine_export holds, and approving it takes an acknowledgement (D74). rate_limit_flow may run automatically (D81)."
       ],
       "autonomy": {
         "eligible_actions": [
-          "restrict_network_flow"
+          "restrict_network_flow",
+          "rate_limit_flow"
         ],
         "max_in_flight": 1,
         "max_per_window": 3,

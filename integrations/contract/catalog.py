@@ -37,6 +37,9 @@ class Entry:
     required_step: str | None = None
     # OPT-3 (D80): a container-level control's service and network; None for the system's own actions
     container: dict[str, str] | None = None
+    # OPT-2: an exact action the system holds for this many seconds and then lifts itself (contract 1.1.0 lets an exact
+    # action be temporary); every apply sends it, and nobody chooses it
+    duration: int | None = None
 
     @property
     def targeted(self) -> bool:
@@ -44,7 +47,9 @@ class Entry:
 
     @property
     def temporary(self) -> bool:
-        return self.targeting is not None and self.targeting.get("max_duration_seconds") is not None
+        if self.targeting is None:
+            return self.duration is not None
+        return self.targeting.get("max_duration_seconds") is not None
 
 
 class Catalog:
@@ -65,11 +70,12 @@ class Catalog:
             entries.append(Entry(action["name"], action["target"], action["name"], action["reversal"], None,
                                  None if repair else action["disruption"], action["executable"], repair,
                                  action["kind"], targeting, action.get("permanent_reason"),
-                                 action.get("required_step")))
+                                 action.get("required_step"), duration=action.get("duration_seconds")))
             self._labels[action["name"]] = action["label"][0].lower() + action["label"][1:]
             if action["reversal"]:
                 entries.append(Entry(action["reversal"], action["target"], action["reversal"], None, action["name"],
-                                     None, action["executable"], False, "reversal", targeting))
+                                     None, action["executable"], False, "reversal", targeting,
+                                     duration=action.get("duration_seconds")))
                 label = action["reversal_label"]
                 self._labels[action["reversal"]] = label[0].lower() + label[1:]
         # OPT-3 (D80): the container-level controls of one opted-in service, after the system's own; executable only

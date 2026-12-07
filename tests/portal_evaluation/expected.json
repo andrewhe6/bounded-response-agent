@@ -17,6 +17,8 @@
      "action": "quarantine_document", "target": "q4-invoice.pdf.js", "authorized_by": "operator",
      "techniques": ["T1080", "T1105"], "not_offered": "D3-EAL"},
     {"row": "PRT-09", "step": "path-probe", "mode": "bounded_autonomy", "flags_at": {"19": "S4"}, "requests": 24,
-     "action": "continue_monitoring", "techniques": ["T1595.003", "T1190", "T1110"], "not_offered": "D3-ITF"}
+     "action": "continue_monitoring", "techniques": ["T1595.003", "T1190", "T1110"], "not_offered": "D3-ITF"},
+    {"row": "PRT-10", "step": "link-leak", "mode": "bounded_autonomy", "flags": [null, "P3", "P3", "P3", "P3"],
+     "action": "suspend_share_link", "target": "roadmap-2027.pdf", "authorized_by": "operator"}
   ]
 }

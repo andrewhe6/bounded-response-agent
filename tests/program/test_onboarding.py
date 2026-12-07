@@ -187,7 +187,8 @@ def test_the_sign_in_app_drafts_whole_with_no_manifest_written_by_hand(tmp_path,
     assert drafted["rate_limit_logins"]["could_stop"] == "what the client it names does beyond the limit, for a while"
     # A label is a phrase inside other sentences: the system's period goes (read oddly in the log, live).
     assert all(label and not label.endswith(".") for action in manifest["actions"]
-               for label in (action["label"], action["reversal_label"]))
+               for label in (action["label"], action["reversal_label"]) if action["reversal"] or label is action["label"])
+    assert drafted["purge_sessions"]["reversal_label"] is None  # 1.3.0's change with no undo (D74) has no reversal
     policy = reference["response_policies"][0]
     assert "autonomy" not in policy and policy["approval_required_for"] == [
         name for name in policy["allowed_actions"][1:] if name not in option_kinds.CORE]
@@ -222,15 +223,15 @@ def test_a_target_the_standard_events_dont_name_is_asked_or_stops_with_its_key(t
             return answer
     with pytest.raises(drafting.NeedsTargetFrom, match='target_from.rate_limit_logins'):
         drafting.draft(NoLogins())
-    # The app's five actions (1.1.0): each takes its target from a client or an account.
+    # The app's six actions (1.1.0, and 1.3.0's purge): each takes its target from a client or an account.
     asker = Asker({f"target_from.{name}": "detail.client" if name in ("rate_limit_logins", "block_client")
                    else "detail.account"
                    for name in ("rate_limit_logins", "disable_account", "block_client", "end_sessions",
-                                "reset_credential")}, interactive=False)
+                                "reset_credential", "purge_sessions")}, interactive=False)
     ask = lambda item: asker.text(f"target_from.{item['name']}", "where", check=drafting.target_path)  # noqa: E731
     manifest, _ = drafting.draft(NoLogins(), ask_target=ask)
     assert [action["target_from"] for action in manifest["actions"]] == [
-        "detail.client", "detail.account", "detail.client", "detail.account", "detail.account"]
+        "detail.client", "detail.account", "detail.client", "detail.account", "detail.account", "detail.account"]
     # FIX-6: a script without the answers is told every key it needs at once, not only the first.
     with pytest.raises(drafting.NeedsTargetFrom, match='"target_from.rate_limit_logins".*"target_from.reset_credential"'):
         drafting.draft(NoLogins(), ask_target=lambda item: Asker({}, interactive=False).text(

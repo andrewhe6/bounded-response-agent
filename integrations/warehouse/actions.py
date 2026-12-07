@@ -17,6 +17,11 @@ from product.autonomy import AUTONOMY_KINDS
 # none of them (integrations/contract/containers.py names them, and a test holds the two equal).
 CONTAINER_NAMES = frozenset({"disconnect_service", "reconnect_service", "pause_service", "unpause_service",
                              "restart_service"})
+# OPT-2 (lab 3.5.0): the controls the lab serves only through its agent-contract adapter, which the adapter's manifest
+# (manifests/warehouse/) offers and this shared policy lists; this connector, the course's six options, has none of
+# them (a test holds this set to the manifest's).
+CONTRACT_ONLY = frozenset({"rate_limit_flow", "lift_flow_rate_limit", "quarantine_export", "release_export",
+                           "end_sessions", "allow_sessions", "wipe_staged_export"})
 
 DESTINATION = "archive.example.test"
 FLOW = "workstation-07/warehouse-helper>archive.example.test"
@@ -148,10 +153,10 @@ def policy_covers(policy) -> bool:
     allowed, approval = _names(policy.get("allowed_actions")), _names(policy.get("approval_required_for"))
     if allowed is None or approval is None:
         return False
-    listed = set(allowed) - set(option_kinds.CORE) - CONTAINER_NAMES
+    listed = set(allowed) - set(option_kinds.CORE) - CONTAINER_NAMES - CONTRACT_ONLY
     return (MONITORING in listed and listed <= set(REGISTRY)
             and all(REGISTRY[name].reverses is None or REGISTRY[name].reverses in listed for name in listed)
-            and set(approval) - CONTAINER_NAMES == listed - {MONITORING}
+            and set(approval) - CONTAINER_NAMES - CONTRACT_ONLY == listed - {MONITORING}
             and {name for name, entry in REGISTRY.items()
                  if entry.executable and entry.reverses is None} <= listed)
 

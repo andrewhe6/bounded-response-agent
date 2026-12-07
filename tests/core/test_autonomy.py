@@ -488,7 +488,7 @@ def edit_reference(lab, change):
 
 @pytest.mark.parametrize("change,reason", [
     (lambda data: data.update(reviewed_on="2026-11-19; re-reviewed"), "the reviewed reference changed"),
-    (lambda data: data["response_policies"][0]["constraints"].append("A constraint this build does not pin."),
+    (lambda data: data["response_policies"][0]["constraints"].__setitem__(0, "A constraint this build does not pin."),
      "the reviewed policy is no longer the one this build pins"),
 ], ids=["reference", "policy"])
 def test_a_reference_change_revokes_a_waiting_approval(lab, autonomous, change, reason):

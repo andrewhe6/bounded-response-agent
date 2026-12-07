@@ -60,7 +60,8 @@ class SeesAliases(FakeModel):
 
     seen: list[str] = []
     ACTIONS = ("block_client", "block_destination", "continue_monitoring", "disable_account", "end_sessions",
-               "isolate_host", "quarantine_file", "reset_credential", "revoke_key")
+               "isolate_host", "purge_quarantined_file", "purge_sessions", "quarantine_file", "reset_credential", "revoke_key",
+               "rotate_key")
 
     async def create(self, **request):
         self.requests.append(request)

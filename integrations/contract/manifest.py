@@ -74,7 +74,9 @@ EFFECT_KEYS = {"stops", "needs_suspicious", "requires", "target_observed", "veri
 # event path), in one format, with bounded parameters and, if temporary, a longest and a usual
 # duration; its `target` then describes what it may take.
 TARGETED_KEYS = {"target_type", "target_format", "target_from", "parameters", "max_duration_seconds",
-                 "default_duration_seconds"}
+                 "default_duration_seconds",
+                 # OPT-2: the flagged events that may name its target, when not every one may (a share link's reads)
+                 "target_when"}
 # T4 (D50): the D3FEND techniques an action applies, from the vetted subset; without it, its kind's.
 KNOWLEDGE_KEYS = {"d3fend"}
 # OPT-4: the scope of an action, in a few words ("one flow", "whole destination"), and, for a wider one, the narrower
@@ -83,6 +85,9 @@ SCOPE_KEYS = {"scope", "same_as"}
 # OPT-7 (D74, contract 1.5.0): a change with no undo gives why (`permanent_reason`) and may name the reversible action of
 # the same target that must be in effect first (`required_step`, the contract's `requires`).
 PERMANENT_KEYS = {"permanent_reason", "required_step"}
+# OPT-2: an exact action the system holds for a time and lifts itself (contract 1.1.0) names that time, which every
+# apply sends: a reversible control's, never a repair's, a permanent one's or a targeted one's (which names its longest).
+TIMED_KEYS = {"duration_seconds"}
 OUTCOMES = {"allowed", "denied", "failed"}
 MONITORING = "continue_monitoring"
 # Words a reviewed manifest never holds: what the lab's operators call their attacks and scenarios.
@@ -245,6 +250,9 @@ def _targeted(action: dict[str, Any]) -> None:
             and 0 <= value["minimum"] <= value["default"] <= value["maximum"] <= 1000000
             for key, value in parameters.items()):
         raise ValueError(f"Targeted action {name!r}'s parameters each have integer minimum <= default <= maximum.")
+    if "target_when" in action:
+        from product.comparison_state import _match
+        _match(action["target_when"], f"{name}.target_when")
     longest, usual = action.get("max_duration_seconds"), action.get("default_duration_seconds")
     if (longest is None) != (usual is None) or (longest is not None and (
             type(longest) is not int or type(usual) is not int or not 1 <= usual <= longest <= 86400)):
@@ -259,8 +267,13 @@ def _actions(actions: Any) -> None:
     for action in actions:
         if (type(action) is not dict or not ACTION_KEYS <= set(action)
                 or set(action) - ACTION_KEYS - EFFECT_KEYS - TARGETED_KEYS - KNOWLEDGE_KEYS - SCOPE_KEYS
-                - PERMANENT_KEYS):
+                - PERMANENT_KEYS - TIMED_KEYS):
             raise ValueError("An action has missing or unknown fields.")
+        if "duration_seconds" in action and (
+                type(action["duration_seconds"]) is not int or not 1 <= action["duration_seconds"] <= 86400
+                or set(action) & TARGETED_KEYS or action["reversal"] is None):
+            raise ValueError(f"Action {action.get('name')!r}'s duration_seconds is 1 to 86400 seconds, for an exact "
+                             "control with a reversal.")
         if "d3fend" in action:
             countermeasure_tags(action["d3fend"], where=f"Action {action.get('name')!r}")
         if set(action) & TARGETED_KEYS:

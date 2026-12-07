@@ -191,7 +191,10 @@ class ContractExecutor:
         its parameters and, applying a temporary control, its duration (contract 1.1.0)."""
         entry = self.catalog.REGISTRY[action]
         if not entry.targeted:
-            return {"operation_id": operation, "target": entry.target, "run_id": record["run_id"]}
+            body = {"operation_id": operation, "target": entry.target, "run_id": record["run_id"]}
+            if entry.reverses is None and entry.duration is not None:  # OPT-2: an exact control the system lifts
+                body["duration_seconds"] = entry.duration
+            return body
         body = {"operation_id": operation, "target": record["target"], "run_id": record["run_id"]}
         if entry.reverses is None:
             body["parameters"] = dict(record.get("parameters") or {})

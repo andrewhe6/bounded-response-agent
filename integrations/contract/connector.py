@@ -432,7 +432,10 @@ class ContractConnector:
                 or [] if item.get("in_effect") is True}
             counts: dict[str, int] = {}
             covered = waiting = False
+            when = action.get("target_when")  # OPT-2: only these flagged events name its target
             for event in flagged:
+                if when is not None and not scanning_matches(event, when):
+                    continue
                 value = lookup(event, path)
                 if type(value) is str and self.catalog.target_ok(name, value):
                     if value in holding:
@@ -678,7 +681,8 @@ class ContractConnector:
 
         def offer(entry: Any, item: dict[str, Any]) -> None:
             target: dict[str, Any] = next((each for each in held.get(entry.name, {}).get("targets") or []
-                                           if each.get("target") == item["target"]), {})
+                                           if each.get("target") == item["target"]), {}) if entry.targeted else (
+                held.get(entry.name) or {})  # OPT-2: an exact temporary control's end is its own entry's
             (temporary if entry.temporary else found).append({
                 **item, "auto": not entry.temporary, "ends_at": target.get("expires_at") if entry.temporary else None,
                 "needed_by": [] if entry.targeted else self.needed_by(entry.name, state, changed)})

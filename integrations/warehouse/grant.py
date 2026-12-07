@@ -22,7 +22,7 @@ from product.comparison import INCOMPLETE
 from product.timeutil import timestamp
 
 # Updating the active policy requires deliberate review and a new pinned digest.
-REVIEWED_POLICY_SHA256 = "37a2394bccb8bdbe0f373fa8c0701514661c57113434c95de4b513f3c788fbc5"
+REVIEWED_POLICY_SHA256 = "d122610d38013f3601931745a06fcf75a6bfff6c8a257032f34dca7a314c3cf3"
 REVIEWED_REFERENCE_VERSION = "0.10.0-reviewed"
 # Containment that needs a suspicious transfer the action stops, cited by the proposal, that no
 # approved change covers (reference 0.6.0).

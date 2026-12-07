@@ -162,11 +162,11 @@ Commands are for PowerShell; the bash form follows where it differs.
 
 ```powershell
 git clone https://github.com/andrewhe6/bounded-response-agent.git
-git clone --branch warehouse-v3.4.0 https://github.com/andrewhe6/bounded-response-docker.git
+git clone --branch warehouse-v3.5.0 https://github.com/andrewhe6/bounded-response-docker.git
 cd bounded-response-agent
 ```
 
-The lab is pinned here: **`warehouse-v3.4.0`**, the one release this build works with. Git reports a
+The lab is pinned here: **`warehouse-v3.5.0`**, the one release this build works with. Git reports a
 detached HEAD, which is expected.
 
 **2. Set up.** This creates `.venv`, installs the packages, and creates your private settings. It
@@ -299,6 +299,14 @@ Then, in this order:
     automatically; `key-scrape`, `mass-overwrite` and `tainted-upload` waiting for you), and the
     [sign-in app](#the-sign-in-app-and-the-ssh-host)'s plans worked out from ATT&CK and D3FEND. The core is the
     same for every system; what differs is reviewed data.
+11. **More options.** Attached through the lab's adapter (`bounded-agent attach warehouse-demo`), the warehouse offers
+    narrower controls than the course's six: `stager` is answered by quarantining the one export it staged, and `drop`
+    by ending the helper account's sessions on `workstation-07` only. Every card's **Details** also list the choices that
+    change nothing (gather evidence, watch closer, wait, escalate), and the narrowest scope comes first. Once the
+    quarantine holds, the comparison offers wiping the export, marked *Permanent · no undo* and ranked last; its
+    approval asks for one more tick. On the portal, `link-leak` proposes suspending one document's share link, and
+    `rogue-upload`'s options include rate-limiting the partner uploads for five minutes, a kind that may run
+    automatically (D81) and that the portal lifts by itself.
 
 Finish on **History**, **Audit**, **Evidence** and **Connection**.
 
