@@ -39,7 +39,9 @@ WATCH_LIMITS = {"scan_seconds": (2, 2, 30), "undo_quiet_seconds": (30, 10, 600),
                 # Z5b (D48): how much of a run an analysis compares, and an automatic action needs whole.
                 "window_minutes": (60, 5, 60),
                 # FIX-7 (D64): the model calls automatic analyses and follow-ups may spend in the last hour.
-                "model_calls_per_hour": (60, 5, 1000)}
+                "model_calls_per_hour": (60, 5, 1000),
+                # FINAL-02 (D85): the model calls and tokens every agent may spend in a UTC day, together.
+                "model_calls_per_day": (100, 10, 10_000), "model_tokens_per_day": (1_000_000, 100_000, 100_000_000)}
 # The watch's switches, with their defaults (N8): an analysis may start with no dashboard open.
 WATCH_FLAGS = {"analyze_headless": False}
 # Keys an older template had, accepted and ignored so an existing file keeps working: the hourly
@@ -82,6 +84,8 @@ class WatchSettings:
     follow_up_seconds: int = WATCH_LIMITS["follow_up_seconds"][0]
     window_minutes: int = WATCH_LIMITS["window_minutes"][0]
     model_calls_per_hour: int = WATCH_LIMITS["model_calls_per_hour"][0]
+    model_calls_per_day: int = WATCH_LIMITS["model_calls_per_day"][0]
+    model_tokens_per_day: int = WATCH_LIMITS["model_tokens_per_day"][0]
     retired: tuple[str, ...] = ()
     analyze_headless: bool = WATCH_FLAGS["analyze_headless"]
 

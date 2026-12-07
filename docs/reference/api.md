@@ -40,7 +40,7 @@ names every route.
 | `GET /api/trends` (`?days=N`, 1 to 90) | Each day's counts, and their totals: what the Trends view, the hub and `trends` show (USE-6) |
 | `GET /api/evidence` | The run's events with their rules, and the anomalies |
 | `GET /api/audit` | The audit journal |
-| `GET /api/model-use` | The model ledger, and the ledger of automatic actions |
+| `GET /api/model-use` | Today's model use against the system's daily budget (`today`), the model ledger, and the ledger of automatic actions |
 | `GET /api/investigation`, `POST /api/analysis/start` | The Investigation agent's state; start an analysis |
 | `GET /api/response`, `POST /api/response/review`, `/api/response/choose` | The proposal, with `no_undo` (why its change can't be undone, or null); approve or reject it, with `acknowledged: true` to approve a change with no undo (D74); choose another option |
 | `POST /api/observe` | End a watch closer or a wait, or clear an escalation (OPT-5): `end` is `end_closer`, `end_wait` or `clear_escalation`, with an optional `incident` |

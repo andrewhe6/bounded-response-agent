@@ -98,6 +98,9 @@ class Mapping(Stage):
             return JSONResponse({"error": "The Mapper agent is already mapping this system."}, status_code=409)
         if getattr(self, "paused", False):
             return JSONResponse({"error": "This instance is disabled: enable it to map."}, status_code=409)
+        if self.watch.day_budget.spent():  # FINAL-02 (D85): no model call until the day's budget frees
+            why = self.watch.day_budget.words()
+            return JSONResponse({"error": f"{why[0].upper()}{why[1:]}."}, status_code=409)
         self.start_mapping()
         self.watch.note("agent", f"you asked the Mapper agent to map the system{self.where(request)}")
         return JSONResponse({"status": "running"}, status_code=202)
@@ -122,6 +125,10 @@ class Mapping(Stage):
         if (self.store.get_setting(MAP_SETTING) != "wanted" or getattr(self, "paused", False)
                 or self.mapping_running() or not deps.model_configured() or self.has_map()):
             return False
+        if self.watch.day_budget.spent():  # FINAL-02: it stays wanted, for the next start
+            self.watch.note("warn", f"the Mapper agent maps the system at the instance's next start, not now: "
+                                    f"{self.watch.day_budget.words()}")
+            return False
         self.start_mapping()
         self.watch.note("agent", "the Mapper agent maps the system, as attaching it asked, now that a model is set up")
         return True
@@ -129,7 +136,8 @@ class Mapping(Stage):
     async def run_mapping(self) -> None:
         """Capture, build the graph, run the Mapper agent within its budget, and write the draft."""
         state = self.mapper_state
-        budget = RunBudget(mapper.MAPPER_CALLS, mapper.MAPPER_TOKENS, on_spend=self.count_model_use)
+        budget = RunBudget(mapper.MAPPER_CALLS, mapper.MAPPER_TOKENS, on_spend=self.count_model_use,
+                           day=self.watch.day_budget)  # FINAL-02: and the system's budget for the day
         try:
             evidence = await self.connector.capture(watch_loop.AUTO_MINUTES)
             graph = flowgraph.from_capture(self.connector, evidence, self.watch.last_metrics, self.watch.last_runtime)

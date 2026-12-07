@@ -218,7 +218,10 @@ def check_watch_settings() -> Result:
                       "config/integrations.example.toml shows the keys and their ranges.")
     detail = (f"scan every {watch.scan_seconds} s; undo proposed after {watch.undo_quiet_seconds} quiet s; "
               + ("analyzes with no dashboard open (analyze_headless)" if watch.analyze_headless
-                 else "analyses wait for an open dashboard"))
+                 else "analyses wait for an open dashboard")
+              # FIX-7 (D64) and FINAL-02 (D85): the model budgets the instance keeps
+              + f"; model calls: {watch.model_calls_per_hour} an hour for the watch, and {watch.model_calls_per_day:,} "
+                f"calls and {watch.model_tokens_per_day:,} tokens a UTC day for every agent")
     if watch.retired:
         return Result("WARN", "Watch settings", detail + f"; [watch] {', '.join(watch.retired)} is no longer used",
                       f"Remove it from {CONFIG_HINT}/integrations.toml; it is ignored.")

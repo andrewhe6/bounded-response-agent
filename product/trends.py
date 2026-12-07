@@ -34,8 +34,9 @@ def _series(daily: Mapping[str, Mapping[str, int]], days: list[str], prefix: str
 
 
 def view(daily: Mapping[str, Mapping[str, int]], *, today: date, days: int = DEFAULT_DAYS,
-         hourly_cap: int | None = None) -> dict[str, Any]:
-    """The trends over the last `days` days: per day, and their totals."""
+         hourly_cap: int | None = None, day_budget: tuple[int, int] | None = None) -> dict[str, Any]:
+    """The trends over the last `days` days: per day, and their totals. `day_budget` is the system's model budget
+    for a UTC day, in calls and tokens (FINAL-02)."""
     listed = days_of(today, days)
     flags, anomalies = _series(daily, listed, "flag:"), _series(daily, listed, "anomaly:")
     marked = _series(daily, listed, "marked:")
@@ -50,8 +51,11 @@ def view(daily: Mapping[str, Mapping[str, int]], *, today: date, days: int = DEF
         times[name] = row
     calls = [int((daily.get(day) or {}).get("model:calls", 0)) for day in listed]
     tokens = [int((daily.get(day) or {}).get("model:tokens", 0)) for day in listed]
-    model: dict[str, Any] = {"calls": calls, "tokens": tokens, "daily_budget": None,
-             "note": "No daily model budget is set: each analysis has its own cap"
+    budget = {"calls": day_budget[0], "tokens": day_budget[1]} if day_budget else None
+    model: dict[str, Any] = {"calls": calls, "tokens": tokens, "daily_budget": budget,
+             "note": (f"Each UTC day's model budget is {budget['calls']:,} calls and {budget['tokens']:,} tokens, "
+                      "every agent's together; each analysis also has its own cap" if budget else
+                      "No daily model budget is set: each analysis has its own cap")
                      + (f", and the watch starts none past {hourly_cap} calls in an hour." if hourly_cap else ".")}
     flag_totals = {rule: sum(values) for rule, values in flags.items()}
     marked_totals = {rule: sum(values) for rule, values in marked.items()}

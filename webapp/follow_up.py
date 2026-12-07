@@ -13,8 +13,8 @@ effect), which trusted code checks against Detection, run again over the events 
 Bounded Response's own events (the control's, and the Execution agent's probes, which the watch leaves out
 after a write) are never "since the action", and the follow-up's input names them. A finding that fails a
 check becomes `continuing`, with the reason; a `continuing` that fails its check becomes `contained`, as the
-Detection agent's check alone would decide. With the analysis's budget spent
-(or no model), Detection's check alone decides, and says so. Then: contained closes the incident (a
+Detection agent's check alone would decide. With the analysis's budget spent, or today's model budget
+(FINAL-02), or no model, Detection's check alone decides, and says so. Then: contained closes the incident (a
 lasting control is offered for undo after the quiet period, as before); continuing lets Response
 propose the next step through the gate; a side effect has the undo proposed by the watch at its next scan,
 without the quiet period, which waits for an exact approval like any undo (FIX-17: the watch alone proposes
@@ -109,12 +109,16 @@ class FollowUp(Stage):
                                  "the events since it")
         try:
             settings = deps.load_settings()
+            # FINAL-02 (D85): no model call until today's model budget frees, so the check alone decides
+            alone = "today's model budget is spent" if self.watch.day_budget.spent() else None
         except ValueError:
+            alone = "no model is set up"
+        if alone is not None:
             try:
                 self.analysis_evidence = await self.connector.capture(self.watch.settings.window_minutes)
             except (ValueError, OSError, KeyError, TypeError):
                 self.analysis_evidence = None
-            await self.decide_follow_up(due, None, "no model is set up")
+            await self.decide_follow_up(due, None, alone)
             return "decided"
         token = investigation.FOLLOW_UP.set(self.follow_up_context(due))
         try:

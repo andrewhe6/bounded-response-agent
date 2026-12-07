@@ -1204,3 +1204,31 @@ def test_a_spent_hours_model_budget_holds_analyses_and_says_so():
     tick(watch, clock)
     tick(watch, clock)
     assert server.started == 1
+
+
+def test_a_spent_days_model_budget_holds_analyses_until_00_utc_and_says_so():
+    """FINAL-02 (D85): once today's model budget is spent, the flags are kept and no analysis starts until 00:00 UTC;
+    the status, the log and the activity line say so, with when it frees and the settings that raise it."""
+    reads, server, clock, watch = make()
+    day = Clock()  # the day's own clock, a minute before 00:00 UTC, so the flags stay in the window
+    day.now = datetime(2026, 11, 13, 23, 59, tzinfo=timezone.utc)
+    watch.day_budget.clock = day
+    watch.day_budget.known()
+    watch.day_budget.calls = watch.day_budget.call_limit
+    tick(watch, clock)
+    helper_step(reads)
+    tick(watch, clock)
+    tick(watch, clock)
+    assert server.started == 0 and watch.status == "day_budget" and watch.pending
+    words = ("today's model budget is spent (100 of 100 calls, 0 of 1,000,000 tokens) until 00:00 UTC; [watch] "
+             "model_calls_per_day and model_tokens_per_day raise it")
+    assert texts(watch, "warn")[-1] == (f"{words}: flags are kept until they leave the window, and no analysis starts; a "
+                                        "follow-up is decided by the Detection agent's check alone")
+    assert watch.message == f"T{words[1:]}. {len(watch.pending)} flagged event(s) wait."
+    assert watch.activity(server.stages())["text"] == watch.message
+    tick(watch, clock)  # said once, not at each scan
+    assert sum(line.startswith("today's model budget is spent") for line in texts(watch, "warn")) == 1
+    day.now += timedelta(minutes=1)  # 00:00 UTC: a new day
+    tick(watch, clock)
+    tick(watch, clock)
+    assert server.started == 1

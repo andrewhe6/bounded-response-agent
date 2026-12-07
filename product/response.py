@@ -458,9 +458,10 @@ class ResponseRunner:
                     request["temperature"] = 0
                 budget = RUN_BUDGET.get()
                 if budget is not None and not budget.reserve(self.settings.max_output_tokens):
-                    self._record({"stage": "budget_exhausted", **budget.view()})
-                    return await answer_alone("budget_exhausted", "the analysis's model budget was spent",
-                                              message=BUDGET_MESSAGE, retryable=False)
+                    # FINAL-02: the analysis's own budget, or the system's for the day, which the result names
+                    self._record({"stage": "budget_exhausted", **budget.view(), "budget": budget.refused})
+                    return await answer_alone("budget_exhausted", budget.spent_words(),
+                                              message=budget.message(BUDGET_MESSAGE), retryable=False)
                 api_rounds += 1
                 self._record({"stage": "model_request", "round": api_rounds, "model": self.settings.model})
                 response = None

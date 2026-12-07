@@ -77,8 +77,9 @@ def trace_words(agent: str, entry: dict[str, Any]) -> list[str]:
         seconds = entry.get("seconds")
         return [f"model round {entry.get('round')} answered" + (f" in {seconds:.1f} s"
                                                                  if isinstance(seconds, (int, float)) else "")]
-    if stage == "budget_exhausted":
-        return ["the analysis's model budget was spent"]
+    if stage == "budget_exhausted":  # FINAL-02: the system's budget for the day, or the analysis's own
+        return ["today's model budget was spent" if entry.get("budget") == "day"
+                else "the analysis's model budget was spent"]
     if stage in ("report_rejected", "proposal_rejected"):
         what = "its report" if report else "its reply"
         words = f"{what} was refused: {str(entry.get('reason') or 'it broke a check')[:140]}"

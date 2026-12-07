@@ -53,10 +53,12 @@ class Calls:
     def left(self) -> int | None:
         return None if self.cap is None else self.cap - self.used
 
-    def budget(self) -> Any:
+    def budget(self, **options: Any) -> Any:
+        """An analysis's budget, within what is left of the cap; the server's own options (the day's counts and the
+        system's budget for the day) pass through."""
         from product.model_calls import RUN_CALLS, RunBudget
         left = self.left()
-        made = RunBudget(RUN_CALLS if left is None else max(0, min(left, RUN_CALLS)))
+        made = RunBudget(RUN_CALLS if left is None else max(0, min(left, RUN_CALLS)), **options)
         self.budgets.append(made)
         return made
 

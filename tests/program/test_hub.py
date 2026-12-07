@@ -148,6 +148,10 @@ def test_status_says_one_line_per_system(s, two, capsys):
     systems_said = [line for line in said if not line.startswith("  ")]
     assert systems_said[0].startswith("alpha  enabled  mode Bounded autonomy  0 waiting")
     assert systems_said[1] == "beta  not running  no dashboard"
+    # FINAL-02: a running instance's model use today, against its daily budget; none for one that doesn't run
+    alpha = said[:said.index(systems_said[1])]
+    assert "  model today (UTC): 0 of 100 calls and 0 of 1,000,000 tokens" in alpha
+    assert not any("model today" in line for line in said[said.index(systems_said[1]):])
     # USE-2: below each, what keeps it from acting and the one command that fixes it
     beta = said[said.index(systems_said[1]) + 1:]
     assert beta[0] == "  not watching: its instance isn't running on this computer. Fix: bounded-agent start beta"

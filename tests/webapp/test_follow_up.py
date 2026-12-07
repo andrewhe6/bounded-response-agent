@@ -63,6 +63,21 @@ def test_an_automatic_limit_is_followed_up_as_contained_after_the_settle_period(
     assert s.calls.count("response") == 1  # contained: Response isn't asked again
 
 
+def test_with_todays_model_budget_spent_the_detection_agents_check_alone_decides(limited, monkeypatch):
+    """FINAL-02 (D85): no model call until 00:00 UTC, so a due follow-up doesn't wait for the next day: the Detection
+    agent's check alone decides it, and says why."""
+    s, seen = limited, []
+    monkeypatch.setattr(deps, "run_live_investigation", follow_investigation([{"finding": "contained"}], seen))
+    day = s.app.state.watch.day_budget
+    day.known()
+    day.calls = day.call_limit
+    follow_up_now(s)
+    dashboard = s.app.state.dashboard
+    assert seen == [] and dashboard.follow_ups == [] and dashboard.last_follow_up["finding"] == "contained"
+    assert dashboard.last_follow_up["summary"].startswith("the Detection agent's check alone decides (today's model "
+                                                          "budget is spent)")
+
+
 def test_contained_is_refused_while_the_client_is_still_flagged_and_continuing_asks_response(limited, monkeypatch):
     s, seen = limited, []
     monkeypatch.setattr(deps, "run_live_investigation", follow_investigation([{"finding": "contained"}], seen))

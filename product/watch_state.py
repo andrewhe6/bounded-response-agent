@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable
 from product.detection.anomaly import AnomalyDetector, DetectionSettings
 from product.flowgraph import FlowGraph
 from product.integration_settings import WatchSettings
+from product.model_calls import DayBudget
 from product.watch_ledger import CallLedger, now_utc
 
 
@@ -105,6 +106,9 @@ class WatchState:
                                         describe=connector.describe_series, settings=detection, store=store,
                                         key=connector.id)
         self.ledger = CallLedger(store=store, now=clock())
+        # FINAL-02 (D85): the system's model budget for the UTC day, which every agent's calls are reserved against
+        self.day_budget = DayBudget(self.settings.model_calls_per_day, self.settings.model_tokens_per_day,
+                                    store=store, clock=clock)
         self.enabled = True
         self.resume_note = False             # Q21a: the first scan after it is enabled says what was lost
         self.paused_at: datetime | None = None  # when the instance was disabled: later events are never skipped

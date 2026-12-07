@@ -16,7 +16,7 @@ import { VIEW_NAMES, viewFor } from '../../webapp/static/views.js';
 import { answeredWords, turnItems } from '../../webapp/static/yourturn.js';
 import { nextTheme, themeLabel } from '../../webapp/static/view.js';
 import { decisionModel } from '../../webapp/static/tabs/history.js';
-import { hourly } from '../../webapp/static/tabs/model.js';
+import { daily, hourly } from '../../webapp/static/tabs/model.js';
 import { elapsed, isPermanent, mentionsPermanent, setPermanent } from '../../webapp/static/format.js';
 import { operatorLine } from '../../webapp/static/operator.js';
 import { terminalOnly } from '../../webapp/static/places.js';
@@ -119,6 +119,18 @@ test('the model use tab names the hourly cap the instance has (D64), never that 
   assert.match(line, /^10 model call\(s\) in the last 60 minutes, of 60 an hour/);
   assert.doesNotMatch(line, /no hourly cap/);
   assert.equal(hourly({ used: 0, window_minutes: 60 }), '0 model call(s) in the last 60 minutes.');
+});
+
+test('the model use tab says today’s use, and once spent when it frees and what raises it (FINAL-02)', () => {
+  const today = { known: true, calls: 12, call_limit: 100, tokens: 140000, token_limit: 1000000, spent: false,
+    settings: '[watch] model_calls_per_day and model_tokens_per_day' };
+  assert.equal(daily(today), '12 of 100 calls and 140000 of 1000000 tokens today (UTC). Once it is spent, no model is '
+    + 'called until 00:00 UTC.');
+  assert.equal(daily({ ...today, calls: 100, spent: true }), '100 of 100 calls and 140000 of 1000000 tokens today (UTC). '
+    + 'Spent: no model is called until 00:00 UTC, by the watch or by you; [watch] model_calls_per_day and '
+    + 'model_tokens_per_day raise it.');
+  assert.match(daily({ ...today, known: false, spent: true }), /can’t be read from the store/);
+  assert.equal(daily(null), '');
 });
 
 test('the incident summary follows the current activity even without an open incident', () => {

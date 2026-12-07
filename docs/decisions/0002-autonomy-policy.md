@@ -479,7 +479,8 @@ then. Only the names changed; every cap below is the same.
 
 | Scope | Cap | When reached |
 | --- | --- | --- |
-| Month (calendar month, UTC) | **20,000,000 tokens**, input plus output as the API reports them | No live model calls until the next month. Polling, verification and reconciliation continue, with a visible status. |
+| ~~Month (calendar month, UTC)~~ | ~~**20,000,000 tokens**~~, never built; replaced by the day (seventh amendment below) | Not applicable |
+| Day (a UTC day, one system) | **100 calls, 1,000,000 tokens**, every agent's together (seventh amendment below) | No model call until 00:00 UTC. Detection, flags, the controls in effect, approvals, verification and reconciliation continue, with a visible status. |
 | Analyze run (Investigation and Response together) | **8 calls, 150,000 tokens** | The run stops with `budget_exhausted` and produces no proposal |
 | Mapping (the Mapper, section S, D28) | **4 calls, 100,000 tokens**, its own, never shared with an analysis | The mapping stops with `budget_exhausted` and writes no draft |
 | One call | `max_output_tokens` from the private config (the loader allows 300–8,000) | Enforced by the API request |
@@ -575,6 +576,26 @@ analyzed started a full analysis. Until the daily budget (MODEL-2):
   with techniques that request's analysis covered, joins it with no model call; another rule, technique or
   target is analyzed. A newer proposal of the same action, target and values keeps the waiting request's ID,
   and a proposal whose control already holds on its target asks nothing.
+
+**Seventh amendment (2026-12-07, Person A, FINAL-02, D85).** The daily budget, at last, and it replaces the month cap,
+which was never built:
+
+- *A budget for each system's day.* `[watch] model_calls_per_day` (default 100, from 10 to 10,000) and
+  `[watch] model_tokens_per_day` (default 1,000,000, from 100,000 to 100,000,000) bound every model call one system's
+  instance makes in a UTC day: the Mapper, Investigation and Response agents together, whether the watch asked (an
+  analysis, a follow-up, an analysis beside another) or a person did (Analyze now, a map, a re-think). Each call is
+  reserved against the day as against its run, with the same estimate, and counted from the usage the API reports,
+  a call without usage data as 25,000 tokens; the day's counts are the store's (USE-6), so a restart keeps them. The
+  defaults are recorded here; the operator may set either within its range.
+- *Once spent, no model call until 00:00 UTC.* No analysis, follow-up's analysis, map or re-think starts, from a scan
+  or a person's ask; a call an analysis was about to make is refused, and it stops as with a spent run cap (no report;
+  after the Investigation agent's report, trusted code's pick for approval). A due follow-up is decided by the
+  Detection agent's check alone, a rejection is answered by the fixed order, and attach's mapping waits for the
+  instance's next start. Detection, flags (kept until they leave the window), contain first, the controls in effect,
+  approvals, undos, verification and reconciliation go on. The status, the log, the dashboard, `status`, `usage`,
+  `check` and the trends say that it is spent, that it frees at 00:00 UTC, and which settings raise it. Today's counts
+  that can't be read refuse every call until they can be.
+- *What stays.* The run cap and the Mapper's, and `[watch] model_calls_per_hour` for what the watch starts.
 
 **Private config.** Today's private config allows 6 rounds each for Investigation and Response. Set
 `max_api_rounds = 4` so both fit the 8-call run cap; the run counter enforces 8 either way (for

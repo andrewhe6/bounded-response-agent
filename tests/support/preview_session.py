@@ -253,8 +253,9 @@ def run_preview(lab, tmp_path, monkeypatch):
             "delay": os.environ.get("PREVIEW_DELAY", "1.5")}
     said: dict[str, str] = {}
     monkeypatch.setattr(deps, "load_settings", settings)
-    watch_settings = deps.load_watch_settings  # scripted models cost nothing: the hourly cap at its highest
-    monkeypatch.setattr(deps, "load_watch_settings", lambda: replace(watch_settings(), model_calls_per_hour=1000))
+    watch_settings = deps.load_watch_settings  # scripted models cost nothing: the hourly and daily caps at their highest
+    monkeypatch.setattr(deps, "load_watch_settings", lambda: replace(
+        watch_settings(), model_calls_per_hour=1000, model_calls_per_day=10_000, model_tokens_per_day=100_000_000))
     port = int(os.environ.get("PREVIEW_PORT", "8790"))
     app, operate, forms, picks, run_id = (attack_range(tmp_path, monkeypatch, pick, port) if which == "range"
                                           else warehouse(lab, monkeypatch, pick, port))

@@ -63,6 +63,22 @@ def test_the_mode_the_budgets_and_the_lease():
     assert keys({"headless": False}) == [("headless", "analyzing")]
 
 
+def test_a_spent_day_says_when_it_frees_and_what_raises_it():
+    """FINAL-02 (D85): today's model budget, spent, stops every analysis until 00:00 UTC; the reason says so, with
+    the settings that raise it. One that isn't spent is no reason."""
+    today = {"day": "2026-12-07", "known": True, "calls": 100, "call_limit": 100, "tokens": 412_000,
+             "token_limit": 1_000_000, "spent": True, "frees_at": "2026-12-08T00:00:00+00:00"}
+    (day,) = readiness.blockers({"day_budget": today}, "shop")
+    assert (day.key, day.stops) == ("day_budget", "analyzing")
+    assert day.words == ("today's model budget is spent (100 of 100 calls, 412,000 of 1,000,000 tokens): flags are "
+                         "kept, and no model is called until 00:00 UTC")
+    assert day.fix == ("wait for 00:00 UTC, or raise model_calls_per_day or model_tokens_per_day in the [watch] table "
+                       "of its integrations.toml, then bounded-agent stop shop and bounded-agent start shop")
+    assert keys({"day_budget": {**today, "spent": False, "calls": 12}}) == []
+    (unread,) = readiness.blockers({"day_budget": {**today, "known": False, "calls": None, "tokens": None}}, "shop")
+    assert "can't be read" in unread.words and unread.fix == "bounded-agent check shop"
+
+
 def test_a_manifest_that_ships_is_pinned_by_a_pull_request_and_one_without_controls_only_recommends():
     (shipped,) = readiness.blockers({"pin_problem": "The portal manifest or its reference isn't pinned in manifests/"
                                                     "lock.json: Bounded Response observes only.", "shipped": True},

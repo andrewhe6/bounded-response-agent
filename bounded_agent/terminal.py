@@ -443,10 +443,12 @@ def stage_words(stage: str) -> str:
 
 def status(say: Callable[[str], None] = print, *, connect: Callable[[Attached], Agent | None] | None = None) -> int:
     """`bounded-agent status`: each attached system's name, whether its instance is enabled, disabled or not
-    running, its mode, how many requests wait, its dashboard link and the loop's stage."""
+    running, its mode, how many requests wait, its dashboard link and the loop's stage, and, while it runs, today's
+    model use against its daily budget (FINAL-02)."""
     from bounded_agent import consent_command
     from bounded_agent.hub import describe
     from product import consent
+    from product.model_calls import day_line
 
     records = systems.attached()
     if not records:
@@ -478,6 +480,9 @@ def status(say: Callable[[str], None] = print, *, connect: Callable[[Attached], 
             say(f"  {row['notice']}")
         for item in row.get("blockers") or []:  # USE-2: what keeps it from acting, and the one command that fixes it
             say(f"  not {item['stops']}: {item['words']}. Fix: {item['fix']}")
+        today = day_line(row.get("model_today"))  # FINAL-02: today's model use against the system's daily budget
+        if today:
+            say(f"  model {today}")
         timed = timing_line(row.get("timing"))
         if timed:
             say(f"  {timed}")

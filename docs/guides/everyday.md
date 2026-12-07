@@ -14,7 +14,7 @@ command that fixes it:
 | --- | --- | --- |
 | Its instance isn't running, or it is disabled, or its watch is off | watching | `bounded-agent start`, `enable`, `watch <system> on` |
 | The system doesn't answer, or refuses Bounded Response's identity (its tokens not mounted) | watching | The command that starts it with the override, as attach printed it |
-| No model, or the hourly cap reached | analyzing | `bounded-agent setup`; `bounded-agent usage <system>` says when the cap frees |
+| No model, the hourly cap reached, or today's model budget spent | analyzing | `bounded-agent setup`; `bounded-agent usage <system>` says when the cap frees; the day's frees at 00:00 UTC, or raise `model_calls_per_day` and `model_tokens_per_day` in the `[watch]` table, then restart the instance |
 | Analyses wait for an open dashboard (`analyze_headless` off) | analyzing, in the terminal | Set it in the `[watch]` table, then restart the instance |
 | The manifest not pinned, or edited since its review; no control token; no control declared | acting | `bounded-agent review <system>`; `bounded-agent identities <system>` |
 | Observe only; another instance holds the writer lease; an operation not reconciled yet; no store | acting | `bounded-agent mode <system> approval`; `bounded-agent list`; `bounded-agent follow <system>` |
@@ -53,9 +53,20 @@ target, is listed as refused, with why. Only a person adds one to the reviewed b
 The dashboard's *Trends*, the hub's view of each system (*The last 7 days*) and `bounded-agent trends <system>
 [--days N]` show, over days (USE-6): flags by rule and anomalies by series; how requests ended (ran automatically,
 approved, rejected, expired unanswered, a recommendation, denied by the Policy Gate); the average time from a flag to
-a proposal and from a request to its answer; the follow-ups' findings; and the model's calls and tokens. No daily
-model budget is set yet: each analysis has its own cap, and the hourly cap holds the watch. A rule whose flags are
-mostly marked expected is named, with its suggested exception in the Policy view.
+a proposal and from a request to its answer; the follow-ups' findings; and the model's calls and tokens, beside each
+system's daily model budget (100 calls and 1,000,000 tokens a UTC day by default, every agent's together; once spent,
+no model is called until 00:00 UTC). Each analysis also has its own cap, and the hourly cap holds the watch. A rule
+whose flags are mostly marked expected is named, with its suggested exception in the Policy view.
+
+## Model use today
+
+`bounded-agent status`, `bounded-agent usage <system>`, `bounded-agent check <system>` and the dashboard's *Model use*
+show today's model calls and tokens against the system's daily budget (`[watch] model_calls_per_day` and
+`model_tokens_per_day`). Once either is spent, no model is called until 00:00 UTC, whoever asks: the watch keeps its
+flags until they leave the window, *Analyze now* and a map are refused, a rejection is answered by the fixed order,
+and a follow-up is decided by the Detection agent's check alone. Detection, contain first, the controls in effect and
+your approvals go on. Each place says when it frees and which settings raise it; a raised setting applies once the
+instance starts again.
 
 The numbers come from each day's counts in the store, which trusted code adds to as things happen; RUN-1's pruning of
 old incidents, requests and decisions leaves them, for 400 days. They hold counts and times only: no secret, label or

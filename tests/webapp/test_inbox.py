@@ -309,6 +309,10 @@ def test_each_reason_for_no_rethink_is_said_as_it_is(s, monkeypatch):
     assert review.rethink_refusal(spent, report) == "its analysis has no model call left"
     assert review.rethink_refusal(None, report) == "its analysis has no model call left"
     assert review.rethink_refusal(budget, None) == "its analysis's report wasn't kept"
+    day = s.app.state.watch.day_budget  # FINAL-02: with today's model budget spent, the fixed order answers
+    day.known()
+    day.calls = day.call_limit
+    assert review.rethink_refusal(budget, report).startswith("today's model budget is spent (100 of 100 calls")
     review.paused = True
     assert review.rethink_refusal(budget, report) == "the instance is disabled"
 

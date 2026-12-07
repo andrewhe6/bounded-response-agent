@@ -75,9 +75,14 @@ It holds exactly one connector table, and two optional tables of the core.
 | `parallel_analyses` | How many analyses may run at once (SPEED-4): one more starts, in an incident of its own, for separate activity flagged while one runs; `1` keeps one at a time | 2 | 1–3 |
 | `analyze_headless` | Analyses with no dashboard open | `false`; `true` for an attached system | `true`, `false` |
 | `model_calls_per_hour` | The last hour's model calls (analyses, follow-ups, re-thinks) at which the watch starts no analysis or follow-up (D64) | 60 | 5–1000 |
+| `model_calls_per_day` | Today's model calls, every agent's, whoever asked, at which no model is called until 00:00 UTC (FINAL-02, D85) | 100 | 10–10000 |
+| `model_tokens_per_day` | Today's model tokens, the same way: a call that would pass it isn't made (FINAL-02, D85) | 1000000 | 100000–100000000 |
 
 `hourly_model_calls` is retired: an old file that still has it loads, with a warning, and the value is ignored;
-`model_calls_per_hour` is what bounds the watch now.
+`model_calls_per_hour` is what bounds the watch now. `model_calls_per_day` and `model_tokens_per_day` bound every model
+call of the system's day, the watch's and a person's ([decision 0002](../decisions/0002-autonomy-policy.md), its
+seventh amendment); `bounded-agent usage <system>`, `status`, `check` and the dashboard's *Model use* show today's use.
+A change takes effect when the instance starts again.
 
 ### `[detection]`
 

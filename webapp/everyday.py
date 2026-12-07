@@ -61,8 +61,11 @@ class Everyday(Stage):
         daily = self.store.daily(listed[0]) if self.store.available else None
         if daily is None:
             return {"available": False, "why": "The day's counts can't be read: the store is unavailable."}
+        settings = self.watch.settings
         return {"available": True, **trends.view(daily, today=today, days=days,
-                                                 hourly_cap=self.watch.settings.model_calls_per_hour)}
+                                                 hourly_cap=settings.model_calls_per_hour,
+                                                 day_budget=(settings.model_calls_per_day,
+                                                             settings.model_tokens_per_day))}
 
     async def trends_route(self, request: Request) -> Any:
         """`GET /api/trends?days=N` (1 to 90, 7 by default): what `bounded-agent trends` and the hub show."""

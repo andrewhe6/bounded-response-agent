@@ -111,15 +111,15 @@ technique's vetted description and countermeasures, and the list it may name; a 
 
 | What | Value |
 | --- | --- |
-| Model calls and tokens, per analysis | 8 calls and 150,000 tokens, with the Response agent |
+| Model calls and tokens | 8 calls and 150,000 tokens per analysis, with the Response agent; 100 and 1,000,000 per UTC day, every agent's together (`[watch] model_calls_per_day`, `model_tokens_per_day`) |
 | First call's reservation | 20,000 tokens; a call without usage data counts as 25,000 |
 | Output tokens per call | `max_output_tokens` in `overrides.toml`, 300–8,000 |
 | Rounds per agent in an automatic analysis | 2 |
 | Capture window | `[watch] window_minutes`: 60 minutes (5–60) |
 | Size limits | 64 KiB per tool result, 16 KiB per model reply |
 
-A spent budget stops the analysis (`budget_exhausted`) with no proposal, and never becomes something you
-can approve.
+A spent budget stops the analysis (`budget_exhausted`) with no proposal, and never becomes something you can
+approve. With the day's spent, no analysis starts until 00:00 UTC, whoever asks, and each place says so.
 
 ## What it never does
 

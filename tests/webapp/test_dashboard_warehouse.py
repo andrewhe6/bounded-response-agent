@@ -140,9 +140,12 @@ def test_the_audit_tab_filters_by_proposal_and_by_incident(review):
 def test_model_use_reports_the_analysis_the_last_hour_and_autonomy(review):
     browser, *_ = review
     data = browser.get("/api/model-use").json()
-    assert set(data) == {"last_hour", "analysis", "autonomy"}
+    assert set(data) == {"today", "last_hour", "analysis", "autonomy"}
     assert set(data["last_hour"]) == {"used", "window_minutes", "cap", "entries"}
     assert data["last_hour"]["cap"] == 60  # [watch] model_calls_per_hour (D64): the tab no longer says there is none
+    # FINAL-02: today's use against the system's daily budget; the analysis's one call counts
+    assert {key: data["today"][key] for key in ("calls", "call_limit", "token_limit", "spent", "known")} == {
+        "calls": 1, "call_limit": 100, "token_limit": 1_000_000, "spent": False, "known": True}
     assert data["analysis"]["investigation_rounds"] == 1 and data["autonomy"]["mode"] == "bounded_autonomy"
     assert data["autonomy"]["ledger"] == [] and "grant" not in json.dumps(data)
 
