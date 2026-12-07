@@ -6,9 +6,9 @@ current (else after a fresh Investigation), with the incident's rejected options
 reasons, as data) in its input; trusted code refuses a pick that repeats a rejected option, one more
 disruptive than the least disruptive one rejected (FIX-5, D65), or one as disruptive that doesn't say why,
 and the new proposal passes the policy gate like any other. At
-most two re-thinks per incident: after a third rejection Bounded Response stops proposing. Without a model, with the
-budget spent, or when the re-think fails, trusted code answers in a fixed order instead: the next
-less disruptive eligible response, then the same once more, then Bounded Response stops proposing.
+most two re-thinks per incident: after a third rejection Bounded Response stops proposing. Without a model, with its
+analysis's budget or today's spent (FINAL-02), or when the re-think fails, trusted code answers in a fixed order
+instead: the next less disruptive eligible response, then the same once more, then Bounded Response stops proposing.
 """
 
 from __future__ import annotations
@@ -392,7 +392,8 @@ class Review(Stage):
         return store.setdefault(incident, {"rejections": [], "rethinks": 0})
 
     def can_rethink(self) -> bool:
-        """A model is set up, the analysis's budget has a call left, and Investigation's report is held."""
+        """A model is set up, the analysis's budget has a call left, today's isn't spent, and Investigation's report
+        is held."""
         return self.rethink_refusal(self.app.state.analysis_budget, self.investigation_state.get("report")) is None
 
     def rethink_refusal(self, budget: Any, report: dict[str, Any] | None) -> str | None:
@@ -406,6 +407,8 @@ class Review(Stage):
             return "its analysis's report wasn't kept"
         if budget is None or budget.calls >= budget.call_limit:
             return "its analysis has no model call left"
+        if self.watch.day_budget.spent():  # FINAL-02 (D85): no model call until the day's budget frees
+            return self.watch.day_budget.words()
         return None
 
     def answer_rejection(self, proposal: dict[str, Any], reason: str | None = None) -> None:

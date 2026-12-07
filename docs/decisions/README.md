@@ -19,6 +19,7 @@ Each file keeps the words of its time. A task that would cross a decision stops 
 | [0013](0013-real-systems.md) | Real systems' safeguards: consent, earned authority and real data (D78), proposed |
 | [0014](0014-real-targets.md) | Real systems, target by target (D79), proposed |
 | [0015](0015-more-options.md) | More options: container-level controls, flow rate limits, choices that change nothing (D80 to D82), proposed |
+| [0016](0016-revision-17.md) | Revision 17: a publishable product (D83–D86) |
 
 D1–D13 have their full text in [revision 7's checklist][rev7-decisions].
 
@@ -205,5 +206,21 @@ Full text: [0015](0015-more-options.md).
 - **D82. Choices that change nothing.** *Proposed.* Amends D31 and D34: gather evidence, watch closer, wait with a
   deadline and escalate are options of the comparison that change nothing in the system, run on the pick within the
   pinned policy's `observe_limits`, and need no gate or grant.
+
+## Revision 17 (2026-12-07)
+
+Full text: [0016](0016-revision-17.md).
+
+- **D83. A publishable product.** Amends D57 and D68: the open work only, as FINAL-01 to FINAL-15 in priority order
+  in three tiers, for a small team that self-hosts its apps; nothing that runs for more than a day; campaigns,
+  grading and steady picks retired.
+- **D84. Real systems, offered as experimental.** Amends D58 and D79: what REAL built stays, said to be experimental,
+  with one drill on a copy; the other targets' drills and live checks leave the list, and the boundaries hold as
+  written.
+- **D85. The checked model, a local one, and a daily budget.** Amends decision 0002: no new client; `gpt-6-luna` by
+  default once OpenAI's own API is shown to serve it; a local server through the gateway choice; a daily budget per
+  system instead of the month cap.
+- **D86. Version 6.0.0, then public.** Amends D61: `v6.0.0` checked on Windows and Linux, macOS said to be untested;
+  someone outside the team installs it while the repositories are private; public when Person A chooses, after it.
 
 [rev7-decisions]: https://github.com/andrewhe6/bounded-response-agent/blob/053760a535d6e67d204eb9e0458b2e7701b3d830/CHECKLIST.md#decisions-already-made-2026-11-09

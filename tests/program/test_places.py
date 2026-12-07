@@ -63,6 +63,11 @@ def test_the_terminal_shows_what_the_page_shows(s):
     said.clear()
     terminal_views.details("signin", say=said.append, agent=agent)
     assert said[0].endswith("disable_account -> dana") and any("(proposed)" in line for line in said)
+    said.clear()
+    terminal_views.usage("signin", say=said.append, agent=agent)  # FINAL-02: today's use, as the page's Today card
+    today = s.browser.get("/api/model-use").json()["today"]
+    assert said[0] == (f"today (UTC): {today['calls']} of 100 calls and {today['tokens']:,} of 1,000,000 tokens")
+    assert today["calls"] >= 1 and said[1].startswith("this analysis: ")
 
 
 @pytest.fixture

@@ -110,14 +110,14 @@ Denied and failed outcomes are a control's own effect and are never judged.
 | `[watch] undo_quiet_seconds` | 30 | 10–600 |
 | `[watch] analyze_headless` | off from a clone, on for an attached system | on or off |
 | `[watch] window_minutes` | 60: what an analysis compares | 5–60 |
-| `[watch] model_calls_per_hour` | 60: what the watch's analyses and follow-ups may start within | 5–1000 |
+| `[watch] model_calls_per_hour`; `model_calls_per_day`, `model_tokens_per_day` | 60: what the watch's analyses and follow-ups may start within; 100 and 1,000,000: every agent's calls and tokens in a UTC day | 5–1000; 10–10000, 100000–100000000 |
 | `[detection] warmup_seconds` | 120, and at least 6 scans | 30–3600 |
 | `[detection] spike_sigma` | 4.0 | 2–10 |
 | `[detection] spike_ratio` | 3.0 | 1.5–20 |
 
 A refused analysis is retried every 30 seconds, and one that failed as
-[Investigation](investigation.md#when-an-analysis-fails) says. Flags wait while the last hour's model calls are at
-`model_calls_per_hour`, and the status says so. The detector keeps at most 512 series and 40 recent anomalies.
+[Investigation](investigation.md#when-an-analysis-fails) says. Flags wait while the hourly or daily model budget is
+spent, and the status says so. The detector keeps at most 512 series and 40 recent anomalies.
 
 ## What it never does
 

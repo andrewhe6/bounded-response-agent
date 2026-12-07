@@ -96,10 +96,12 @@ def parser() -> argparse.ArgumentParser:
                                                          "system, and run one instance per system.")
     commands = top.add_subparsers(dest="command", required=True, metavar="COMMAND")
     setting_up = commands.add_parser("setup", help="create the private folder and check this computer")
-    setting_up.add_argument("--base-url", help="the model gateway's base URL (asked when missing)")
+    setting_up.add_argument("--base-url", help="the base URL of the model's gateway or local server (asked when "
+                                               "missing)")
     setting_up.add_argument("--model", help="the model name (asked when missing)")
     setting_up.add_argument("--key-file", type=Path,
-                            help="copy the model key from this file instead of asking for it (never printed)")
+                            help="copy the model key from this file instead of asking for it (never printed); a "
+                                 "local server that needs no key takes none")
     setting_up.add_argument("--no-model", action="store_true",
                             help="no model for now: Bounded Response watches and flags but analyzes nothing")
     setting_up.add_argument("--offer-attach", action="store_true",

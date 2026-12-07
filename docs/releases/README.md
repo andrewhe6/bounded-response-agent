@@ -27,7 +27,8 @@ with its ticks and evidence links, is in the checklist it merged with.
 Revision 15 (D56–D67) named its tasks by area. Each area below is built as far as its tasks are listed; [revision
 15's last checklist][rev15] has them with their ticks and evidence links, and the open ones moved as revision 16 says
 [below](#where-the-old-task-ids-went). Revision 16's done tasks (D68–D76) are in [its checklist before they were
-taken off][rev16], with their ticks and evidence links.
+taken off][rev16], with their ticks and evidence links, and the ones it finished after them (TRUST, REAL-1 and OPT;
+D77–D82) are in [its last checklist][rev16-last], which revision 17 replaced (D83).
 
 | Area | What it built | Agent pull request | Lab pull request and releases | Record |
 | --- | --- | --- | --- | --- |
@@ -35,18 +36,18 @@ taken off][rev16], with their ticks and evidence links.
 | LIVE. The live milestone | LIVE-1 to LIVE-9 and LIVE-11: every live check the built sections had left, on `v5.0.0`, and the range's presenter's script | #29 (`0bfe241`) | None | [LIVE-milestone.md](LIVE-milestone.md) |
 | FIX. Gaps the live runs found | FIX-1, FIX-2 and FIX-5 to FIX-12 (D63–D65): counters on a sparse system, only its own writes left out of the scan after them, a re-think never heavier, attach's target fields, one analysis for one activity, attach again, requests that close with their incident, refusals that say why, controls through a program, an undo checked on its own | #30 (`42ebeff`) | None | [FIX-checks.md](FIX-checks.md) |
 | SKILL. Skills | SKILL-1 to SKILL-6 (D66): reviewed skill files pinned by digest, a structured report and proposal, the Mapper agent's skill, playbooks by tactic, measured live | #31 (`fc9ae12`) | None | [SKILL-skills.md](SKILL-skills.md) |
-| EASE. A first run in one sitting | EASE-1 to EASE-4, EASE-6 to EASE-8 and USE-1 (D67): setup and the review ask less, one yes to attach, attach ends in the review, an adapter in one confirmation, controls from `adapter.json`, and `bounded-agent demo` | #32 (`e9c801b`) | #16 (`43985b3`): the warehouse adapter's label, tagged by SHIP-7 | None yet: its live check is LIVE-12 |
+| EASE. A first run in one sitting | EASE-1 to EASE-4, EASE-6 to EASE-8 and USE-1 (D67): setup and the review ask less, one yes to attach, attach ends in the review, an adapter in one confirmation, controls from `adapter.json`, and `bounded-agent demo` | #32 (`e9c801b`) | #16 (`43985b3`): the warehouse adapter's label, released in `warehouse-v3.4.0` (3.3.1 never tagged) | None yet: its live check is FINAL-12 |
 | DEMO. The 10-minute demo | No checklist task: `demo.py up --fresh`, the fixes four live rehearsals found, and an approval that waits for a running analysis goes before the next one | #33 (`6111074`), #34 (`ff1bacd`) | None | [DEMO-rehearsal.md](DEMO-rehearsal.md) |
 | CODE. Checks that find mistakes first | CODE-1 to CODE-5: types, branch coverage of the deciding code, the suite on Linux, and the largest modules split | #35 (`b74ae3d`) | None | [CODE-health.md](CODE-health.md) |
 | SPEED. Faster detection, analysis and response | SPEED-1 to SPEED-6 (D72, D73): stage times, agent contract 1.4.0's waiting read, evidence in the first request, requests that cache, the Response agent's input ready early, a correction for a broken field, an approval at the next boundary and analyses side by side, contain first, measured live | #37 (`c0072ee`) | #17 (`62ff785`): `portal-v1.2.0`, `signin-v1.2.0`, `range-v1.1.0`, `warehouse-v3.4.0` | [SPEED-timing.md](SPEED-timing.md) |
 | DASH. A dashboard that shows its work | DASH-1 to DASH-12 (D69–D71): browser checks, the agents' steps, decide once the Response agent is done, Your turn on a cleaner page, states and keys and accessibility, every action in both places, attach and review from the hub, a policy editor that only drafts; DASH-9, measured live; DASH-10, a sidebar for the dashboard and the hub; DASH-11, answers taken at once; DASH-12, a console that shows every incident, and History | #37 (`c0072ee`), #38 (`c0ccd3b`) | None | [DASH-dashboard.md](DASH-dashboard.md) |
-| RUN. Weeks unattended, and an answer to every fault | RUN-1, RUN-2 and RUN-4 to RUN-6: bounded storage, upgrades that keep everything, and a tested answer to a system, a computer and a model that misbehave | #39 (`c8833fe`) | None | None yet: RUN-3's week is its record |
+| RUN. Weeks unattended, and an answer to every fault | RUN-1, RUN-2 and RUN-4 to RUN-6: bounded storage, upgrades that keep everything, and a tested answer to a system, a computer and a model that misbehave | #39 (`c8833fe`) | None | None yet: RUN-3's night, FINAL-09, is its record |
 | FIX. The gaps that were left | FIX-3, FIX-4 and FIX-13 to FIX-18 (D75): a drafted comparison, targeted controls through an adapter, flags that join a waiting request, a rejection while another stage runs, its own control events left out, activity beside a waiting undo, one owner for an undo's proposal, and the map's labels | #40 (`6d73dc7`) | None | [FIX-gaps.md](FIX-gaps.md) |
 | USE. Everyday use | USE-2 to USE-6 (D76): why an instance isn't acting, incident reports, recipes for well-known apps, flags marked expected, and trends | #41 (`7a9a719`) | None | [USE-everyday.md](USE-everyday.md) |
-| TRUST. Operators, and releases you can check | TRUST-1 to TRUST-3 (D77): operators with roles, signed in on every dashboard and the hub and named in every record; a bill of materials from the lock, an audit that holds a release for a fixable vulnerability, and releases signed with Person A's key, checked by the installers before they install (key `ed25519:916bdb6a5e6fdc2a`) | #42 | None | [TRUST-checks.md](TRUST-checks.md) |
-| REAL. The safeguards for real systems | **Untested on a real system** (offline suite only). REAL-1 (D78): attach asks whether a system's data is synthetic or real and records a real system's owner's consent, signed; a real system observes for seven days, then needs approval for the actions its owner agreed to, and runs a kind automatically only after its own opt-in, under stricter limits; its evidence reaches a hosted model aliased and redacted; the safety boundaries rewritten | #43 | None | [REAL-safeguards.md](REAL-safeguards.md) |
-| REAL. Real systems, target by target | **Untested on a real system** (offline suite only). REAL-2 to REAL-6 (D79): a drill on a synthetic copy before a real system's review, a control a system dropped named and never resent, a host helper (one nftables set), the instance on a remote host behind a tunnel, and a Kubernetes helper (a NetworkPolicy and a scale to zero); built and tested offline, the drills and live checks open | #44 | None | [REAL-targets.md](REAL-targets.md) |
-| OPT. More options | OPT-1 to OPT-7 (D74, D80–D82): option kinds and the core's choices that change nothing (gather evidence, watch closer, wait, escalate); the narrowest scope first; container-level controls; more lab controls, flow rate limits that may run automatically, and changes with no undo (agent contract 1.5.0) | #45 | #18 (`7032ba1`), #19 (`d23e786`): `warehouse-v3.5.0`, `portal-v1.3.0`, `signin-v1.3.0`, `signin-v1.3.1`, `range-v1.2.0`, `range-v1.2.1` | [OPT-options.md](OPT-options.md) |
+| TRUST. Operators, and releases you can check | TRUST-1 to TRUST-3 (D77): operators with roles, signed in on every dashboard and the hub and named in every record; a bill of materials from the lock, an audit that holds a release for a fixable vulnerability, and releases signed with Person A's key, checked by the installers before they install (key `ed25519:916bdb6a5e6fdc2a`) | #42 (`de35575`) | None | [TRUST-checks.md](TRUST-checks.md) |
+| REAL. The safeguards for real systems | **Untested on a real system** (offline suite only). REAL-1 (D78): attach asks whether a system's data is synthetic or real and records a real system's owner's consent, signed; a real system observes for seven days, then needs approval for the actions its owner agreed to, and runs a kind automatically only after its own opt-in, under stricter limits; its evidence reaches a hosted model aliased and redacted; the safety boundaries rewritten | #43 (`32c6a21`) | None | [REAL-safeguards.md](REAL-safeguards.md) |
+| REAL. Real systems, target by target | **Untested on a real system** (offline suite only). REAL-2 to REAL-6 (D79): a drill on a synthetic copy before a real system's review, a control a system dropped named and never resent, a host helper (one nftables set), the instance on a remote host behind a tunnel, and a Kubernetes helper (a NetworkPolicy and a scale to zero); built and tested offline; one drill is FINAL-10, and the rest are retired, the targets offered as experimental (D84) | #44 (`12dd352`) | None | [REAL-targets.md](REAL-targets.md) |
+| OPT. More options | OPT-1 to OPT-7 (D74, D80–D82): option kinds and the core's choices that change nothing (gather evidence, watch closer, wait, escalate); the narrowest scope first; container-level controls; more lab controls, flow rate limits that may run automatically, and changes with no undo (agent contract 1.5.0) | #45 (`b99f291`) | #18 (`7032ba1`), #19 (`d23e786`): `warehouse-v3.5.0`, `portal-v1.3.0`, `signin-v1.3.0`, `signin-v1.3.1`, `range-v1.2.0`, `range-v1.2.1` | [OPT-options.md](OPT-options.md) |
 
 ## Releases
 
@@ -61,6 +62,28 @@ taken off][rev16], with their ticks and evidence links.
 Nothing is published to a registry (D24). The lab's releases are listed in its repository, one changelog per app.
 
 ## Where the old task IDs went
+
+Revision 17 (D83) kept only what a publishable product needs and nothing that runs for more than a day, and named
+the open work FINAL-01 to FINAL-15, in priority order. [Revision 16's last checklist][rev16-last] has the old tasks as
+they were written.
+
+| Old ID | New ID |
+| --- | --- |
+| MODEL-1, MODEL-3 (three clients, and which models are good enough) | FINAL-01: the checked model by default, and a local server through the gateway choice; no new client (D85) |
+| MODEL-2 | FINAL-02, the daily budget; the choice of model is FINAL-01's |
+| OUT-1, OUT-2, OUT-3 | FINAL-03 (a webhook, email and the desktop), FINAL-04, FINAL-06 |
+| RUN-3 (24 hours, then a week) | FINAL-09, a night of at most 12 hours |
+| REAL-2 (live on an owner's app) | FINAL-10, one drill on a copy |
+| REAL-3 to REAL-6 (their drills and live checks) | Retired: real systems are offered as experimental (FINAL-07, D84) |
+| LIVE-10 | Closed on the offline tests |
+| LIVE-12 | FINAL-12, with an upgrade over `v5.0.0` and Linux |
+| LIVE-13 | Retired |
+| SHIP-5 (the repositories public) | Off the list: Person A's step after `v6.0.0` (D86) |
+| SHIP-6 | FINAL-15 |
+| SHIP-7 (`warehouse-v3.3.1`'s tag) | Closed: `warehouse-v3.4.0` and later carry the label |
+| SHIP-8 | FINAL-14, `v6.0.0` |
+| CAMP-1 to CAMP-5, GRADE-1 to GRADE-6 | Retired (D83) |
+| New in revision 17 | FINAL-05, FINAL-07, FINAL-08, FINAL-11, FINAL-13 |
 
 Revision 16 (D68) took the done tasks off the checklist (the areas above list them) and merged areas: a task that
 moved to another area took that area's next number. [Revision 15's last checklist][rev15] has the old tasks as they
@@ -133,5 +156,6 @@ it][warehouse-v1]) and the orders platform's revision 3 draft ([at the same comm
 [rev14]: https://github.com/andrewhe6/bounded-response-agent/blob/d6e07a28157fa9be9e29ba18003ec03387ea7878/CHECKLIST.md
 [rev15]: https://github.com/andrewhe6/bounded-response-agent/blob/b74ae3de4034555f140cf1765f1b2cd47aa19d94/CHECKLIST.md
 [rev16]: https://github.com/andrewhe6/bounded-response-agent/blob/7a9a719a4a3e5eff78bdd7993074d8aabff85f24/CHECKLIST.md
+[rev16-last]: https://github.com/andrewhe6/bounded-response-agent/blob/b99f2918de4ad8b8e35e23c0373a881121458cfc/CHECKLIST.md
 [warehouse-v1]: https://github.com/andrewhe6/bounded-response-agent/tree/d6e07a28157fa9be9e29ba18003ec03387ea7878/docs/contracts/warehouse-v1
 [orders-v1]: https://github.com/andrewhe6/bounded-response-agent/tree/d6e07a28157fa9be9e29ba18003ec03387ea7878/docs/contracts/orders-v1

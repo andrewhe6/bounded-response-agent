@@ -54,9 +54,11 @@ flowchart LR
 
 One sitting. For a system that says how it attaches, four answers, and Enter takes the default of each:
 
-1. **Which model?** OpenAI with `gpt-4.1-nano`; another OpenAI-compatible gateway; or none for now (it watches
-   and flags, but analyzes nothing).
-2. **The key**, pasted and never shown, or a yes to the `OPENAI_API_KEY` your shell has.
+1. **Which model?** OpenAI with `gpt-4.1-nano`; another OpenAI-compatible gateway, or a local server that keeps the
+   evidence on this computer; or none for now (it watches and flags, but analyzes nothing).
+   [Choosing a model](docs/guides/install.md#choosing-a-model) says what each choice sends where.
+2. **The key**, pasted and never shown, or a yes to the `OPENAI_API_KEY` your shell has. A local server needs none
+   unless you say so.
 3. **Attach?** One yes attaches the running projects that say how they attach (with none, you pick one). An
    app that serves no contract is proposed an adapter, which you confirm once.
 4. **Let Bounded Response act?** The review's one question, after the targets it never acts on and the
@@ -74,7 +76,7 @@ is on the right.
 ```
 Which model should Bounded Response use for its analyses?
   1. openai: OpenAI's API (https://api.openai.com/v1): you need an OpenAI API key
-  2. gateway: another OpenAI-compatible gateway that serves the Responses API: you give its URL
+  2. gateway: another OpenAI-compatible gateway that serves the Responses API, or a local server on this computer that does: you give its URL
   3. none: none for now: Bounded Response watches and flags but analyzes nothing; run setup again to add one
 Choose 1-3 [openai]:                                                                   ← Enter
 The model's API key (not shown):                                                       ← paste it
@@ -216,8 +218,10 @@ never proof, and a plan it works out waits for your approval
   `~/.bounded-response-conf`. With a hosted model, each analysis sends the provider the system's events (client
   addresses, account and document names among them), its reviewed baseline and map, and the comparison; your
   tokens, grants, store and journals never leave. `aliases = true` in `overrides.toml` sends aliases instead of
-  those names, and a local OpenAI-compatible server sends nothing anywhere
+  those names, and a local server that runs the model sends nothing off this computer
   ([what the model sees](docs/reference/model-inputs.md)).
+- The model you choose changes how well the evidence is weighed, never what may run: another model may propose a
+  worse option, and the Policy Gate's limits hold whatever it says.
 
 [Modes and safety](docs/parts/modes-and-safety.md) and the [threat model](docs/reference/threat-model.md)
 say more.

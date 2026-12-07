@@ -108,11 +108,16 @@ def audit(system: str, say: Say = print, *, agent: Agent | None = None) -> int:
 
 
 def usage(system: str, say: Say = print, *, agent: Agent | None = None) -> int:
-    """`usage <system>`: the model use the Model use tab shows: this analysis, the last hour, automatic actions."""
+    """`usage <system>`: the model use the Model use tab shows: today's against the system's daily budget, this
+    analysis, the last hour, automatic actions."""
+    from product.model_calls import day_line
     agent = _agent(system, say, agent)
     data = _read(agent, "/api/model-use", say) if agent else None
     if data is None:
         return 1
+    today = day_line(data.get("today"))  # FINAL-02
+    if today:
+        say(today)
     analysis = data.get("analysis") or {}
     used = analysis.get("usage")
     say(f"this analysis: {used['calls']} of {used['call_limit']} calls, {used['tokens']} of {used['token_limit']} tokens"

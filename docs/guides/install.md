@@ -12,7 +12,7 @@ whose owners agreed. Never attach it to a real system, account, firewall or host
 | What | Why | Check that it works |
 | --- | --- | --- |
 | Docker Desktop (or Docker Engine with Compose v2), running | The systems you attach run in it | `docker compose version` prints `Docker Compose version v2...` or later |
-| A model's API key, from OpenAI or another OpenAI-compatible gateway that serves the Responses API (optional) | The Mapper, Investigation and Response agents call the model | You have the key and, for another gateway, its base URL, such as `https://gateway.example/v1` |
+| A model (optional): an API key from OpenAI or another OpenAI-compatible gateway that serves the Responses API, or a local server on this computer that serves it | The Mapper, Investigation and Response agents call the model ([choosing one](#choosing-a-model)) | You have the key and, for another gateway, its base URL, such as `https://gateway.example/v1`; a local server answers at its own, such as `http://127.0.0.1:1234/v1` |
 
 Without a model, Bounded Response watches and flags, but analyzes nothing. You don't need Python or
 pipx: the installer brings [uv](https://docs.astral.sh/uv/), and uv brings Python 3.14.
@@ -146,31 +146,69 @@ It creates the private folder outside every repository. Then it asks which model
 
 1. **openai** (Enter takes it): OpenAI's API, with `gpt-4.1-nano` (`--model` names another). You paste the
    API key, or, when `OPENAI_API_KEY` is set in your shell, answer yes to use it.
-2. **gateway**: another OpenAI-compatible gateway that serves the Responses API. You give its base
-   URL (HTTPS unless it is on `127.0.0.1`), the model name and the key.
+2. **gateway**: another OpenAI-compatible gateway that serves the Responses API, or a local server on this computer
+   that does. You give its base URL (HTTPS unless it is on `127.0.0.1` or `localhost`) and the model name. A gateway
+   needs its key; a local server is asked for one only when you say it needs one.
 3. **none**: no model for now. Run `bounded-agent setup` again to add one.
 
 **What a model sees.** With a hosted model, each analysis sends its provider the system's events (client addresses,
 account and document names among them), the system's reviewed baseline and map, and Bounded Response's comparison of
 the options. The key only authenticates the request; your tokens, grants, store and journals never leave this
-computer. `aliases = true` in `overrides.toml` sends stable aliases instead of those names, and a gateway on this
-computer (`127.0.0.1`) sends nothing anywhere. [What the model sees](../reference/model-inputs.md) lists every field.
+computer. `aliases = true` in `overrides.toml` sends stable aliases instead of those names, and a local server sends
+nothing off this computer unless it sends it on. [What the model sees](../reference/model-inputs.md) lists every field.
 
 Setup takes the key without showing it, and never prints it. Then it makes the key that signs your
 reviews, and checks this computer, printing only the checks that warn or fail. **Success looks like**
 `5 check(s) passed.` (with no model, a `[WARN]` and 3) and `Setup OK.`
 
 Run again, setup keeps every file that exists. To change your model, edit or remove
-`overrides.toml` in the private folder and run setup again.
+`overrides.toml` in the private folder and run setup again; remove the key file too when the new choice takes another
+key, or none, since a kept key is sent to whichever URL `overrides.toml` names.
 
 For a script, give the answers as options: `bounded-agent setup --base-url <url> --model <name>
 --key-file <a file holding the key>`, or `bounded-agent setup --no-model`. A script uses `OPENAI_API_KEY`
-only when its answers file says `"api_key_env": true`.
+only when its answers file says `"api_key_env": true`. For a local server that needs no key, leave out `--key-file`.
 
 On a first install, setup then names the running projects and, after one yes, goes on into
 [attach](attach.md) and its review: the whole first run in one sitting, as the
 [README](../../README.md#the-first-run-as-it-appears) shows it. Otherwise, next:
 [attach a system](attach.md).
+
+### Choosing a model
+
+| Choice | Where an analysis's input goes | What you need |
+| --- | --- | --- |
+| **openai** | OpenAI's API | An OpenAI API key. Setup's model is `gpt-4.1-nano`; `--model` names another |
+| **gateway**, off this computer | That gateway, over HTTPS, and whichever provider it sends it on to | Its base URL, the model's name and its key |
+| **gateway**, a local server | That server alone: nothing leaves this computer, unless the server sends it on (a proxy does) | A server that runs the model and serves the Responses API, the model's name as the server lists it, and a key only if it needs one |
+| **none** | Nowhere: nothing is analyzed | Nothing. Bounded Response watches, detects and flags |
+
+**A local server.** A server on this computer that serves the Responses API, such as LM Studio or vLLM, can stand in
+for a provider. Load the model and serve it on `127.0.0.1`, on a port outside 8000–8199, which the dashboards and the
+hub use (vLLM's own default is 8000). Then run `bounded-agent setup`, choose **gateway**, give its base URL, such as
+`http://127.0.0.1:1234/v1`, and the model's name as the server lists it (`GET /v1/models`), and press Enter when it
+asks whether the server needs a key: the key file then holds a placeholder, which the server ignores. An instance
+attached with `--container` can't reach it, because there `127.0.0.1` is the container itself.
+
+**What the server must do.** Each model call is a `POST` to `<base URL>/responses`. The server must:
+
+- keep its reply to the strict JSON schema the call names (`text.format` of type `json_schema`, with `strict: true`);
+- serve a correction round, which names the reply before it (`previous_response_id`);
+- take the Mapper agent's one function tool (`strict: true`);
+- answer within 90 seconds;
+- say how many tokens it used (`usage`). A reply that doesn't counts 25,000 tokens against the analysis's model
+  budget and the [day's](../reference/settings.md#watch).
+
+A server that serves only Chat Completions (`/v1/chat/completions`), or that can't keep a reply to the strict JSON
+schema, is **unsupported**: Bounded Response has no other client. Its replies are refused as malformed, so no analysis
+finishes ([when an analysis fails](../parts/investigation.md#when-an-analysis-fails)).
+
+**Another model, other answers.** The model weighs the evidence and proposes; it decides nothing.
+[The scorecard](../evaluation/scorecard.md) records how the models it ran on decided. Another model may weigh the
+evidence worse, and propose a more disruptive option, one that fits less, or none. What may run holds whatever it
+says: trusted code checks every citation and every pick, the Policy Gate takes each option's tier from the pinned
+policy, nothing runs without a grant, and an automatic action runs only within the pinned limits. From a clone,
+`dev/scorecard.py --live --cap N` runs the scorecard's rows on the model your settings name, with at most N calls.
 
 ## Where the files are
 

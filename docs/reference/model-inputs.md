@@ -2,12 +2,28 @@
 
 Three agents call a model: the Investigation agent, the Response agent and the Mapper agent. Each call goes to the
 provider your settings name (`overrides.toml`'s base URL): with a hosted model, what this page lists leaves your
-computer. With a local OpenAI-compatible server, nothing does. `tests/core/test_model_inputs.py` compares this page
-with what the agents actually send, so the two can't drift.
+computer. With a local OpenAI-compatible server, nothing does ([where it goes](#where-it-goes)).
+`tests/core/test_model_inputs.py` compares this page with what the agents actually send, so the two can't drift.
 
 Every request has two parts: the **instructions** (the system's reviewed instructions from its manifest, then
 Bounded Response's own [skills](#the-skills-each-call-reads) for that agent) and one **input**, a JSON document with
 the fields below. A correction round says what was wrong with the reply before it.
+
+## Where it goes
+
+Setup asks which model to use ([choosing a model](../guides/install.md#choosing-a-model)). What this page lists goes:
+
+| `overrides.toml`'s base URL | Where it goes |
+| --- | --- |
+| OpenAI's API, `https://api.openai.com/v1` | OpenAI |
+| Another gateway, off this computer | That gateway, over HTTPS, and whichever provider it sends it on to |
+| A local server, on `127.0.0.1` or `localhost` | That server alone: nothing leaves this computer, unless the server sends it on (a proxy does) |
+| No `overrides.toml`: no model | Nowhere: nothing is analyzed |
+
+Whichever model reads it, its reply is a claim. Another model may weigh the same input worse and propose a worse
+option, or none, but what may run doesn't change: trusted code checks every citation and every pick, and the Policy
+Gate's limits hold whatever the reply says. A server that can't keep a reply to the strict JSON schema each call
+names is unsupported, and its replies are refused.
 
 ## The skills each call reads
 

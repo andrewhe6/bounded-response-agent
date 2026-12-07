@@ -102,6 +102,27 @@ def test_a_bad_key_file_fails_without_echoing_it(setup, capsys):
     assert KEY not in output and "two words" not in output
 
 
+def test_a_local_servers_placeholder_passes_only_beside_a_local_server(setup, capsys):
+    """FINAL-01: for a local server that needs no key, setup writes a placeholder in the key file. The check says
+    so, and fails it beside a base URL off this computer, where a key is needed."""
+    from bounded_agent.firstrun import NO_KEY
+
+    checker, conf, _, _ = setup
+    (conf / "llm_gateway_key.txt").write_text(NO_KEY + "\n", encoding="utf-8")
+    remote = checker.check_model_settings()  # the fixture's gateway is https://gateway.example.test/v1
+    assert [(item.status, item.name) for item in remote] == [("OK", "Model settings"), ("FAIL", "API key")]
+    assert "isn't on this computer" in remote[1].detail and "Put the gateway key" in remote[1].fix
+    overrides = conf / "overrides.toml"
+    overrides.write_text(overrides.read_text(encoding="utf-8").replace("https://gateway.example.test/v1",
+                                                                       "http://127.0.0.1:1234/v1"), encoding="utf-8")
+    local = checker.check_model_settings()
+    assert [(item.status, item.name) for item in local] == [("OK", "Model settings"), ("OK", "API key")]
+    assert "on a local server on this computer" in local[0].detail and "needs none" in local[1].detail
+    (conf / "llm_gateway_key.txt").write_text(KEY + "\n", encoding="utf-8")  # a local server that needs a key
+    assert checker.check_model_settings()[1].detail == "llm_gateway_key.txt holds one key (not shown)"
+    assert KEY not in capsys.readouterr().out
+
+
 def test_a_lab_without_a_run_is_a_warning_and_a_down_lab_fails(setup, capsys, monkeypatch):
     checker, _, reads, _ = setup
     reads.ready.update(run_id=None, peers=dict.fromkeys(LAB_PEERS))
@@ -154,14 +175,17 @@ def test_the_watch_limits_are_checked_and_shown(setup, capsys):
     checker, conf, _, _ = setup
     path = conf / "integrations.toml"
     assert checker.main(["--no-lab"]) == 0
+    # FINAL-02: the model budgets it keeps, the watch's hourly cap and every agent's for the UTC day
     assert ("[ OK ] Watch settings: scan every 2 s; undo proposed after 30 quiet s; analyses wait for an open "
-            "dashboard") in capsys.readouterr().out
+            "dashboard; model calls: 60 an hour for the watch, and 100 calls and 1,000,000 tokens a UTC day for every "
+            "agent") in capsys.readouterr().out
     # The retired hourly cap is ignored, with a hint to remove it.
-    path.write_text(path.read_text(encoding="utf-8") + "[watch]\nhourly_model_calls = 2\nanalyze_headless = true\n",
-                    encoding="utf-8")
+    path.write_text(path.read_text(encoding="utf-8") + "[watch]\nhourly_model_calls = 2\nanalyze_headless = true\n"
+                    "model_calls_per_day = 40\nmodel_tokens_per_day = 250000\n", encoding="utf-8")
     assert checker.main(["--no-lab"]) == 0
     assert ("[WARN] Watch settings: scan every 2 s; undo proposed after 30 quiet s; analyzes with no dashboard "
-            "open (analyze_headless); [watch] hourly_model_calls is no longer used") in capsys.readouterr().out
+            "open (analyze_headless); model calls: 60 an hour for the watch, and 40 calls and 250,000 tokens a UTC day "
+            "for every agent; [watch] hourly_model_calls is no longer used") in capsys.readouterr().out
     path.write_text(path.read_text(encoding="utf-8").replace("hourly_model_calls = 2", "scan_seconds = 99"),
                     encoding="utf-8")
     assert checker.main(["--no-lab"]) == 1

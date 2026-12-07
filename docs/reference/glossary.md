@@ -93,6 +93,7 @@ An instance runs one loop. Each part of it is a **stage**.
 | Term | Meaning |
 | --- | --- |
 | **analysis** | One pass of the Investigation and Response agents over one capture. |
+| **model budget** | The model calls and tokens that may be spent: an analysis's own (8 calls, 150,000 tokens), a mapping's, the watch's hourly cap, and a system's **daily model budget**, every agent's in a UTC day, whoever asked (`model_calls_per_day`, `model_tokens_per_day`). Once the day's is spent, no model is called until 00:00 UTC. |
 | **capture** | The frozen set of reads an analysis uses, named by a digest. |
 | **evidence** | What a capture holds and an agent cites: events, counters and records. |
 | **window** | The part of a run an analysis looks at: the last 60 minutes, or fewer (`window_minutes`). A **long run** is older than its window, or longer than its system's log. |

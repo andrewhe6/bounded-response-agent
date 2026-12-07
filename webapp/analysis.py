@@ -170,7 +170,9 @@ class Analysis(Stage):
             self.response_state["message"] = "Analysis stopped at Investigation. See its status."
             if following is not None:  # Q27b: Detection's check alone decides, and says so
                 self.watch.follow_up_failed(self.investigation_state)  # Z1b: the flags it covered wait again
-                await self.decide_follow_up(following, None, "the analysis's model budget was spent"
+                spent = self.app.state.analysis_budget  # FINAL-02: its own budget, or the system's for the day
+                await self.decide_follow_up(following, None, (spent.spent_words() if spent is not None else
+                                                              "the analysis's model budget was spent")
                                             if self.investigation_state["status"] == "budget_exhausted"
                                             else f"the Investigation agent ended {self.investigation_state['status']}")
                 self.time_follow_up(began)
@@ -429,6 +431,9 @@ class Analysis(Stage):
             return JSONResponse({"error": "Wait for the Response agent to finish before running Investigation again."}, status_code=409)
         if self.executor_state["status"] == "running" or self.rollback_state["status"] == "running":
             return JSONResponse({"error": "Wait for the Execution agent to finish before running Investigation again."}, status_code=409)
+        if self.watch.day_budget.spent():  # FINAL-02 (D85): no model call until the day's budget frees
+            why = self.watch.day_budget.words()
+            return JSONResponse({"error": f"{why[0].upper()}{why[1:]}."}, status_code=409)
         return None
 
     async def prepare_investigation(self, request: Request) -> Any:
@@ -487,10 +492,11 @@ class Analysis(Stage):
                                    "retryable": False,
                                    "trace": [], "report": None, "api_rounds": 0,
                                    "model_tool_calls": 0, "model": settings.model})
-        # An analysis shares one model budget between Investigation and Response (decision 0002, P2.4d); an
-        # automatic one also gets a tight round cap per stage. The Response task inherits both,
-        # because tasks copy the context they start in.
-        self.app.state.analysis_budget = investigation.RunBudget(on_spend=self.count_model_use)
+        # An analysis shares one model budget between Investigation and Response (decision 0002, P2.4d), each call
+        # also reserved against the system's budget for the day (FINAL-02); an automatic one also gets a tight round
+        # cap per stage. The Response task inherits both, because tasks copy the context they start in.
+        self.app.state.analysis_budget = investigation.RunBudget(on_spend=self.count_model_use,
+                                                                 day=self.watch.day_budget)
         budget_token = investigation.RUN_BUDGET.set(self.app.state.analysis_budget)
         cap_token = investigation.ROUND_CAP.set(watch_loop.AUTO_ROUNDS) if auto else None
         try:

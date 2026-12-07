@@ -355,8 +355,9 @@ class InvestigationRunner:
                     request["temperature"] = 0
                 budget = RUN_BUDGET.get()
                 if budget is not None and not budget.reserve(self.settings.max_output_tokens):
-                    self._record({"stage": "budget_exhausted", **budget.view()})
-                    return self._result("budget_exhausted", BUDGET_MESSAGE, retryable=False,
+                    # FINAL-02: the analysis's own budget, or the system's for the day, which the result names
+                    self._record({"stage": "budget_exhausted", **budget.view(), "budget": budget.refused})
+                    return self._result("budget_exhausted", budget.message(BUDGET_MESSAGE), retryable=False,
                                         api_rounds=api_rounds, model_tool_calls=model_tool_calls)
                 api_rounds += 1
                 self._record({"stage": "model_request", "round": api_rounds, "model": self.settings.model})

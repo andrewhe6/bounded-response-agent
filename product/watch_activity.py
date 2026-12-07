@@ -124,6 +124,7 @@ class WatchActivity(WatchState):
             return {"kind": "busy", "text": self._retry_text() if self.status == "blocked" else
                     f"{len(self.pending)} flagged event(s) wait for a dashboard before an analysis"
                     if self.status == "headless"
+                    else self.message if self.status in ("budget", "day_budget")  # FIX-7, FINAL-02: until it frees
                     else f"{len(self.pending)} flagged event(s): the analysis starts when the activity settles"}
         if self.last_scan is None:
             return {"kind": "scan", "text": "Starting the first health check"}

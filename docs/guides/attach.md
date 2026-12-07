@@ -358,8 +358,8 @@ only, and reads no container counters.
 **Why isn't it acting?** `bounded-agent check <system>`, `bounded-agent status`, the hub and the dashboard's
 *Controls* list what keeps the instance from watching, analyzing or acting (USE-2), each with the one command that
 fixes it: the system not answering (with the command that starts it with the override), its tokens not mounted, its
-manifest not pinned or edited since, the mode, disabled, the hourly cap reached, no model, or records edited outside
-Bounded Response.
+manifest not pinned or edited since, the mode, disabled, the hourly cap reached, today's model budget spent, no model,
+or records edited outside Bounded Response.
 
 - **Attach finds no project.** Start the system first (`docker compose up -d`), or give its folder.
 - **The check fails.** `bounded-agent check <system>` says what to fix. Run

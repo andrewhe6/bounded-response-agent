@@ -118,7 +118,8 @@ class Overview(Stage):
                       "pending_alerts": len(watch.pending), "analyze_headless": watch.settings.analyze_headless,
                       "retry": watch.retry_view(), "gave_up": deepcopy(watch.gave_up),
                       "observing": watch.observe_view()},  # OPT-5: watching closer, a wait, escalations
-            "budgets": {"analysis": budget.view() if budget is not None else None},
+            "budgets": {"analysis": budget.view() if budget is not None else None,
+                        "day": watch.day_budget.view()},  # FINAL-02: the system's model budget for the UTC day
             "incident": self.incidents.view_current(),
             "timing": self.incidents.latest_timing(),
             "steps": self.steps_view(),
@@ -166,6 +167,7 @@ class Overview(Stage):
             "problem": watch.problem, "model": deps.model_configured(),
             "unhealthy": not watch.problem and (watch.last_scan or {}).get("healthy") is False,
             "calls_used": used, "calls_cap": watch.settings.model_calls_per_hour, "calls_free_at": frees,
+            "day_budget": watch.day_budget.view(),  # FINAL-02
             "mode": autonomy_now.get("mode"), "write_block": autonomy_now.get("write_block"),
             "chain_broken": list(records.get("broken") or []), "standing": autonomy_now.get("standing")}
         for key in ("pin_problem", "shipped", "control_token"):
@@ -438,13 +440,15 @@ class Overview(Stage):
 
     async def model_use(self, request: Request) -> Any:
         """Model calls: the current analysis's own budget, the calls of the last hour with the hourly cap at
-        which the watch starts no analysis (`[watch] model_calls_per_hour`, D64), and what bounded autonomy did."""
+        which the watch starts no analysis (`[watch] model_calls_per_hour`, D64), today's against the system's
+        budget for the day (FINAL-02), and what bounded autonomy did."""
         if not self.authorized(request):
             return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
         watch, now = self.watch, self.watch.clock()
         budget = self.app.state.analysis_budget
         used = watch.ledger.used(now)  # also drops calls older than the window
         return JSONResponse({
+            "today": watch.day_budget.view(),
             "last_hour": {"used": used, "window_minutes": int(watch.ledger.window.total_seconds() // 60),
                           "cap": watch.settings.model_calls_per_hour,
                           "entries": [{"at": at.isoformat(), "calls": calls} for at, calls in watch.ledger.entries]},

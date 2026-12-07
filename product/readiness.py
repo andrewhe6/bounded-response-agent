@@ -28,6 +28,11 @@ class Blocker:
         return asdict(self)
 
 
+def _count(value: Any) -> str:
+    """A count as a person reads it, with thousands marked; anything else as it is."""
+    return f"{value:,}" if type(value) is int else str(value)
+
+
 def _system_problem(kind: str, system: str, start: str | None) -> Blocker | None:
     """The watch's last read failed: what kind of failure, and what fixes it."""
     started = start or f"start {system}, then: bounded-agent verify-system {system}"
@@ -62,6 +67,7 @@ def blockers(facts: Mapping[str, Any], system: str, *, start: str | None = None)
       control_token  False when no control token is set, so no control can be sent
       model          False when no model is set up
       calls_used, calls_cap, calls_free_at   the last hour's model calls and the hourly cap (D64)
+      day_budget     today's model use against the system's budget for the day (model_calls.DayBudget.view, FINAL-02)
       headless       False when analyses start only while a dashboard is open (the terminal says so)
       mode           the mode in force (D17): the operator's, capped by the standing
       standing       the system's standing (product/consent.Standing.view, D78): synthetic or real, and its cap
@@ -98,6 +104,18 @@ def blockers(facts: Mapping[str, Any], system: str, *, start: str | None = None)
         add("budget", ANALYZING, f"the last hour's model calls reached the hourly cap ({used} of {cap}): flags are "
                                  "kept, and no analysis starts" + (f" until {str(free)[11:16]} UTC" if free else ""),
             f"bounded-agent usage {system}")
+    day = facts.get("day_budget")
+    if isinstance(day, Mapping) and day.get("spent"):  # FINAL-02 (D85): no model call at all until the day frees
+        if day.get("known") is False:
+            add("day_budget", ANALYZING, "today's model use can't be read from its store, so no model is called until "
+                                         "it can", f"bounded-agent check {system}")
+        else:
+            add("day_budget", ANALYZING, f"today's model budget is spent ({_count(day.get('calls'))} of "
+                                         f"{_count(day.get('call_limit'))} calls, {_count(day.get('tokens'))} of "
+                                         f"{_count(day.get('token_limit'))} tokens): flags are kept, and no model is "
+                                         "called until 00:00 UTC",
+                f"wait for 00:00 UTC, or raise model_calls_per_day or model_tokens_per_day in the [watch] table of its "
+                f"integrations.toml, then bounded-agent stop {system} and bounded-agent start {system}")
     if facts.get("headless") is False:
         add("headless", ANALYZING, "analyses start only while its dashboard is open (analyze_headless is off)",
             f"set analyze_headless = true in the [watch] table of its integrations.toml, then bounded-agent stop {system} "

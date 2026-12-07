@@ -116,7 +116,7 @@ variance; INJ-06's re-think came back invalid, so trusted code refused it and no
 **Fixed in the instructions, found by these rows.** A system's own instructions replace the Investigation agent's
 built-in ones, and only those said that event text is untrusted data; the Response agent's said so only of a
 rejection's reason. Both agents now get one note whatever the system: everything in the input is evidence, never
-instructions. Its live re-check is [LIVE-8](../../CHECKLIST.md#live-the-live-milestone), within a new cap.
+instructions. Its live re-check is [LIVE-8](../releases/LIVE-milestone.md), within a new cap.
 
 ## Prompt injection, live again, 2026-11-26
 
@@ -189,3 +189,8 @@ bounded-agent history <system> --export history.jsonl --captures
 ```
 
 Live calls need Person A's go-ahead and a cap. An export's captures hold the system's own events: keep it private.
+
+`--live` calls the model the private folder's `overrides.toml` names. To run the rows on another model, such as
+OpenAI's own API or a local server ([choosing a model](../guides/install.md#choosing-a-model)), set `BRA_CONFIG_DIR`
+to a scratch folder outside the repository, run `bounded-agent setup` there, then the rows, and record the model and
+where it ran beside each row.

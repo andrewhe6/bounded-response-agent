@@ -28,11 +28,13 @@ class WatchSettle(WatchState):
                       now: datetime) -> None:
         """Once the flagged activity has settled, what comes of it: a follow-up, the restore while the mission
         is down, nothing when a control already stopped it, a wait (a retry's pause, no dashboard, a request that
-        already answers it, this hour's budget), else an automatic analysis."""
+        already answers it, this hour's or today's model budget), else an automatic analysis."""
         words = self.words
         busy = (snap["analysis_running"] or snap["investigation"]["status"] == "running"
                 or snap["response"]["status"] == "running")
-        if self.follow_up is not None and not busy and scan["healthy"] is not False and not self.spent(now) and (
+        # With today's model budget spent, the follow-up starts too: the Detection agent's check alone decides it
+        # (FINAL-02), so a control's follow-up never waits for the next day.
+        if self.follow_up is not None and not busy and scan["healthy"] is not False and not self.hour_spent(now) and (
                 begun := await self.follow_up(now)):
             # Q27: the follow-up of Bounded Response's last action covers what was flagged since it, unless
             # it was decided with no analysis at all (`begun` is then "decided").
@@ -85,6 +87,14 @@ class WatchSettle(WatchState):
             self._set("headless", HEADLESS_WAIT.format(count=len(self.pending)))
             return
         if self._join(now):
+            return
+        if self.day_budget.spent():
+            # FINAL-02 (D85): no model call until 00:00 UTC; the flags are kept until they leave the window.
+            why = self.day_budget.words()
+            if self.status != "day_budget":
+                self.note("warn", f"{why}: flags are kept until they leave the window, and no analysis starts; a "
+                                  "follow-up is decided by the Detection agent's check alone")
+            self._set("day_budget", f"{why[0].upper()}{why[1:]}. {len(self.pending)} flagged event(s) wait.")
             return
         if self.spent(now):
             # FIX-7 (D64): the flags wait, and are kept until they leave the window; nothing is analyzed this hour.
@@ -196,6 +206,10 @@ class WatchSettle(WatchState):
         return any(item.get("rule") in rules for item in self.pending)
 
     def spent(self, now: datetime) -> bool:
+        """No analysis may start: this hour's model budget is spent, or today's (FINAL-02, D85)."""
+        return self.hour_spent(now) or self.day_budget.spent()
+
+    def hour_spent(self, now: datetime) -> bool:
         """FIX-7 (D64): the last hour's model calls reached `[watch] model_calls_per_hour`."""
         return self.ledger.used(now) >= self.settings.model_calls_per_hour
 

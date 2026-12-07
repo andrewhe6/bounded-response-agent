@@ -36,7 +36,7 @@ def test_the_overview_is_one_snapshot_with_new_log_lines_only(lab, watched):
                           "log", "log_next"}
     assert first["store"]["available"] is True and first["watch"]["interval_seconds"] == 2
     assert first["connector"]["id"] == "warehouse" and first["connector"]["compatible"] is True
-    assert set(first["budgets"]) == {"analysis"}  # the per-analysis cap; there is no hourly one
+    assert set(first["budgets"]) == {"analysis", "day"}  # the per-analysis cap and the system's day (FINAL-02)
     tick(browser, app)
     seen = first["log_next"]
     after = browser.get(f"/api/overview?log_after={seen}").json()

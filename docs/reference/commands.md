@@ -10,7 +10,7 @@ Every command but `list` and `version` takes `--config-dir DIR` (the private fol
 
 | Command | What it does |
 | --- | --- |
-| `setup` | Creates the private folder, asks for a model, and checks this computer. Options: `--base-url`, `--model`, `--key-file FILE`, `--no-model`, `--offer-attach` |
+| `setup` | Creates the private folder, asks for a model (OpenAI's API, another gateway, or a local server, which takes no key unless it needs one), and checks this computer. Options: `--base-url`, `--model`, `--key-file FILE`, `--no-model`, `--offer-attach` |
 | `check [<system>]` | Checks this computer's setup, or one system's. It prints no secret, and says how to fix each problem. With a system, it ends with what keeps its instance from watching, analyzing or acting (USE-2), each with the one command that fixes it, and whether its project runs with its tokens mounted. `--no-lab` skips the live checks; `--runtime-dir DIR` |
 | `version` | Prints the version, the private folder, the runtime folder, the dependency lock's digest and what the installer checked (the wheel's digest and its signature, TRUST-2) |
 | `demo [attack\|stop]` | Try it with no Docker: runs a synthetic copy of the lab's sign-in app on loopback (127.0.0.1:8771, its web app on 8773), attaches to it with the manifest this build ships, and opens the dashboard. `attack` sends failed sign-ins from a test client; `stop` detaches it, stops the app and removes what the demo wrote |
@@ -69,7 +69,7 @@ Each reads the route its dashboard tab reads; nothing changes.
 | `trends <system>` | Over the last days, from each day's counts (which RUN-1's pruning leaves): flags by rule and anomalies by series; how requests ended (automatic, approved, rejected, expired unanswered, a recommendation, denied); the average time from a flag to a proposal and from a request to its answer; the follow-ups' findings; the model's calls and tokens; and a rule whose flags are mostly marked expected (USE-6). Option: `--days N` (7 by default, at most 90) |
 | `evidence <system> [<event-id>]` | The run's events as the watch last read them, flagged ones marked, or one in full |
 | `audit <system>` | The newest audit entries |
-| `usage <system>` | The model use: this analysis, the last hour, the automatic actions |
+| `usage <system>` | The model use: today's against the system's daily budget, this analysis, the last hour, the automatic actions |
 | `suggestions <system>` | The policy suggestions from the decision history; a person reviews each; and the baseline additions that flags marked expected suggest (USE-5) |
 | `expected <system> [<event-id>]` | Marks one flag of the run's evidence as expected (USE-5): kept on the decision history's chain, it changes nothing by itself and leads to a suggested baseline addition a person's review pins. Without an event, the marks and their suggestions. Option: `--reason TEXT` (asked when missing) |
 | `policy <system>` | Its policy's editable values (the automatic limits, the protected targets, which eligible kinds may run automatically, the rules that may contain first) and the draft beside it; `--set FIELD=VALUE` writes a new draft, checked against the code's limits. Only `review` pins it (DASH-8) |

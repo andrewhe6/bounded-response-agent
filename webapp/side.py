@@ -67,7 +67,7 @@ class SideBySide(Stage):
             evidence = await self.connector.capture(minutes, anomalies=self.analysis_anomalies,
                                                     **self.takes_carried(self.connector.capture))
             self.analysis_evidence = evidence
-            slot.budget = investigation.RunBudget(on_spend=self.count_model_use)
+            slot.budget = investigation.RunBudget(on_spend=self.count_model_use, day=self.watch.day_budget)
             budget, cap = investigation.RUN_BUDGET.set(slot.budget), investigation.ROUND_CAP.set(watch_loop.AUTO_ROUNDS)
             try:
                 slot.task = asyncio.create_task(self.run_side(slot, evidence, minutes))

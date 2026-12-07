@@ -33,6 +33,12 @@ def test_the_view_is_per_day_with_totals_averages_and_the_mostly_expected_rules(
     assert found["times"]["to_answer"] == [None, 30.0, 90.0] and found["totals"]["times"]["to_answer"] == 60.0
     assert found["totals"]["times"]["to_proposal"] == 6.0
     assert found["totals"]["model"] == {"calls": 4, "tokens": 9000} and "60 calls in an hour" in found["model"]["note"]
+    assert found["model"]["daily_budget"] is None and "No daily model budget is set" in found["model"]["note"]
+    budgeted = trends.view(daily, today=TODAY, days=3, hourly_cap=60, day_budget=(100, 1_000_000))  # FINAL-02
+    assert budgeted["model"]["daily_budget"] == {"calls": 100, "tokens": 1_000_000}
+    assert budgeted["model"]["note"] == ("Each UTC day's model budget is 100 calls and 1,000,000 tokens, every agent's "
+                                         "together; each analysis also has its own cap, and the watch starts none past "
+                                         "60 calls in an hour.")
     assert found["mostly_expected"] == ["R4"]
     text = "\n".join(trends.lines(found))
     assert "flags by rule: R4 3, S1 3" in text and "expired unanswered 1" in text

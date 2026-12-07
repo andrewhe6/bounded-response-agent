@@ -36,7 +36,7 @@ hashes, and the offline suite passed on it (2379).
 | Aliases (`aliases = true`, off by default) | `product/aliases.py`: one table per agent run, learned from the fields that name clients, accounts and documents; replaced before a request leaves, mapped back before any check; an alias never given out makes the reply invalid. On the range, a scripted model that sees only aliases proposes `client-N`, and the automatic limit lands on the real test client. `dev/scorecard.py --aliases` |
 
 The setting stays off: its live comparison needs calls this section's cap didn't leave
-([left for a person](../../CHECKLIST.md#live-the-live-milestone)).
+([left for a person](https://github.com/andrewhe6/bounded-response-agent/blob/b74ae3de4034555f140cf1765f1b2cd47aa19d94/CHECKLIST.md#live-the-live-milestone)).
 
 ## Records that show an edit (H4)
 

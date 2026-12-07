@@ -43,6 +43,12 @@ parallel_analyses = 2
 # The scan runs whenever the server runs. A model analysis of flagged activity starts with no
 # dashboard open only when this is true; bounded autonomy can then act with no one watching.
 analyze_headless = false
+# Model calls in the last hour at which the watch starts no analysis or follow-up (5-1000).
+model_calls_per_hour = 60
+# Every agent's model calls (10-10000) and tokens (100000-100000000) in a UTC day, the watch's and yours
+# together: once either is spent, no model is called until 00:00 UTC.
+model_calls_per_day = 100
+model_tokens_per_day = 1000000
 
 # Optional: the anomaly detector over the lab's counters (GET /metrics). Leave it out for the defaults.
 [detection]

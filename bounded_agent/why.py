@@ -149,14 +149,27 @@ def lines(found: list[Blocker]) -> list[str]:
 
 def check_results(record: Attached, agent: Any = None, *, live: bool = True) -> list[Any]:
     """`check <system>`'s section: one result per reason, WARN (or FAIL where it stops the watch), each with its fix;
-    one OK line when nothing keeps it from acting."""
+    one OK line when nothing keeps it from acting; and, while it runs, today's model use (FINAL-02)."""
     from product.integration import Check
+    from product.model_calls import day_line
 
-    found = blockers(record, agent, live=live)
+    overview = None
+    if agent is not None:
+        from bounded_agent import terminal
+        try:
+            overview = agent.get("/api/overview?log_after=0")
+        except terminal.Unreachable:
+            overview = None  # its files say why, as for an instance that doesn't run
+    found = blockers(record, overview=overview, live=live)
+    # FINAL-02: today's model use against the system's daily budget, while it runs; a spent one is a reason below
+    budgets = (overview or {}).get("budgets")
+    day = budgets.get("day") if isinstance(budgets, dict) else None
+    today = ([Check("OK", "Model use", day_line(day) or "")]
+             if isinstance(day, dict) and not day.get("spent") else [])
     if not found:
-        return [Check("OK", "Why not acting", "nothing keeps it from watching, analyzing or acting")]
-    return [Check("FAIL" if item.stops == readiness.WATCHING and item.key != "not_running" else "WARN",
-                  f"Not {item.stops}", item.words, item.fix) for item in found]
+        return [Check("OK", "Why not acting", "nothing keeps it from watching, analyzing or acting"), *today]
+    return [*today, *(Check("FAIL" if item.stops == readiness.WATCHING and item.key != "not_running" else "WARN",
+                            f"Not {item.stops}", item.words, item.fix) for item in found)]
 
 
 def system_record() -> Attached | None:

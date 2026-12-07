@@ -128,15 +128,27 @@ def check_model_settings() -> list[Result]:
     except ValueError as error:
         return [Result("FAIL", "Model settings", f"overrides.toml: {error}",
                        "Run bounded-agent setup, or fix the file: config/overrides.example.toml shows every key.")]
-    results = [Result("OK", "Model settings", f"overrides.toml is valid; model {settings.model}, "
+    from bounded_agent.firstrun import NO_KEY, on_this_computer
+
+    local = on_this_computer(settings.base_url)  # FINAL-01: a local server, which may need no key
+    results = [Result("OK", "Model settings", f"overrides.toml is valid; model {settings.model}"
+                      f"{' on a local server on this computer' if local else ''}, "
                       f"up to {settings.max_api_rounds} model calls per agent in an analysis")]
+    fix = (f"Put the gateway key on the first line of {settings.api_key_file.name} in {CONFIG_HINT}, with nothing else "
+           "in the file.")
     try:
-        investigation.load_api_key(settings.api_key_file)
-        results.append(Result("OK", "API key", f"{settings.api_key_file.name} holds one key (not shown)"))
+        key = investigation.load_api_key(settings.api_key_file)
     except ValueError as error:
-        results.append(Result("FAIL", "API key", f"{settings.api_key_file.name}: {error}",
-                              f"Put the gateway key on the first line of {settings.api_key_file.name} in "
-                              f"{CONFIG_HINT}, with nothing else in the file."))
+        results.append(Result("FAIL", "API key", f"{settings.api_key_file.name}: {error}", fix))
+        return results
+    if key != NO_KEY:
+        results.append(Result("OK", "API key", f"{settings.api_key_file.name} holds one key (not shown)"))
+    elif local:
+        results.append(Result("OK", "API key", f"{settings.api_key_file.name} holds no key, as the local server "
+                                               "needs none"))
+    else:
+        results.append(Result("FAIL", "API key", f"{settings.api_key_file.name} holds a local server's placeholder, "
+                                                 "but the model's base URL isn't on this computer", fix))
     return results
 
 
@@ -218,7 +230,10 @@ def check_watch_settings() -> Result:
                       "config/integrations.example.toml shows the keys and their ranges.")
     detail = (f"scan every {watch.scan_seconds} s; undo proposed after {watch.undo_quiet_seconds} quiet s; "
               + ("analyzes with no dashboard open (analyze_headless)" if watch.analyze_headless
-                 else "analyses wait for an open dashboard"))
+                 else "analyses wait for an open dashboard")
+              # FIX-7 (D64) and FINAL-02 (D85): the model budgets the instance keeps
+              + f"; model calls: {watch.model_calls_per_hour} an hour for the watch, and {watch.model_calls_per_day:,} "
+                f"calls and {watch.model_tokens_per_day:,} tokens a UTC day for every agent")
     if watch.retired:
         return Result("WARN", "Watch settings", detail + f"; [watch] {', '.join(watch.retired)} is no longer used",
                       f"Remove it from {CONFIG_HINT}/integrations.toml; it is ignored.")

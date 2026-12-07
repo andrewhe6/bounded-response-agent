@@ -338,9 +338,10 @@ class MapperRunner:
                 if self.settings.model.startswith(("gpt-4.1", "gpt-4o")):
                     request["temperature"] = 0
                 if not self.budget.reserve(self.settings.max_output_tokens):
-                    self._record({"stage": "budget_exhausted", **self.budget.view()})
-                    return self._result("budget_exhausted", BUDGET_MESSAGE, rounds=rounds, tool_calls=tool_calls,
-                                        graph=graph)
+                    # FINAL-02: the mapping's own budget, or the system's for the day, which the result names
+                    self._record({"stage": "budget_exhausted", **self.budget.view(), "budget": self.budget.refused})
+                    return self._result("budget_exhausted", self.budget.message(BUDGET_MESSAGE), rounds=rounds,
+                                        tool_calls=tool_calls, graph=graph)
                 rounds += 1
                 self._record({"stage": "model_request", "round": rounds, "model": self.settings.model})
                 response = None
