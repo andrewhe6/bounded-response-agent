@@ -43,7 +43,8 @@ sub-techniques whose parent they see ([coverage](coverage.md#the-range)).
 
 ## What can be done
 
-Nine actions, each taking its target from the evidence and each with its reversal:
+Twelve actions, each taking its target from the evidence: nine with their reversal, and three with no undo (1.2.0,
+D74), each only while its reversible step holds on the same target, at most once a day per target:
 
 | Action | Target, from | What it refuses while in effect | Who authorizes it |
 | --- | --- | --- | --- |
@@ -56,6 +57,9 @@ Nine actions, each taking its target from the evidence and each with its reversa
 | `reset_credential` | an account | its sign-ins until it sets new credentials | You |
 | `disable_account` | an account | everything done as it | You |
 | `isolate_host` | a host, `detail.host` | its transfers and file use, sign-ins from it and connections to it | You |
+| `purge_quarantined_file` | a file, after `quarantine_file` | the file, deleted for good | You, with one more acknowledgement |
+| `rotate_key` | a key, after `revoke_key` | the old value, for good; its app gets a new one | You, with one more acknowledgement |
+| `purge_sessions` | an account, after `end_sessions` | its remembered sign-ins, for good | You, with one more acknowledgement |
 
 Protected targets: the health checker (`192.0.2.10`, `127.0.0.1`, `::1`), `admin`, `svc-monitor`, `key-monitor`, the
 backup and update destinations, and the `monitor` host. The range refuses them, declares them, and the Policy Gate

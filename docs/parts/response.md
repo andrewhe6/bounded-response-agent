@@ -44,8 +44,8 @@ Trusted code computes it from one capture, before any model reads it. Each optio
 | `supporting_event_ids` | The events a proposal must cite |
 
 A contract system's comparison comes from its manifest's `comparison` model. With none, the options are
-continued monitoring and the targeted controls whose target the evidence names. A [pinned map](mapping.md) can
-change the business functions and the ranks, and an unreviewed flow adds caution.
+continued monitoring and the targeted controls whose target the flagged events (`target_when`) name. A [pinned
+map](mapping.md) can change the business functions and the ranks, and an unreviewed flow adds caution.
 
 ### Activity already answered
 

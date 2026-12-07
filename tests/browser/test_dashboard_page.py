@@ -4,6 +4,7 @@ views, one at a time, each named in the address."""
 
 from __future__ import annotations
 
+import pytest
 from playwright.sync_api import expect
 
 from signin_dashboard import ATTACKER
@@ -202,6 +203,90 @@ def test_a_change_with_no_undo_asks_for_one_more_tick(dash, page):
     expect(approve).to_be_enabled()
     approve.click()
     page.wait_for_function("() => window.answered === true")
+    assert page.problems == []
+
+
+def settle(dash):
+    """Waits for the analysis the last tick started, so the card on the page is the one that stays."""
+    import asyncio
+    task = dash.app.state.analysis_task
+    if task is not None and not task.done():
+        dash.run(asyncio.wait({task}))
+
+
+@pytest.fixture
+def shipped(tmp_path, monkeypatch):
+    """The sign-in app's dashboard over the manifest this build ships, which offers every action of sign-in 1.3."""
+    from pathlib import Path
+
+    import signin_dashboard
+    from served import served_signin
+    from webapp import mcp_tools
+    monkeypatch.setattr(signin_dashboard, "MANIFESTS", Path(__file__).resolve().parents[2] / "manifests")
+    monkeypatch.setattr(mcp_tools, "_servers", {})  # the MCP server is built once per system: here, over this manifest
+    with served_signin(tmp_path, monkeypatch) as served:
+        yield served
+
+
+def test_a_purge_waits_for_its_reversible_step_and_asks_for_one_more_tick_on_its_card(shipped, page):
+    """OPT-7 (D74) on the page: once `end_sessions` holds on an account, a purge of its remembered sign-ins waits
+    marked *Permanent · no undo*, and its approval can't be confirmed until its box is ticked."""
+    dash = shipped
+    page.goto(dash.url)
+    dash.tick()
+    dash.choice.update(action="end_sessions", target="dana")
+    dash.system.failures(ATTACKER, 6)
+    dash.tick()
+    dash.tick()
+    settle(dash)
+    cards = page.locator("#your-turn li.turn")
+    first = cards.filter(has_text="dana")
+    expect(first).to_have_count(1, timeout=15000)
+    first.get_by_role("button", name="Approve").click()
+    page.get_by_role("dialog").get_by_role("button", name="Approve").click()
+    expect(page.locator("#outcome-body")).to_contain_text("verified", ignore_case=True, timeout=15000)
+    dash.choice.update(action="purge_sessions", target="dana")
+    dash.system.failures("203.0.113.9", 6)
+    dash.tick()
+    dash.tick()
+    settle(dash)
+    card = cards.filter(has_text="Permanent")
+    expect(card).to_have_count(1, timeout=15000)
+    expect(card).to_contain_text("Permanent · no undo")
+    card.get_by_role("button", name="Approve").click()
+    dialog = page.get_by_role("dialog")
+    approve = dialog.get_by_role("button", name="Approve")
+    expect(approve).to_be_disabled()
+    dialog.get_by_role("checkbox").check()
+    expect(approve).to_be_enabled()
+    approve.click()
+    expect(cards).to_have_count(0, timeout=15000)
+    for _ in range(40):
+        if dash.system.purged == {"dana"}:
+            break
+        dash.run(__import__("asyncio").sleep(0.1))
+    assert dash.system.purged == {"dana"}
+    assert page.problems == []
+
+
+def test_an_escalation_is_shown_on_every_view_until_a_person_clears_it(dash, page):
+    """OPT-5c (D82) on the page: the Response agent's pick to escalate sends nothing; the bar names the incident and
+    the reason, and its Clear button ends it."""
+    page.goto(dash.url)
+    dash.tick()
+    dash.choice.update(action="escalate", target="")
+    dash.system.failures(ATTACKER, 6)
+    dash.tick()
+    dash.tick()
+    incident = dash.app.state.incidents.current_id()
+    notice = page.locator("#observing")
+    expect(notice).to_contain_text("Escalated to you", timeout=15000)
+    expect(notice).to_contain_text(incident)
+    page.locator('.side-nav a[data-view="evidence"]').click()
+    expect(notice).to_be_visible()
+    notice.get_by_role("button", name="Clear").click()
+    expect(notice).not_to_contain_text("Escalated to you", timeout=15000)
+    assert dash.system.blocked == set() and dash.system.limits == {}
     assert page.problems == []
 
 

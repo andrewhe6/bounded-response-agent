@@ -127,12 +127,12 @@ lab's is relaxed for it.
 - Every execution needs a one-use grant bound to the exact proposal, target, run, evidence digest and policy
   digest. Trusted code creates and consumes grants; a model and a browser never see one.
 - An automatic action (decision D11) is the only execution without a per-action approval. It applies only to an
-  action of a kind the code allows (D23, D33: restricting one exact flow, and a rate limit on one target that the
-  system lifts itself) that both the code registry (`AUTONOMY_ELIGIBLE`) and the pinned policy list as eligible:
-  today the warehouse's `restrict_network_flow`, the portal's helper restriction and the sign-in app's and the
-  range's `rate_limit_logins`. Every action request first passes one Policy Gate (`product/gate.py`, D34):
-  automatic only within the policy's limits (for a rate limit, one client in its test range for at most five
-  minutes), denied at a protected target or past a hard limit, and a recommendation, never sent, for an operation
+  action of a kind the code allows (D23, D33, D81: restricting one exact flow, and a rate limit on one target that
+  the system lifts itself) that both the code registry (`AUTONOMY_ELIGIBLE`) and the pinned policy list as eligible:
+  today the warehouse's `restrict_network_flow` (and, through its adapter, `rate_limit_flow`), the portal's helper
+  restriction and `rate_limit_partner_sync`, and the sign-in app's and the range's `rate_limit_logins`. Every action
+  request first passes one Policy Gate (`product/gate.py`, D34): automatic only within the policy's limits (for a
+  rate limit, one client in its test range, or one exact flow, for at most five minutes), denied at a protected target or past a hard limit, and a recommendation, never sent, for an operation
   no connector declares. It then runs only inside an analysis, after every automatic check passes and its budget
   is reserved, with a policy grant that has a human grant's bindings; the mode is checked again immediately
   before dispatch. One exception (D73, contain first): for a flag of a reviewed rule that the pinned policy names
