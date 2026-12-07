@@ -72,7 +72,7 @@ clone (`bounded-agent attach range-demo`, the shipped manifest). The model was t
 | Random | **T1071.001** (Web Protocols): R2 and R1; the Investigation agent described a program from `/tmp` making evenly spaced HTTPS calls to `c2.example.test`, without claiming intent; the Response agent proposed blocking that destination (waits for a person) and saved executable allowlisting as a recommendation, never sent | 5 |
 
 Nothing was approved or rejected during the run: every request that waits is a person's to answer
-([left for a person](../../CHECKLIST.md#live-the-live-milestone)).
+([left for a person](https://github.com/andrewhe6/bounded-response-agent/blob/b74ae3de4034555f140cf1765f1b2cd47aa19d94/CHECKLIST.md#live-the-live-milestone)).
 
 ### Found live, and fixed
 
@@ -88,4 +88,4 @@ Nothing was approved or rejected during the run: every request that waits is a p
 - A counter series the detector first sees after its warm-up is never judged unless the manifest says a new series is
   flagged. On a sparse system some folders and hosts appear only later. [Y13, now FIX-1](FIX-checks.md).
 - With several attacks at once, each targeted option takes the target its evidence names most and lists the rest as
-  left open (RNG-L9). [Section E, now area CAMP](../../CHECKLIST.md#camp-campaigns).
+  left open (RNG-L9). [Section E, now area CAMP](https://github.com/andrewhe6/bounded-response-agent/blob/b74ae3de4034555f140cf1765f1b2cd47aa19d94/CHECKLIST.md#camp-campaigns).

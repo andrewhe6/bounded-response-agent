@@ -1,6 +1,6 @@
 # v5.0.0: the release, record
 
-Task SHIP-4 of [the checklist](../../CHECKLIST.md#ship-one-public-release) (decisions D57, D61, D62). The first
+Task SHIP-4 of [the checklist](https://github.com/andrewhe6/bounded-response-agent/blob/b74ae3de4034555f140cf1765f1b2cd47aa19d94/CHECKLIST.md#ship-one-public-release) (decisions D57, D61, D62). The first
 release since `v1.0.0`: `v2.0.0` to `v4.0.0` were planned and never tagged (D57), so `v5.0.0` carries every section
 built since the MVP. Nothing is published to a registry (D24).
 

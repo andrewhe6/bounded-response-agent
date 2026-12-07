@@ -111,8 +111,8 @@ Arm one in the console, then launch `T1567` (or `T1110`) and let Bounded Respons
 
 Tick `T1110`, `T1567` and `T1486` and launch them together, or staggered 20 seconds apart. Then try
 **Random ×3**. Today each analysis answers what its flags name, and an option aims at the target its evidence
-names most, listing the rest as left open; [campaigns](../../CHECKLIST.md#camp-campaigns) will join related attacks
-into one incident.
+names most, listing the rest as left open; joining related attacks into one incident (campaigns) is not planned
+([D83](../decisions/0016-revision-17.md)).
 
 ## 11. Modes
 
