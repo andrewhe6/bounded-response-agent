@@ -75,3 +75,13 @@ the Role checked for what it must never allow.
 
 **Still to run.** The drill on a local cluster (kind, Person A provides it), then a real namespace, live, within the
 cap.
+
+## Verify and document (REAL-6, 2026-12-06)
+
+**Built.** Each target has its offline tests (above), a section of [the real-systems guide](../guides/real-systems.md),
+and its row in [modes and safety](../parts/modes-and-safety.md#each-kind-of-real-system).
+
+**Still to run, within Person A's cap of 40 model calls.** Each target's drill (a Compose copy, a virtual machine, a
+remote lab, a kind cluster: Person A provides them), then its live check on a real system whose owner agreed, each
+recorded here with its model usage and its real outcome. Approving or rejecting a request in a live check is the
+person's own act. The boxes of REAL-2 to REAL-6 are ticked only then.
