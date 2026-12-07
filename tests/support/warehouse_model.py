@@ -110,10 +110,14 @@ def state(context: Mapping[str, Any]) -> dict[str, Any] | None:
 
 
 def generic_comparison(events: list, baseline: Mapping[str, Any], context: Mapping[str, Any]) -> dict[str, Any]:
-    return MODEL.compare(events, baseline, {
+    # OPT-1: the kinds, scopes and core options a connector adds to the engine's comparison, as the contract connector does
+    from integrations.warehouse import actions as warehouse_actions
+    from product import option_kinds
+    return option_kinds.annotate(MODEL.compare(events, baseline, {
         "state": state(context), "run_id": context["run_id"], "latest_sequence": context["latest_sequence"],
         "dependencies": context.get("mission_dependencies") or [], "anomalies": context.get("anomalies"),
-        "controls": context.get("controls"), "own": (context.get("carried") or {}).get("own")})  # FIX-15
+        "controls": context.get("controls"), "own": (context.get("carried") or {}).get("own")}),  # FIX-15
+        warehouse_actions, warehouse_actions.SCOPES)
 
 
 CANDIDATE_FIELDS = ("action", "target", "disruption_rank", "exact_target_observed", "supporting_event_ids",
@@ -127,7 +131,10 @@ TOP_FIELDS = ("completed_request_ids", "suspicious_flows", "suspicious_request_i
 def decisive(checked: Mapping[str, Any]) -> dict[str, Any]:
     """What the core and the model decide from: every candidate's checked fields, the flows, the
     requests and the change records' checks."""
-    return {"candidates": [{key: item[key] for key in CANDIDATE_FIELDS} for item in checked["candidates"]],
+    # OPT-1: the core's own options are the same in every comparison, so an engine's own isn't compared
+    from product import option_kinds
+    return {"candidates": [{key: item[key] for key in CANDIDATE_FIELDS} for item in checked["candidates"]
+                           if not option_kinds.core(item["action"])],
             **{key: checked[key] for key in TOP_FIELDS},
             "changes": [(item["event_id"], item["checks"], item["scope_supported"]) for item in checked["change_records"]],
             "mission_supported": checked["mission"]["mission_supported"]}

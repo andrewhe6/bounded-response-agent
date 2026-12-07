@@ -61,10 +61,15 @@ function request(system, item) {
     (item.techniques || []).length ? h('ul', { class: 'muted' }, item.techniques.map((line) => h('li', null, line))) : null,
     item.renewed ? h('p', { class: 'notice' }, item.renewed) : null,
     item.joined ? h('p', { class: 'notice' }, item.joined) : null,
+    item.no_undo ? h('p', { class: 'notice' }, `No undo: ${item.no_undo}`) : null,
     item.answered ? h('p', { class: 'notice' }, item.answered === 'approve'  // DASH-11: taken, it runs after this step
       ? 'Approved: it runs as soon as the current step ends.' : 'Rejected: Bounded Response takes it as soon as the current step ends.')
       : h('p', null,
-        h('button', { type: 'button', onclick: () => post('/api/answer', { system, id: item.id, choice: 'approve' }) }, 'Approve'),
+        h('button', { type: 'button', onclick: () => {
+          // OPT-7 (D74): a change with no undo takes one more acknowledgement
+          if (item.no_undo && !window.confirm(`This change can't be undone: ${item.no_undo} Approve it anyway?`)) return null;
+          return post('/api/answer', { system, id: item.id, choice: 'approve', ...(item.no_undo ? { acknowledged: true } : {}) });
+        } }, 'Approve'),
         h('button', { type: 'button', class: 'ghost', onclick: async () => {
           const reason = await askReason(item);
           if (reason === null) return;
@@ -123,6 +128,29 @@ function undo(row, item) {
   return h('p', null, `${what} `, needed ? h('span', { class: 'muted' }, `(not yet: ${needed} needs it)`)
     : h('button', { type: 'button', class: 'ghost', onclick: () => post('/api/undo', { system: row.system, key: item.key,
       action: item.action, target: item.target }) }, item.kind === 'repair' ? 'Propose its repair' : 'Propose its undo'));
+}
+
+// OPT-5: what the Response agent or a person chose that changes nothing in the system, with its own end: a watch
+// closer ends now, a wait gives way to an analysis, an escalation is cleared.
+function observingList(row) {
+  const seen = row.observing || {};
+  const end = (what, incident, label) => h('button', { type: 'button', class: 'ghost', onclick: () => post('/api/observe',
+    { system: row.system, end: what, ...(incident ? { incident } : {}) }) }, label);
+  const items = [];
+  if (seen.closer) {
+    items.push(h('p', null, `Watching closer until ${new Date(seen.closer.until).toLocaleTimeString()}: `
+      + `${(seen.closer.subjects || []).join(', ') || 'the flagged units'} flag at ${seen.closer.percent}% of their rules' thresholds `,
+    end('end_closer', null, 'End now')));
+  }
+  if (seen.wait) {
+    items.push(h('p', null, `Waiting for new evidence until ${new Date(seen.wait.until).toLocaleTimeString()} `,
+      end('end_wait', null, 'Analyze now')));
+  }
+  for (const item of seen.escalated || []) {
+    items.push(h('p', null, `Escalated to you${item.incident ? ` (${item.incident})` : ''}: ${item.reason || ''}`
+      + `${item.held ? ` · ${item.held} flagged event(s) wait` : ''} `, end('clear_escalation', item.incident, 'Clear')));
+  }
+  return items.length ? group('Observing', ...items) : null;
 }
 
 function steer(row) {
@@ -245,6 +273,7 @@ function systemView(row) {
     blockerList(row.blockers),
     h('div', { class: 'groups' },
       group('Waiting for you', ...waitingFor(row, running)),
+      observingList(row),
       watching ? group('Mode', modes(row)) : null,
       group('Analyses', watching ? steer(row) : h('p', { class: 'muted' }, 'Its instance watches nothing now.'),
         folded(`${row.system} options`, 'Other options', (row.options || []).map((item) => option(row, item))),

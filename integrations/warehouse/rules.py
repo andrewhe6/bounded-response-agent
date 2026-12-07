@@ -43,6 +43,8 @@ DEFAULT_RULES = [
      "techniques": []},
     {"id": "R5", "kind": "alert", "title": "a control changed outside Bounded Response",
      "match": {"event_type": "control_changed"},
+     # OPT-2 (lab 3.5.0): the gateway lifts a flow rate limit by itself at its end; that lift is no one else's change
+     "except": [{"event_type": "control_changed", "source_asset": "gateway", "detail.action": "lift_flow_rate_limit"}],
      "summary": "a control changed outside Bounded Response: {action_label} ({detail.target|80})",
      "techniques": ["T1685"]},
     {"id": "R6", "kind": "alert", "title": "the order service unavailable",

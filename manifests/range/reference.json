@@ -573,8 +573,21 @@
         "unblock_destination",
         "cancel_reset",
         "enable_account",
-        "reconnect_host"
+        "reconnect_host",
+        "purge_quarantined_file",
+        "rotate_key",
+        "purge_sessions",
+        "gather_evidence",
+        "watch_closer",
+        "wait_for_evidence",
+        "escalate",
+        "restart_service"
       ],
+      "observe_limits": {
+        "watch_closer": {"max_seconds": 1800, "default_seconds": 900, "threshold_percent": 50, "scan_seconds": 2},
+        "wait_for_evidence": {"max_seconds": 3600, "default_seconds": 900},
+        "gather_evidence": {"per_incident": 1, "window_factor": 2, "paging_factor": 2}
+      },
       "approval_required_for": [
         "rate_limit_logins",
         "block_client",
@@ -593,12 +606,17 @@
         "unblock_destination",
         "cancel_reset",
         "enable_account",
-        "reconnect_host"
+        "reconnect_host",
+        "purge_quarantined_file",
+        "rotate_key",
+        "purge_sessions",
+        "restart_service"
       ],
       "constraints": [
         "Every action names one target the evidence shows, and acts on the local range only.",
         "A rate limit runs automatically only on one test client (198.51.100.0/28), for at most five minutes; every other control, undo and repair waits for an exact approval.",
-        "Never a protected target: the health checker's address and loopback, admin, svc-monitor, key-monitor, the backup and update destinations, and the monitor host."
+        "Never a protected target: the health checker's address and loopback, admin, svc-monitor, key-monitor, the backup and update destinations, and the monitor host.",
+        "A change with no undo (purging a quarantined file, rotating a revoked key, forgetting an account's sign-ins) waits for an exact approval and an acknowledgement, only while its reversible step holds on that target (D74)."
       ],
       "limitations": [
         "Synthetic range: every control acts on the local lab system only.",
@@ -649,6 +667,30 @@
           ]
         },
         "actions": {
+          "purge_quarantined_file": {
+            "hard": {
+              "max_per_target": {
+                "count": 1,
+                "window_seconds": 86400
+              }
+            }
+          },
+          "rotate_key": {
+            "hard": {
+              "max_per_target": {
+                "count": 1,
+                "window_seconds": 86400
+              }
+            }
+          },
+          "purge_sessions": {
+            "hard": {
+              "max_per_target": {
+                "count": 1,
+                "window_seconds": 86400
+              }
+            }
+          },
           "rate_limit_logins": {
             "automatic": {
               "targets": [

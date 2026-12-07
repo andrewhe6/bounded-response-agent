@@ -101,6 +101,8 @@ async function act(work) {
 // DASH-12: a change with no undo asks for one more tick in its confirmation.
 const ACKNOWLEDGE = "I understand this change can't be undone.";
 const lasting = (action) => (isPermanent(action) ? ACKNOWLEDGE : null);
+// OPT-7 (D74): the tick, once given, goes with the approval; the server asks for it on a change with no undo.
+const ticked = (action) => (isPermanent(action) ? { acknowledged: true } : {});
 
 const actions = {
   approve: (proposal) => act(async () => {
@@ -108,7 +110,7 @@ const actions = {
       confirm: `Approve: ${actionLabel(proposal.action)}`, acknowledge: lasting(proposal.action) });
     if (!ok) return;
     const reply = await post('/api/response/review', { proposal_id: proposal.proposal_id, action: proposal.action,
-      target: proposal.target, choice: 'approve', execute: true });
+      target: proposal.target, choice: 'approve', execute: true, ...ticked(proposal.action) });
     return said(reply) || `Approved: ${actionLabel(proposal.action)} on ${proposal.target}; the Execution agent applies it.`;
   }),
   reject: (proposal) => act(async () => {
@@ -131,7 +133,8 @@ const actions = {
         ? 'It is checked again first; the Execution agent then applies exactly this, once.' : 'Nothing changes in the system.'),
         ...(approve ? [] : note.parts)] });
     if (!ok) return;
-    const reply = await post('/api/inbox/review', { action_id: item.action_id, choice, ...(approve ? {} : note.value()) });
+    const reply = await post('/api/inbox/review', { action_id: item.action_id, choice,
+      ...(approve ? ticked(item.action) : note.value()) });
     return said(reply) || (approve ? `Approved: ${actionLabel(item.action)} on ${item.target}.`
       : `Rejected: ${actionLabel(item.action)} on ${item.target}.`);
   }),
@@ -170,6 +173,11 @@ const actions = {
   },
   showDecision: (id) => openDecision(id, overview),
   openIncident: (id) => openIncident(id, overview),
+  endObserve: (end, incident) => act(async () => {  // `observe <system> --end ...`
+    await post('/api/observe', incident ? { end, incident } : { end });
+    return { end_closer: 'Watching closer ended.', end_wait: 'The wait ended; the analysis runs again.',
+      clear_escalation: 'The escalation is cleared; its flags are analyzed again.' }[end];
+  }),
   analyze: () => act(async () => {  // `analyze <system>`
     await post('/api/analysis/start', { minutes: ((overview && overview.watch) || {}).window_minutes || 60,
       mode: (overview && overview.connector && overview.connector.id) || '' });
@@ -398,6 +406,10 @@ function setupHeader() {
   byId('zone-label').textContent = `Times in ${zoneLabel()}`;
   byId('effect-toggle').addEventListener('change', () => overview && render());
   byId('analyze-now').addEventListener('click', () => actions.analyze());
+  byId('observing').addEventListener('click', (event) => {  // OPT-5: end a watch closer or a wait, clear an escalation
+    const button = event.target.closest('button[data-end]');
+    if (button) actions.endObserve(button.dataset.end, button.dataset.incident);
+  });
   for (const item of MODES) {
     const button = document.querySelector(`#mode-group [data-mode="${item.mode}"]`);
     button.addEventListener('click', () => act(async () => {

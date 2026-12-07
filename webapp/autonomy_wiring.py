@@ -37,6 +37,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from product import autonomy, consent, gate, operators
+from product import option_kinds
 from product.approvals import approvals
 from product.integration import served_system
 from webapp import deps
@@ -315,7 +316,7 @@ class AutonomyWiring(Stage):
 
     def note_request(self, proposal: dict[str, Any], state: str, **fields: Any) -> None:
         """Move a proposal's action request to its next state; an applied one keeps when it applied."""
-        if not proposal or not proposal.get("action_id") or proposal.get("action") == self.connector.catalog.MONITORING:
+        if not proposal or not proposal.get("action_id") or option_kinds.changes_nothing(proposal.get("action"), self.connector.catalog):
             return
         record = {**gate.request(proposal, served_system(self.connector)), "gate": proposal.get("gate"), **fields}
         if "source" in fields and operators.label() and "operator" not in fields:
@@ -362,7 +363,7 @@ class AutonomyWiring(Stage):
         if self.response_state["status"] != "completed" or proposal is None or proposal.get("mode") != self.connector.id:
             return True
         self.save_recommendations(proposal)
-        if proposal["action"] == self.connector.catalog.MONITORING:
+        if option_kinds.changes_nothing(proposal["action"], self.connector.catalog):
             self.record_decision(proposal)
             return True
         self.join_plan(proposal)
@@ -491,7 +492,7 @@ class AutonomyWiring(Stage):
             other = slot.response_state.get("proposal") if slot is not mine else None
             running = slot is self.primary and self.analysis_running() or slot is not self.primary
             if (other and running and other is not proposal and other.get("target") and other.get("target") == proposal.get("target")
-                    and other.get("action") != self.connector.catalog.MONITORING):
+                    and not option_kinds.changes_nothing(other.get("action"), self.connector.catalog)):
                 return other
         return None
 
@@ -503,7 +504,7 @@ class AutonomyWiring(Stage):
         """
         proposal = self.response_state.get("proposal")
         if (self.response_state["status"] != "completed" or proposal is None or proposal.get("mode") != self.connector.id
-                or proposal["action"] == self.connector.catalog.MONITORING or proposal.get("approval_required") is not True):
+                or option_kinds.changes_nothing(proposal["action"], self.connector.catalog) or proposal.get("approval_required") is not True):
             return False
         async with self.review_lock:
             if self.response_state["proposal"] is not proposal or self.response_state["operator_choice"] is not None:

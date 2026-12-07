@@ -1,4 +1,4 @@
-# Agent contract 1.4.0
+# Agent contract 1.5.0
 
 What a Docker system serves so that Bounded Response can watch it and, where the pinned policy allows,
 control it. This repository owns the contract. A system serves it natively (the document portal does, through `contract_kit`) or through an
@@ -12,7 +12,7 @@ system.
 
 ## Versions
 
-`contract_version` is `MAJOR.MINOR.PATCH`. This document is 1.4.0. A MINOR release adds optional
+`contract_version` is `MAJOR.MINOR.PATCH`. This document is 1.5.0. A MINOR release adds optional
 fields or routes; Bounded Response ignores neither, so it refuses a system whose MAJOR differs from the
 one its connector speaks, and reads a newer MINOR only for the fields it knows (every schema here
 refuses unknown fields, so a newer MINOR means a newer build).
@@ -61,6 +61,20 @@ targeted action with a reversal, that always need a person's approval (decision 
   an older system is scanned as before. `contract_kit` (1.4.0) waits on its own event log and releases its lock
   meanwhile; a system with its own `/events` may instead check for new events a few times a second until its
   wait is up.
+
+**What 1.5.0 adds**, optional too, so a 1.4.0 answer is still a valid 1.5.0 answer (decision D74,
+[0009](../../decisions/0009-permanent-changes.md)): a change with no undo, said so before it is sent.
+
+- *Permanent actions.* A forward action of kind `purge` (delete something for good) or `rotate_credential` (issue a
+  new credential and destroy the old one) has no reversal and gives `permanent_reason`: why it can't be undone, at
+  most 200 characters, shown to the operator and to the agents as data. It is never temporary.
+- *Its reversible step first.* It may name `requires`: a reversible forward action of the same target (or, for a
+  targeted action, the same target type and format) that must be in effect on the request's target. Until it is,
+  the system answers `refused` with the reason `required_step_not_in_effect`, and nothing changes. `contract_kit`
+  checks it before the switch runs.
+- A permanent action with one exact target may have no state, as a repair has none; one with a state shows it in
+  `/controls`, with no reversal to lift it. Bounded Response never runs one automatically, never as its own pick,
+  ranks it last, and asks the operator for one more acknowledgement (D74).
 
 ## Listeners, identities and limits
 
@@ -195,7 +209,8 @@ Every control route needs the control identity.
   never received it.
 - **Statuses.** `applied` (the control now holds), `already_in_effect` (it held already: nothing
   changed, and a temporary control keeps its end), `refused` (with a `reason`: nothing changed). A
-  reversal is a control like any other.
+  reversal is a control like any other. A permanent action (1.5.0) has no reversal: once applied it stays, and its
+  `requires` step must hold first (`refused`, `required_step_not_in_effect`).
 - **Effect.** A control changes only its target. Each applied control and reversal records a
   `control_changed` event, which the result names (`control_event_id`).
 - **Scoped identity.** The control identity reaches only the actions `/capabilities` lists: a

@@ -286,7 +286,7 @@ def test_the_drafted_sign_in_apps_offers_let_one_confirmation_limit_a_client_on_
     text = "\n".join(said)
     assert status == 0, text
     # EASE-4: the policy's line says what may run on its own and what is never acted on.
-    assert "Policy: rate_limit_logins may run on its own within the automatic limits; 4 control(s) need your " \
+    assert "Policy: rate_limit_logins may run on its own within the automatic limits; 5 control(s) need your " \
            "approval; never acted on: account admin; client 127.0.0.1, ::1" in text
     assert "rate_limit_logins may run on its own for one client outside the protected ones, for at most 300" in text
     override = record.folder / identities.OVERRIDE

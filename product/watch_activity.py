@@ -6,6 +6,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
+from product import option_kinds
 from product.watch_state import (ANSWERED_BADLY, DASHBOARD_TIMEOUT, FINISHED, RATE_WINDOW, SECOND_LOOK, SETTLED, STALE,
                                  UNREACHABLE)
 from product.watch_state import WatchState
@@ -81,7 +82,8 @@ class WatchActivity(WatchState):
                 "model_calls": {"used": self.ledger.used(now), "cap": self.settings.model_calls_per_hour,
                                 "window_minutes": int(self.ledger.window.total_seconds() // 60)},
                 "analyze_headless": self.settings.analyze_headless, "dashboard_open": self.dashboard_open(now),
-                "detection": self.detector.view()}
+                "detection": self.detector.view(),
+                "observing": self.observe_view()}  # OPT-5 (D82): watching closer, a wait, escalations
 
     def activity(self, snap: dict[str, Any]) -> dict[str, Any]:
         """What Bounded Response is doing now, as {"kind", "text"}; a wait also carries "expires_at".
@@ -281,6 +283,9 @@ class WatchActivity(WatchState):
             if response["action"] == self.connector.catalog.MONITORING:
                 self.note("agent", f"the Investigation agent rates the risk {investigation.get('risk_level')}; Response: keep monitoring, "
                                    f"no action needed · {response['proposal_id']}, {calls} model calls")
+            elif option_kinds.core(response["action"]):  # OPT-5 (D82): it ran at once, with nothing to approve
+                self.note("agent", f"the Response agent chose to {option_kinds.label(response['action'])}; nothing "
+                                   f"changes in the system · {response['proposal_id']}, {calls} model calls")
             elif response.get("observe_only"):
                 self.note("alert", f"the Response agent proposes to {self.label(response['action'])}: kept for the record, "
                                    f"since Bounded Response observes only · {response['proposal_id']}, {calls} model calls")

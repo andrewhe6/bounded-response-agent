@@ -19,6 +19,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Mapping, Sequence
 
+from contract_kit.system import REQUIRED_STEP
+from integrations.contract import containers as container_controls
 from integrations.contract import flows as flow_evidence
 from integrations.contract import scan as scanning
 from integrations.contract.catalog import Catalog
@@ -32,7 +34,7 @@ from integrations.contract.runtime import RuntimeReader
 from integrations.contract.settings import ContractSettings, load_contract_settings
 from integrations.contract.executor import ContractExecutor, ContractGrantChecks, derived
 from integrations.contract.tools import ContractMcpClient, captures, register_control_tools, register_tools
-from product import consent, techniques
+from product import consent, option_kinds, techniques
 from product.carried import activity
 from product.comparison import ANSWERED, HISTORY_LIMITS, INCOMPLETE, Model, history_of
 from product.comparison import matches as scanning_matches
@@ -87,6 +89,12 @@ class ContractConnector:
         # O10 (decision D21): the opted-in project's Docker runtime, read-only, when the settings name it.
         self.runtime = RuntimeReader(self.settings.docker_project) if self.settings.docker_project else None
         self.catalog = Catalog(self.manifest)
+        # OPT-3 (D80): the one opted-in service's container-level controls, through this computer's docker CLI only
+        spec = self.manifest.data.get("container_controls")
+        self.containers = container_controls.Containers(spec) if spec else None
+        # OPT-4: the scope of each action that declares one, and the narrower action it widens
+        self.scopes = {action["name"]: {"scope": action["scope"], "same_as": action.get("same_as")}
+                       for action in self.manifest.actions if action.get("scope")}
         self.title = self.manifest.data["title"]
         self.system = self.manifest.system
         self.policy_id = self.manifest.data["reference"]["policy_id"]
@@ -112,7 +120,8 @@ class ContractConnector:
             investigation_instructions=self.manifest.data["instructions"]["investigation"],
             response_instructions=self.manifest.data["instructions"]["response"], routine_reason=ROUTINE_REASON,
             actions=(tuple(entry.name for entry in self.catalog.FORWARD) if self.model
-                     else (MONITORING, *(action["name"] for action in self.targeted))),
+                     else (MONITORING, *(action["name"] for action in self.targeted),
+                           *(entry.name for entry in self.catalog.FORWARD if entry.container is not None))),
             monitoring_action=MONITORING, plan_next_options=tuple(action["name"] for action in second),
             plan_next_rule=("plan_next is only for " + ", ".join(
                 f"{action['requires']['enabled_by']} when it enables {action['name']}" for action in second)
@@ -133,9 +142,13 @@ class ContractConnector:
     # ----- identity
 
     def describe(self, scan: Mapping[str, Any] | None = None, problem: str | None = None) -> dict[str, Any]:
+        spec = self.manifest.data.get("container_controls")
         labels = {"actions": {name: entry for name, entry in (
             *((action["name"], action["label"]) for action in self.manifest.actions),
-            *((action["reversal"], action["reversal_label"]) for action in self.manifest.actions if action["reversal"]))},
+            *((action["reversal"], action["reversal_label"]) for action in self.manifest.actions if action["reversal"]),
+            *((item["name"], item["label"]) for item in (container_controls.actions(spec) if spec else ())),
+            *((item["reversal"], item["reversal_label"]) for item in (container_controls.actions(spec) if spec else ())
+              if item["reversal"]))},
                   "rules": dict(self.manifest.data["labels"].get("rules", {})),
                   "preconditions": dict(self.manifest.data["labels"].get("preconditions", {})),
                   "functions": {item["id"]: item["label"] for item in self.manifest.data["functions"]}}
@@ -292,7 +305,11 @@ class ContractConnector:
 
     async def capture(self, minutes: int, *, end: Any = None, anomalies: Any = None,
                       carried: Any = None) -> ContractEvidence:
-        return await self._evidence().capture(minutes, end=end, anomalies=anomalies, carried=carried)
+        runtime = None
+        if self.runtime is not None and option_kinds.RUNTIME_READ.get():  # OPT-5a: a gather, where D21 opted in
+            runtime = await asyncio.to_thread(self.runtime.read)
+            runtime = runtime if runtime is not None else {"unavailable": self.runtime.problem or "not read"}
+        return await self._evidence().capture(minutes, end=end, anomalies=anomalies, carried=carried, runtime=runtime)
 
     def carry(self, notes: Any, scan: Mapping[str, Any]) -> dict[str, Any] | None:
         """Z5c: what the watch keeps of a run whose manifest describes approved changes (comparison.py)."""
@@ -307,7 +324,8 @@ class ContractConnector:
         evidence = ContractResponseEvidence(self.manifest, self.client, self._references, self.profile)
         if (isinstance(base, ContractEvidence) and getattr(base, "run_id", None) and base.minutes == minutes
                 and base.end.isoformat() == str(end) and await base.is_current()):
-            for name in ("run_id", "data", "end", "minutes", "anomalies", "carried", "health", "controls", "catalog"):
+            for name in ("run_id", "data", "end", "minutes", "anomalies", "carried", "health", "controls", "catalog",
+                         "runtime"):
                 setattr(evidence, name, getattr(base, name))
             return evidence
         return await evidence.capture(minutes, end=end, anomalies=anomalies, carried=carried)
@@ -340,7 +358,7 @@ class ContractConnector:
             # The same shape the model gives, with nothing grouped into units: Response can still
             # record continued monitoring (found live, Q7: a draft has no comparison, and Response
             # stopped as unavailable on the missing request lists).
-            return {"baseline_id": baseline["id"], "policy_id": self.policy_id, "provisional": True,
+            return option_kinds.annotate({"baseline_id": baseline["id"], "policy_id": self.policy_id, "provisional": True,
                     "mission": {"mission_supported": health["healthy"]}, "controls": context["controls"],
                     "completed_request_ids": [], "suspicious_flows": [], "suspicious_request_ids": [],
                     "denied_or_failed_request_ids": [], "receipt_ids": [], "request_count": 0,
@@ -353,11 +371,11 @@ class ContractConnector:
                                     "preconditions_hold": True, "failed_preconditions": [], "executable": True,
                                     "could_stop": "No behavior is stopped.",
                                     "mission_disruption": "No additional disruption.", "limitations": []},
-                                   *targeted],
+                                   *targeted, *self.container_candidates(health)],
                     "uncertainties": ["The manifest has no comparison model: only monitoring and the actions "
                                       "the evidence names a target for are compared.",
                                       *([ANSWERED] if answered else []),
-                                      *HISTORY_LIMITS.get(held, ())]}
+                                      *HISTORY_LIMITS.get(held, ())]}, self.catalog, self.scopes)
         carried = context.get("carried") or {}
         checked = self.model.compare(events, baseline, {
             "answered": carried.get("answered"), "earlier": carried.get("run"), "own": carried.get("own"),
@@ -365,11 +383,13 @@ class ContractConnector:
             "latest_sequence": context["latest_sequence"], "history": held,
             "dependencies": context.get("mission_dependencies") or [],
             "anomalies": context.get("anomalies"), "controls": context.get("controls"), "map": self.reviewed_map})
-        checked["candidates"] = [*checked["candidates"], *targeted]
+        checked["candidates"] = [*checked["candidates"], *targeted,
+                                 *self.container_candidates(context.get("health") or {})]
         checked["answered"] = [*checked["answered"], *answered]
         if answered and ANSWERED not in checked["uncertainties"]:
             checked["uncertainties"] = [*checked["uncertainties"], ANSWERED]
-        return {"baseline_id": baseline["id"], **checked}
+        # OPT-1: each option's kind and scope, and the core's own options (product/option_kinds.py)
+        return option_kinds.annotate({"baseline_id": baseline["id"], **checked}, self.catalog, self.scopes)
 
     def targeted_candidates(self, events: list[dict[str, Any]], baseline: Mapping[str, Any],
                             context: Mapping[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -405,18 +425,30 @@ class ContractConnector:
             # A target the control already holds can't take it again (found live, Q16): the option
             # aims at the next one the evidence names.
             holding = {item.get("target") for item in (state or {}).get("targets") or [] if item.get("in_effect") is True}
+            # OPT-7 (D74): a change with no undo aims only at a target its reversible step already holds
+            step = action.get("required_step")
+            ready = None if step is None else {
+                item.get("target") for item in ((held.get(step) if type(held) is dict else None) or {}).get("targets")
+                or [] if item.get("in_effect") is True}
             counts: dict[str, int] = {}
-            covered = False
+            covered = waiting = False
+            when = action.get("target_when")  # OPT-2: only these flagged events name its target
             for event in flagged:
+                if when is not None and not scanning_matches(event, when):
+                    continue
                 value = lookup(event, path)
                 if type(value) is str and self.catalog.target_ok(name, value):
                     if value in holding:
                         covered = True
                         continue
+                    if ready is not None and value not in ready:
+                        waiting = True
+                        continue
                     counts[value] = counts.get(value, 0) + 1
             target = max(sorted(counts), key=lambda item: counts[item]) if counts else ""
             support = [event["event_id"] for event in events if target and lookup(event, path) == target][-12:]
-            failed = ([] if target else ["it is already in effect on every target the evidence names"] if covered
+            failed = ([] if target else [f"{REQUIRED_STEP}: {step} first"] if waiting
+                      else ["it is already in effect on every target the evidence names"] if covered
                       else ["the evidence names no target"])
             if history_of(events, context) == INCOMPLETE:
                 failed.append("complete_run_history")
@@ -432,6 +464,29 @@ class ContractConnector:
                         "parameters": {key: bounds["default"] for key, bounds in action["parameters"].items()},
                         "duration_seconds": action.get("default_duration_seconds")})
         return out, answered
+
+    def container_candidates(self, health: Mapping[str, Any]) -> list[dict[str, Any]]:
+        """OPT-3 (D80): the opted-in service's container-level controls, last, as options a person may choose or the
+        Response agent may name; from the pinned manifest alone, so the comparison computed again before a grant is
+        the same. What they would stop isn't known from the evidence, so none counts as stopping it."""
+        spec = self.manifest.data.get("container_controls")
+        if not spec:
+            return []
+        out = []
+        for entry in self.catalog.FORWARD:
+            if entry.container is None:
+                continue
+            failed = [] if entry.executable else ["container-level controls need a pinned manifest of a synthetic system"]
+            out.append({"action": entry.name, "target": entry.target, "disruption_rank": entry.rank,
+                        "exact_target_observed": None, "supporting_event_ids": [], "stops_flows": [], "leaves_open": [],
+                        "would_stop_observed_activity": False, "enables": None,
+                        "mission_requirement_met": (health or {}).get("healthy") is True, "affected_functions": [],
+                        "preconditions_hold": not failed, "failed_preconditions": failed,
+                        "executable": entry.executable, "could_stop": spec["could_stop"],
+                        "mission_disruption": spec["mission_disruption"],
+                        "limitations": [f"A container-level control on {spec['service']}: the evidence doesn't say which "
+                                        "flagged activity runs in it, so it is a person's choice."]})
+        return out
 
     def refuse_action(self, action: str, comparison: Mapping[str, Any]) -> str | None:
         """An action whose own requirement fails now (a two-step plan's second step) is refused."""
@@ -526,7 +581,11 @@ class ContractConnector:
         return ContractExecutor(self, grants, journal, before_write)
 
     async def lookup(self, operation: Mapping[str, Any]) -> dict[str, Any]:
-        """What became of an unsettled operation, from `/operations/{id}` (read-only)."""
+        """What became of an unsettled operation, from `/operations/{id}` (read-only); a container-level control's,
+        from its readback (D80), never sent again."""
+        entry = self.catalog.REGISTRY.get(str(operation.get("action")))
+        if entry is not None and entry.container is not None:
+            return await self.container_lookup(entry)
         found = await asyncio.to_thread(self.client.read, f"/operations/{operation['operation_id']}")
         if found["state"] == "pending":
             return {"verdict": "unknown", "detail": "the system has the operation but no outcome yet",
@@ -541,6 +600,18 @@ class ContractConnector:
         return {"verdict": "reversed" if reversed_since else "applied", "detail": "the system recorded it",
                 "control_event_id": found["control_event_id"], "in_effect": found["in_effect"]}
 
+    async def container_lookup(self, entry: Any) -> dict[str, Any]:
+        state = await asyncio.to_thread(self.containers.read) if self.containers is not None else None
+        forward = entry.reverses or entry.name
+        held = container_controls.in_effect(forward, state)
+        if held is None:
+            return {"verdict": "unknown", "detail": "the container's readback can't tell (a restart, or no readback)",
+                    "control_event_id": None, "in_effect": None}
+        applied = held is (entry.reverses is None)
+        return {"verdict": "applied" if applied else "not_applied",
+                "detail": "the container's readback shows it " + ("done" if applied else "not done"),
+                "control_event_id": None, "in_effect": held}
+
     def control_tool_call(self, action: str, grant_id: str, proposal_id: str, target: str) -> tuple[str, dict]:
         return "apply_control", {"grant_id": grant_id, "proposal_id": proposal_id, "action": action, "target": target}
 
@@ -554,6 +625,9 @@ class ContractConnector:
         run, held = scan.get("run_id"), scan.get("controls") or {}
 
         def lives(record: Mapping[str, Any]) -> bool:
+            entry = self.catalog.REGISTRY.get(record["action"])
+            if entry is not None and entry.container is not None:  # OPT-3: its readback, or unknown: it holds
+                return container_controls.in_effect(record["action"], scan.get("containers")) is not False
             if scan["sequence"] < scanning.sequence(record["control_event_id"]):
                 return True  # the scan hasn't seen it yet
             state = held.get(record["action"])
@@ -607,7 +681,8 @@ class ContractConnector:
 
         def offer(entry: Any, item: dict[str, Any]) -> None:
             target: dict[str, Any] = next((each for each in held.get(entry.name, {}).get("targets") or []
-                                           if each.get("target") == item["target"]), {})
+                                           if each.get("target") == item["target"]), {}) if entry.targeted else (
+                held.get(entry.name) or {})  # OPT-2: an exact temporary control's end is its own entry's
             (temporary if entry.temporary else found).append({
                 **item, "auto": not entry.temporary, "ends_at": target.get("expires_at") if entry.temporary else None,
                 "needed_by": [] if entry.targeted else self.needed_by(entry.name, state, changed)})
@@ -615,6 +690,11 @@ class ContractConnector:
             entry = self.catalog.REGISTRY[self.catalog.REPAIR]
             found.append({"key": scan["service_down_event"], "kind": "repair", "origin": "agent", "action": entry.name,
                           "target": entry.target, "reverses": None, "run_id": run, "proposal_id": None})
+        if scan.get("service_down_event") and self.catalog.CONTAINER_REPAIR:  # OPT-3: after the system's own repair
+            entry = self.catalog.REGISTRY[self.catalog.CONTAINER_REPAIR]
+            found.append({"key": f"{scan['service_down_event']}+container", "kind": "repair", "origin": "agent",
+                          "action": entry.name, "target": entry.target, "reverses": None, "run_id": run,
+                          "proposal_id": None})
         for record in reversed(executions):
             forward = self.catalog.forward(record["action"])
             if forward is not None and record["reversal"]:

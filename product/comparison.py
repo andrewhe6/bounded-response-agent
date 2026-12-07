@@ -433,16 +433,25 @@ class Model(ModelUnits, ModelPredictions):
         """S5: with a pinned map, each option's rank moves by what the map changes in its business
         cost: the weight of the functions it interrupts by the map, less their weight by the
         manifest alone (mission 3, business 2, supporting 1; an unknown effect weighs like an
-        interruption, a move to a backup 1). A map that agrees with the manifest changes no rank;
+        interruption, a move to a backup 1). A map that agrees with the manifest changes no rank, and
+        options of the same cost keep one rank (OPT-2: a system may offer several at one disruption);
         ties keep the manifest's order, which each option keeps as `manifest_rank`."""
         def cost(affected: Any, weights: Mapping[str, Any]) -> int:
             return sum(CRITICALITY_WEIGHT.get(weights.get(hit["function"]), 2)
                        if hit["effect"] in ("interrupted", None) else 1 for hit in affected)
-        ranked = sorted((item for item in candidates if item["disruption_rank"] != 0), key=lambda item: (
-            item["disruption_rank"] + cost(item["affected_functions"], criticality)
-            - cost(plain.get(item["action"], []), reviewed_criticality), item["disruption_rank"]))
-        for position, item in enumerate(ranked, 1):
-            item["manifest_rank"], item["disruption_rank"] = item["disruption_rank"], position
+        def key(item: dict[str, Any]) -> int:
+            return int(item["disruption_rank"] + cost(item["affected_functions"], criticality)
+                       - cost(plain.get(item["action"], []), reviewed_criticality))
+        keyed = sorted(((key(item), item) for item in candidates if item["disruption_rank"] != 0),
+                       key=lambda pair: (pair[0], pair[1]["disruption_rank"]))
+        moved = any(value != item["disruption_rank"] for value, item in keyed)
+        rank, last = 0, None
+        for value, item in keyed:
+            if value != last:  # a new cost: the next rank
+                rank, last = rank + 1, value
+            item["manifest_rank"] = item["disruption_rank"]
+            if moved:
+                item["disruption_rank"] = rank
 
     def _plans(self, candidates: list[dict[str, Any]]) -> None:
         """A two-step plan: the first step enables the second when only the second would stop every

@@ -111,7 +111,9 @@ def test_independent_proposal_and_mission_comparison(kind, action):
         c = p["observed_comparison"]
         assert c["mission"]["mission_supported"] is True
         assert c["mission"]["processed_orders"] == 1
-        candidates = {item["action"]: item for item in c["candidates"]}
+        candidates = {item["action"]: item for item in c["candidates"] if item["category"] != "observe"
+                      or item["action"] == "continue_monitoring"}
+        candidates.pop("escalate")  # OPT-1: the core's own options, listed after monitoring
         assert list(candidates) == ["continue_monitoring", "restrict_network_flow", "block_one_destination",
                                     "disable_account", "activate_backup", "isolate_workstation"]
         assert "order submissions" in candidates["isolate_workstation"]["mission_disruption"]

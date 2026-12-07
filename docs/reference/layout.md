@@ -46,6 +46,7 @@ missing. Two rules shape the layout:
 | `watch_settle.py` | The watch's settling: a follow-up, a restore, a join, a wait, or an automatic analysis |
 | `watch_retries.py` | The watch's tries again: flags kept after a model that couldn't be reached, until they leave the window |
 | `watch_activity.py` | The watch's activity line, log and status, the incidents' timeline, and the business rate |
+| `watch_observe.py` | The choices that change nothing, as the watch keeps them: gather evidence, watch closer, a wait, an escalation (OPT-5) |
 | `watch_ledger.py` | The call ledger: the last hour's model calls, which bound what the watch starts |
 | `detection/rules.py` | Evaluates reviewed detection rules |
 | `detection/predicates.py` | The predicates that checks and comparisons combine |
@@ -72,6 +73,7 @@ missing. Two rules shape the layout:
 | `response.py` | The Response agent: its run, its model calls and its tools |
 | `response_shape.py` | What a Response agent's reply may hold, and its schema |
 | `response_options.py` | The options trusted code writes itself: its own pick (D46), monitoring, and each option's words |
+| `option_kinds.py` | Each option's kind (observe, control, repair, escalate) and the core's own options, offered as the policy lists them (OPT-1) |
 | `response_rethink.py` | A re-think after a rejection: what it is shown, and the picks trusted code refuses |
 | `response_check.py` | The check of a reply: its fields, citations, and an own option's steps |
 | `gate.py` | The Policy Gate |
@@ -124,6 +126,7 @@ missing. Two rules shape the layout:
 | `watch_wiring.py` | What the watch may read and ask for |
 | `history.py` | The decision history's records, and its read routes |
 | `overview.py` | The page's read routes; an incident's report (USE-3) |
+| `observe.py` | The choices that change nothing, started on the pick or the operator's choice, and ended by a person (OPT-5) |
 | `everyday.py` | Flags marked expected and the baseline additions they suggest (USE-5); each day's counts and the trends (USE-6) |
 | `permanence.py` | Which changes have no undo, and which undo the system no longer allows, for the page to mark (DASH-12) |
 | `mcp_tools.py` | The MCP server |
@@ -184,6 +187,7 @@ missing. Two rules shape the layout:
 | `flows.py` | Its flows for the flow graph |
 | `executor.py` | One control, verified; the grant checks |
 | `runtime.py`, `docker_local.py` | Read-only container counters, on this computer's Docker only |
+| `containers.py` | Container-level controls on one opted-in service (D80), on this computer's Docker only |
 | `conformance.py` | The system check |
 
 ## `integrations/warehouse/`: the warehouse connector

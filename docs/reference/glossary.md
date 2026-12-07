@@ -99,6 +99,10 @@ An instance runs one loop. Each part of it is a **stage**.
 | **report** | What the Investigation agent writes. |
 | **comparison** | Trusted code's account of every option: what it would stop, and what it would cost. |
 | **option** | One choice in the comparison. |
+| **kind** (of an option) | What an option is, from the registry or the core, never the model: **observe** (continued monitoring, gather evidence, watch closer, wait with a deadline), **control**, **repair** or **escalate**. An observe option or escalation changes nothing in the system (D82). |
+| **escalation** | The core's option that marks an incident for a person, with the reason: Bounded Response stops proposing for it, and its flags wait, until a person clears it (D82). |
+| **watch closer** | The core's observe option that, for a reviewed time, lowers the flagged units' rule thresholds and shortens the scan interval; it ends by itself (D82). |
+| **scope** | How much one control covers, where a system offers the same control at more than one (one flow, a whole destination). The comparison lists the narrowest first. |
 | **proposal** | The option the Response agent picks. |
 | **recommendation** | An option no connector can send. It is saved for you, and never sent. |
 | **plan**, **step** | Two or more options applied in order; each one is a step. |
@@ -159,6 +163,7 @@ An instance runs one loop. Each part of it is a **stage**.
 | **undo** | A reversal you approve later. |
 | **reversal** | The opposite action that an action declares. |
 | **repair** | Restarting a failed service, after your approval. |
+| **change with no undo** | A purge or a rotation (D74): it has no reversal and says why, runs only once its reversible step holds on the same target, and takes your approval and one more acknowledgement. The dashboard marks it *Permanent*. |
 | **finding** | The follow-up's result, and only that: contained, continuing, or a side effect. |
 | **writer lease** | What lets one instance, and no other, send operations to a system. |
 

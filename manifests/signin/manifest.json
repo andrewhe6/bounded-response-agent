@@ -131,6 +131,25 @@
       "d3fend": [
         "D3-PR"
       ]
+    },
+    {
+      "name": "purge_sessions",
+      "kind": "purge",
+      "target": "one demo account, named in the request",
+      "reversal": null,
+      "disruption": 4,
+      "executable": true,
+      "autonomy": false,
+      "label": "Forget one account's remembered sign-ins for good",
+      "reversal_label": null,
+      "could_stop": "every refresh token of that account, for good: each of its devices signs in again in full",
+      "mission_disruption": "that person signs in again on every device; nobody else is affected",
+      "target_type": "account",
+      "target_format": "identifier",
+      "target_from": "detail.user",
+      "parameters": {},
+      "permanent_reason": "The refresh tokens are destroyed, not set aside: none can be given back, so every device signs in again.",
+      "required_step": "end_sessions"
     }
   ],
   "probes": [],

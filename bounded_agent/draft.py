@@ -33,6 +33,7 @@ from typing import Any, Callable
 
 from bounded_agent.ask import NeedsAnswer
 from contract_kit.system import FORMATS
+from product import option_kinds
 from product.detection.rules import PATH, STANDARD_RULES
 
 INVESTIGATION = ("You are the Investigation agent for {title}, a synthetic system. Examine the event evidence and compare routine and "
@@ -97,6 +98,10 @@ WORDING = {
     "reset_credential": ("sign-ins with {target}'s current password", "{target} must set a new password before it "
                                                                       "signs in"),
     "quarantine_file": ("every use of {target}", "{target} can't be read or changed until it is released"),
+    # agent contract 1.5.0 (D74): a change with no undo
+    "purge": ("every later use of {target}, for good", "{target} is gone for good: nothing brings it back"),
+    "rotate_credential": ("every use of {target}'s old secret, for good", "whoever held the old secret needs the new "
+                                                                         "one; the old can't be given back"),
 }
 # A targeted action's starting wording by kind ({noun}: its target type, such as client or account).
 TARGETED_WORDING = {
@@ -119,6 +124,10 @@ TARGETED_WORDING = {
                                                                                "before it signs in"),
     "quarantine_file": ("every use of the {noun} it names", "that {noun} can't be read or changed until it is "
                                                            "released"),
+    "purge": ("every later use of the {noun} it names, for good", "that {noun} is gone for good: nothing brings it "
+                                                                  "back"),
+    "rotate_credential": ("every use of the {noun} it names' old secret, for good", "whoever held the old secret needs "
+                                                                                    "the new one"),
 }
 # Where a targeted action's target comes from when the system reports a standard `login` event (Q17b).
 LOGIN_TARGETS = {"client": "detail.address", "account": "detail.user"}
@@ -325,6 +334,10 @@ def draft(client: Any, *, ask_target: Callable[[dict[str, Any]], str] | None = N
                   if item["reversal"] else None,
                   "could_stop": stops.format(**words)[:200],
                   "mission_disruption": costs.format(**words)[:200]}
+        if item.get("permanent_reason"):  # 1.5.0 (D74): a change with no undo, and the step it needs first
+            action["permanent_reason"] = item["permanent_reason"]
+            if item.get("requires"):
+                action["required_step"] = item["requires"]
         if targeted:
             carried = carried_fields(events, item["target_format"])
             try:
@@ -336,6 +349,11 @@ def draft(client: Any, *, ask_target: Callable[[dict[str, Any]], str] | None = N
                 seen[item["name"]] = (f"{action['target_from']}, carried by {carried.get(action['target_from'], 0)} "
                                       f"of the {len(events)} recent events")
         actions.append(action)
+    # D74: a change with no undo ranks above every reversible action
+    above = max((action["disruption"] for action in actions if action["reversal"]), default=0) + 1
+    for action in actions:
+        if "permanent_reason" in action:
+            action["disruption"] = min(9, max(action["disruption"], above))
     if needed:
         (first, carried), rest = needed[0], needed[1:]
         raise NeedsTargetFrom(first, carried, more=[f"\"target_from.{name}\" ({offered(found)})"
@@ -368,7 +386,9 @@ def draft(client: Any, *, ask_target: Callable[[dict[str, Any]], str] | None = N
                                      "service that becomes unavailable, are worth investigating. One refused "
                                      "event alone is usually ordinary."}],
         "response_policies": [{"id": f"POL-{upper}-RESPONSE", "title": f"{title} response policy",
-                               "allowed_actions": names, "approval_required_for": names[1:], "constraints": [],
+                               "allowed_actions": [*names, *option_kinds.CORE],  # D82: the core's own options
+                               "approval_required_for": names[1:], "constraints": [],
+                               "observe_limits": option_kinds.default_limits(),
                                "limitations": ["A draft: every action needs approval until it is reviewed."]}]}
     guarded = protected(capabilities)
     if guarded:

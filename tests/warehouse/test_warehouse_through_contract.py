@@ -82,7 +82,13 @@ def test_the_manifest_is_the_warehouse_model_as_reviewed_data():
         assert all(entry.get(key) == adapted(action[key]) for key in ("stops", "needs_suspicious", "requires",
                                                                       "target_observed") if key in action)
         assert actions.REGISTRY[action["name"]].reversal == entry["reversal"]
-    assert {name for name, item in forward.items() if item["autonomy"]} == set(actions.AUTONOMY_ELIGIBLE)
+    # OPT-2: the controls the lab serves only through the adapter are the manifest's own (D81: its flow rate limit
+    # may run automatically too); the six options are the warehouse connector's, alike.
+    assert {name for name, item in forward.items() if item["autonomy"]} - actions.CONTRACT_ONLY == set(
+        actions.AUTONOMY_ELIGIBLE)
+    assert set(forward) == set(actions.REGISTRY) - {actions.MONITORING} - {
+        name for name, entry in actions.REGISTRY.items() if entry.reverses} | {
+        name for name in actions.CONTRACT_ONLY if forward.get(name)}
     # One reviewed reference: the contract connector's copy is the warehouse connector's, byte for byte.
     assert (FOLDER / "reference.json").read_bytes() == (REPO / "reference" / "warehouse_reference.json").read_bytes()
 
@@ -101,7 +107,9 @@ def test_both_connectors_flag_every_recorded_event_and_edge_case_alike(tmp_path,
 
 @pytest.mark.parametrize("label,events,health,rules_view", CASES, ids=[case[0] for case in CASES])
 def test_both_comparisons_agree_on_every_recorded_checkpoint(label, events, health, rules_view):
-    model = Model(MANIFEST["comparison"], MANIFEST["actions"], monitoring=actions.MONITORING, policy_id="POL-WH-RESPONSE")
+    # The six options and the repair: the adapter's own controls (OPT-2) are compared in this file's matrix rows.
+    native = [action for action in MANIFEST["actions"] if action["name"] not in actions.CONTRACT_ONLY]
+    model = Model(MANIFEST["comparison"], native, monitoring=actions.MONITORING, policy_id="POL-WH-RESPONSE")
     translated = [translate(event, {}) for event in events["events"]]
     run, dependencies = health["run_id"], mission_dependencies(REFERENCES)
     for controls, deps in itertools.product(list(control_states(run)), (dependencies, [])):
@@ -211,10 +219,14 @@ def test_mx01_through_the_adapter_ambient_traffic_is_never_analyzed(w):
 @pytest.mark.parametrize("row,activity,action,policy", [
     ("MX-02", "helper", "restrict_network_flow", True),
     ("MX-03", "bulk", "restrict_network_flow", True),
-    ("MX-05", "stager", "block_one_destination", False),
-    ("MX-06", "drop", "disable_account", False)])
+    # OPT-2 (lab 3.5.0): the adapter offers controls the course's six don't, and each of these is less disruptive than
+    # the warehouse connector's answer: the stager's staged export quarantined (not the whole archive blocked), and the
+    # helper's sessions on workstation-07 ended (not its account disabled, which stops the label sync too).
+    ("MX-05", "stager", "quarantine_export", False),
+    ("MX-06", "drop", "end_sessions", False)])
 def test_matrix_rows_through_the_adapter_get_the_warehouse_connectors_answers(w, row, activity, action, policy):
-    """The same answer, tier and verification as the warehouse connector's rows in test_matrix.py."""
+    """The warehouse connector's tier and verification for its rows in test_matrix.py; its answer too, unless one of
+    the adapter's own controls stops the same activity with less disruption."""
     from lab_fixture import tick as ambient_tick
     from contract_dashboard import analyze, approve
 
@@ -231,9 +243,10 @@ def test_matrix_rows_through_the_adapter_get_the_warehouse_connectors_answers(w,
         execution = approve(w)
     assert execution["status"] == "verified", (row, execution)
     assert execution["authorized_by"] == ("policy" if policy else "operator")
-    controls = w.env.labs["orders"].controls()
+    controls, more = w.env.labs["orders"].controls(), w.env.labs["orders"].more_controls()
     applied = {"restrict_network_flow": controls["flow"]["restricted"], "block_one_destination":
-               controls["destination"]["blocked"], "disable_account": not controls["account"]["enabled"]}
+               controls["destination"]["blocked"], "disable_account": not controls["account"]["enabled"],
+               "quarantine_export": more["export"]["quarantined"], "end_sessions": more["sessions"]["ended"]}
     assert applied[action] is True and w.calls == ["investigation", "response"]
 
 
@@ -370,11 +383,11 @@ def test_an_undo_whose_path_another_control_still_closes_is_checked_by_its_own_e
     analyze(w)  # the outside block is flagged (R5) and monitored
     step(w, "drop")
     overview = analyze(w)
-    assert overview["response"]["proposal"]["action"] == "disable_account", overview["response"]
+    assert overview["response"]["proposal"]["action"] == "end_sessions", overview["response"]  # OPT-2, as MX-06
     assert approve(w)["status"] == "verified"
     w.tick(w.browser, w.app)
     account = next(item for item in w.browser.get("/api/rollback").json()["candidates"]
-                   if item["action"] == "enable_account")
+                   if item["action"] == "allow_sessions")
     reply = w.browser.post("/api/rollback/request", json={key: account[key] for key in ("key", "action", "target")})
     assert reply.status_code in (200, 202), reply.text
     result = restore(w.browser, w.app)
@@ -382,5 +395,85 @@ def test_an_undo_whose_path_another_control_still_closes_is_checked_by_its_own_e
     assert result["message"] == ("Its control lifted, and the mission holds; the path stays closed by "
                                  "block_one_destination.")
     assert result["result"]["held_by"] == ["block_one_destination"]
-    controls = w.env.labs["orders"].controls()
-    assert controls["account"]["enabled"] is True and controls["destination"]["blocked"] is True
+    controls, more = w.env.labs["orders"].controls(), w.env.labs["orders"].more_controls()
+    assert more["sessions"]["ended"] is False and controls["destination"]["blocked"] is True
+
+
+def chosen(w, action: str, target: str) -> dict:
+    """The operator picks another option of the comparison trusted code checked (Q13), and it waits for approval."""
+    proposal_ = w.browser.get("/api/response").json()["proposal"]
+    reply = w.browser.post("/api/response/choose", json={"proposal_id": proposal_["proposal_id"], "action": action,
+                                                         "target": target})
+    assert reply.status_code == 200, reply.text
+    return reply.json()["proposal"]
+
+
+def approved(w, proposal_: dict, **extra) -> tuple[int, dict | None]:
+    exact = {key: proposal_[key] for key in ("proposal_id", "action", "target")}
+    reply = w.browser.post("/api/response/review", json={**exact, "choice": "approve", "execute": True, **extra})
+    if reply.status_code != 200:
+        return reply.status_code, reply.json()
+    w.browser.portal.call(lambda: w.app.state.executor_task)
+    return 200, w.browser.get("/api/overview").json()["execution"]
+
+
+def test_opt2_the_helpers_flow_rate_limited_through_the_adapter_and_the_gateways_own_lift_is_no_outside_change(w):
+    """OPT-2 (lab 3.5.0, D81): the flow rate limit is an option beside the restriction, on the same flow, verified by the
+    helper's probe; the gateway lifts it by itself, and that lift is never flagged as a change made outside."""
+    from contract_dashboard import analyze
+    from lab_fixture import tick as ambient_tick
+
+    assert w.browser.post("/api/autonomy", json={"mode": "approval_only"}).status_code == 200
+    ambient_tick(w.env.labs, 2)
+    step(w, "helper")
+    overview = analyze(w)
+    candidates = {item["action"]: item for item in overview["response"]["proposal"]["observed_comparison"]["candidates"]}
+    limit = candidates["rate_limit_flow"]
+    assert limit["would_stop_observed_activity"] and limit["target"] == actions.FLOW
+    assert limit["disruption_rank"] >= candidates["restrict_network_flow"]["disruption_rank"]  # the restriction first
+    assert list(candidates).index("restrict_network_flow") < list(candidates).index("rate_limit_flow")
+    proposal_ = chosen(w, "rate_limit_flow", actions.FLOW)
+    assert proposal_["gate"]["outcome"] == "approval"
+    status, execution = approved(w, proposal_)
+    assert status == 200 and execution["status"] == "verified", execution
+    held = w.env.labs["orders"].more_controls()["flow_rate_limit"]
+    assert held["limited"] is True and held["id"] == actions.FLOW
+    lift = {"event_type": "control_changed", "source_asset": "gateway", "outcome": "observed",
+            "detail": {"action": "lift_flow_rate_limit", "target": actions.FLOW}}
+    assert w.env.connector.classify(lift, BASELINE) is None
+    assert classify(lift, BaselineView(BASELINE)) is None  # the warehouse connector reads the same pack
+    applied = {**lift, "detail": {"action": "rate_limit_flow", "target": actions.FLOW}}
+    assert w.env.connector.classify(applied, BASELINE)[0] == "R5"  # one applied outside Bounded Response still is
+    assert w.env.connector.classify({**lift, "source_asset": "coordinator"}, BASELINE)[0] == "R5"
+
+
+def test_opt7_the_staged_export_is_wiped_only_once_quarantined_and_only_with_the_acknowledgement(w):
+    """OPT-7 (D74, lab 3.5.0): the wipe has no undo. It is no option until the quarantine holds; then a person may
+    choose it, approve it only with the acknowledgement, and it is verified, with no undo offered."""
+    from contract_dashboard import analyze, approve
+
+    step(w, "stager")
+    overview = analyze(w)
+    candidates = {item["action"]: item for item in overview["response"]["proposal"]["observed_comparison"]["candidates"]}
+    wipe = candidates["wipe_staged_export"]
+    assert not wipe["preconditions_hold"] and wipe["failed_preconditions"] == ["required_step_not_in_effect"]
+    assert wipe["disruption_rank"] == max(item["disruption_rank"] for item in candidates.values())  # ranks last
+    assert overview["response"]["proposal"]["action"] == "quarantine_export"
+    assert approve(w)["status"] == "verified"
+    step(w, "stager")  # refused by the quarantine
+    overview = analyze(w)
+    wipe = next(item for item in overview["response"]["proposal"]["observed_comparison"]["candidates"]
+                if item["action"] == "wipe_staged_export")
+    assert wipe["preconditions_hold"] and not wipe["would_stop_observed_activity"]  # a person's choice, never a pick
+    assert overview["response"]["proposal"]["action"] != "wipe_staged_export"
+    proposal_ = chosen(w, "wipe_staged_export", "workstation-07/stock-export")
+    assert proposal_["gate"]["outcome"] == "approval" and "can't be undone" in proposal_["gate"]["reason"]
+    status, answer = approved(w, proposal_)
+    assert status == 409 and answer["acknowledge"] is True
+    assert w.env.labs["orders"].more_controls()["export"]["wiped"] is False
+    status, execution = approved(w, proposal_, acknowledged=True)
+    assert status == 200 and execution["status"] == "verified", execution
+    assert w.env.labs["orders"].more_controls()["export"] == {"id": "workstation-07/stock-export", "quarantined": True,
+                                                              "wiped": True}
+    w.tick(w.browser, w.app)
+    assert "wipe_staged_export" not in {item["action"] for item in w.browser.get("/api/rollback").json()["candidates"]}

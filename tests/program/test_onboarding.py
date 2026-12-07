@@ -22,6 +22,7 @@ from integrations.contract.connector import ContractConnector
 from integrations.contract.manifest import load, validate
 from integrations.contract.settings import ContractSettings
 from bounded_agent import draft as drafting
+from product import option_kinds
 from product.reference_store import validate_envelope
 from adapter_app import adapter_module, ADMIN, App, CONTROL, READ, write
 from draft_client import signin_client
@@ -77,8 +78,10 @@ def test_the_draft_is_a_valid_manifest_that_observes_only(tmp_path):
     assert {action["name"] for action in manifest["actions"]} == {
         "restrict_export_flow", "revoke_key", "block_export_destination", "set_read_only", "restart_exporter"}
     assert not any(action["autonomy"] for action in manifest["actions"]) and "comparison" not in manifest
-    assert reference["response_policies"][0]["approval_required_for"] == reference["response_policies"][0][
-        "allowed_actions"][1:]
+    drafted = reference["response_policies"][0]  # OPT-5: the core's options are allowed and never need approval
+    assert drafted["approval_required_for"] == [name for name in drafted["allowed_actions"][1:]
+                                                 if name not in option_kinds.CORE]
+    assert drafted["observe_limits"] == option_kinds.default_limits()
     out = tmp_path / "drafts"
     folder = out / "notes"
     folder.mkdir(parents=True)
@@ -184,9 +187,11 @@ def test_the_sign_in_app_drafts_whole_with_no_manifest_written_by_hand(tmp_path,
     assert drafted["rate_limit_logins"]["could_stop"] == "what the client it names does beyond the limit, for a while"
     # A label is a phrase inside other sentences: the system's period goes (read oddly in the log, live).
     assert all(label and not label.endswith(".") for action in manifest["actions"]
-               for label in (action["label"], action["reversal_label"]))
+               for label in (action["label"], action["reversal_label"]) if action["reversal"] or label is action["label"])
+    assert drafted["purge_sessions"]["reversal_label"] is None  # 1.3.0's change with no undo (D74) has no reversal
     policy = reference["response_policies"][0]
-    assert "autonomy" not in policy and policy["approval_required_for"] == policy["allowed_actions"][1:]
+    assert "autonomy" not in policy and policy["approval_required_for"] == [
+        name for name in policy["allowed_actions"][1:] if name not in option_kinds.CORE]
     assert policy["limits"] == {"protected": {"client": ["127.0.0.1", "::1"], "account": ["admin"]}}
 
     catalog = Catalog(Manifest(manifest, tmp_path, "draft", "draft", pinned=False))
@@ -218,15 +223,15 @@ def test_a_target_the_standard_events_dont_name_is_asked_or_stops_with_its_key(t
             return answer
     with pytest.raises(drafting.NeedsTargetFrom, match='target_from.rate_limit_logins'):
         drafting.draft(NoLogins())
-    # The app's five actions (1.1.0): each takes its target from a client or an account.
+    # The app's six actions (1.1.0, and 1.3.0's purge): each takes its target from a client or an account.
     asker = Asker({f"target_from.{name}": "detail.client" if name in ("rate_limit_logins", "block_client")
                    else "detail.account"
                    for name in ("rate_limit_logins", "disable_account", "block_client", "end_sessions",
-                                "reset_credential")}, interactive=False)
+                                "reset_credential", "purge_sessions")}, interactive=False)
     ask = lambda item: asker.text(f"target_from.{item['name']}", "where", check=drafting.target_path)  # noqa: E731
     manifest, _ = drafting.draft(NoLogins(), ask_target=ask)
     assert [action["target_from"] for action in manifest["actions"]] == [
-        "detail.client", "detail.account", "detail.client", "detail.account", "detail.account"]
+        "detail.client", "detail.account", "detail.client", "detail.account", "detail.account", "detail.account"]
     # FIX-6: a script without the answers is told every key it needs at once, not only the first.
     with pytest.raises(drafting.NeedsTargetFrom, match='"target_from.rate_limit_logins".*"target_from.reset_credential"'):
         drafting.draft(NoLogins(), ask_target=lambda item: Asker({}, interactive=False).text(

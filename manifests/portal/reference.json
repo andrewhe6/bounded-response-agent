@@ -52,7 +52,7 @@
          "match": {"event_type": "document_access", "outcome": "denied", "detail.probe": false},
          "summary": "a {detail.operation} with {detail.key} was refused ({detail.reason})", "techniques": []},
         {"id": "P5", "kind": "alert", "title": "a control changed outside Bounded Response",
-         "match": {"event_type": "control_changed"},
+         "match": {"event_type": "control_changed"}, "except": [{"event_type": "control_changed", "detail.action": "rate_limit_partner_sync", "detail.reason": "expired"}],
          "summary": "a control changed outside Bounded Response: {action_label} ({detail.target|80})", "techniques": ["T1685"]},
         {"id": "P6", "kind": "alert", "title": "a service unavailable",
          "match": {"event_type": "health_condition", "detail.available": false},
@@ -81,15 +81,30 @@
       "title": "Document portal response policy",
       "allowed_actions": ["continue_monitoring", "restrict_helper_flow", "allow_helper_flow", "revoke_reporting_key",
                           "restore_reporting_key", "block_partner_destination", "unblock_partner_destination",
-                          "set_read_only", "set_read_write", "quarantine_document", "release_document"],
+                          "set_read_only", "set_read_write", "quarantine_document", "release_document",
+                          "rate_limit_partner_sync", "lift_partner_sync_limit", "suspend_share_link",
+                          "restore_share_link", "purge_quarantined_file", "rotate_key",
+                          "gather_evidence",
+                          "watch_closer",
+                          "wait_for_evidence",
+                          "escalate"],
+      "observe_limits": {
+        "watch_closer": {"max_seconds": 1800, "default_seconds": 900, "threshold_percent": 50, "scan_seconds": 2},
+        "wait_for_evidence": {"max_seconds": 3600, "default_seconds": 900},
+        "gather_evidence": {"per_incident": 1, "window_factor": 2, "paging_factor": 2}
+      },
       "approval_required_for": ["restrict_helper_flow", "allow_helper_flow", "revoke_reporting_key",
                                 "restore_reporting_key", "block_partner_destination", "unblock_partner_destination",
-                                "set_read_only", "set_read_write", "quarantine_document", "release_document"],
+                                "set_read_only", "set_read_write", "quarantine_document", "release_document",
+                                "rate_limit_partner_sync", "lift_partner_sync_limit", "suspend_share_link",
+                                "restore_share_link", "purge_quarantined_file", "rotate_key"],
       "constraints": ["P1", "P3"],
       "limitations": ["Synthetic portal: every control acts on the local Docker portal only.",
-                      "An option never runs automatically if it may cut a flow, besides the activity it targets, that neither the reviewed baseline approves nor a pinned map covers (D28). Only a pinned map counts."],
+                      "An option never runs automatically if it may cut a flow, besides the activity it targets, that neither the reviewed baseline approves nor a pinned map covers (D28). Only a pinned map counts.",
+                      "The rate limit on the partner uploads may run automatically: one exact flow, for at most five minutes, and the portal lifts it by itself (decision D81).",
+                      "Rotating key-reporting and deleting a quarantined document can't be undone: each waits for your approval and your acknowledgement, only while its reversible step holds, and never runs automatically (decision D74)."],
       "autonomy": {
-        "eligible_actions": ["restrict_helper_flow"],
+        "eligible_actions": ["restrict_helper_flow", "rate_limit_partner_sync"],
         "max_in_flight": 1,
         "max_per_window": 2,
         "window_seconds": 600,
@@ -106,6 +121,14 @@
           "side_effect",
           "operator_undo"
         ]
+      },
+      "limits": {
+        "actions": {
+          "rate_limit_partner_sync": {"automatic": {"max_duration_seconds": 300},
+                                      "hard": {"max_duration_seconds": 300, "max_per_target": {"count": 3, "window_seconds": 900}}},
+          "purge_quarantined_file": {"hard": {"max_per_target": {"count": 1, "window_seconds": 86400}}},
+          "rotate_key": {"hard": {"max_per_target": {"count": 1, "window_seconds": 86400}}}
+        }
       }
     }
   ],

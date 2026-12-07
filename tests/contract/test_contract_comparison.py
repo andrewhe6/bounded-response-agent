@@ -41,7 +41,8 @@ def test_routine_exports_leave_nothing_to_stop(tmp_path):
     _, checked, candidates = compared(env)
     assert checked["suspicious_flows"] == [] and least(candidates) == MONITORING
     assert candidates["restrict_export_flow"]["failed_preconditions"] == ["suspicious_transfer_observed"]
-    assert [item["action"] for item in checked["candidates"]] == [
+    assert [item["action"] for item in checked["candidates"] if item["category"] in ("control", "repair")
+            or item["action"] == MONITORING] == [
         MONITORING, "restrict_export_flow", "revoke_key", "block_export_destination", "set_read_only"]
 
 

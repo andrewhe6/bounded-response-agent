@@ -35,7 +35,7 @@ from product import timing
 STAGES = ("detected", "assessed", "proposed", "approved", "authorized", "executing", "verified",
           "rolled_back", "undo_proposed", "restored")
 OUTCOMES = ("monitoring", "contained", "restored", "undo_rejected", "repair_rejected", "stood_down",
-            "run_changed", "denied", "recommended")
+            "run_changed", "denied", "recommended", "watching")
 REF_KINDS = ("events", "reports", "proposals", "audits", "rules", "anomalies", "techniques")
 MAX_REFS = 40          # per kind, per incident
 MAX_TEXT = 300
@@ -62,12 +62,13 @@ ROLE_OF = {
                      "not_analyzed"), "investigation"),
     **dict.fromkeys(("contain_first", "contain_declined"), "gate"),
     **dict.fromkeys(("proposed", "followup", "rethinking", "response_stopped", "recommended", "monitoring",
-                     "plan_continued", "undo_proposed", "stood_down"), "response"),
+                     "plan_continued", "undo_proposed", "stood_down", "gathering", "watching_closer", "waiting",
+                     "escalated"), "response"),
     **dict.fromkeys(("denied", "authorized", "autonomy_declined", "waiting", "revoked", "observed_only",
                      "already_in_effect"), "gate"),
     **dict.fromkeys(("executing", "verified", "rolled_back", "restored", "reconciled"), "executor"),
     **dict.fromkeys(("approved", "rejected", "acknowledged", "operator_chose", "undo_approved", "undo_rejected",
-                     "repair_rejected"), "person"),
+                     "repair_rejected", "escalation_cleared"), "person"),
 }
 
 

@@ -68,6 +68,47 @@ export function besideText(beside = []) {
   return `Also analyzing, beside it: ${each.join('; ')}`;
 }
 
+// OPT-5 (D82): what Bounded Response is doing that changes nothing in the system, each with its end.
+export function observingItems(observing = {}, now = new Date()) {
+  const items = [];
+  const closer = observing && observing.closer;
+  if (closer) {
+    const left = closer.until ? countdown(closer.until, now) : null;
+    items.push({ end: 'end_closer', button: 'End now',
+      text: `Watching closer${left && left !== 'expired' ? ` for ${left} more` : ''}: `
+        + `${(closer.subjects || []).join(', ') || 'the flagged units'} flag at ${closer.percent}% of their rules' thresholds` });
+  }
+  const wait = observing && observing.wait;
+  if (wait) {
+    const left = wait.until ? countdown(wait.until, now) : null;
+    items.push({ end: 'end_wait', button: 'Analyze now',
+      text: `Waiting for new evidence${left && left !== 'expired' ? ` (${left} left)` : ''}; the analysis runs again then` });
+  }
+  for (const item of (observing && observing.escalated) || []) {
+    items.push({ end: 'clear_escalation', incident: item.incident, button: 'Clear',
+      text: `Escalated to you${item.incident ? ` (${item.incident})` : ''}: ${item.reason || ''}`
+        + `${item.held ? ` · ${item.held} flagged event(s) wait` : ''}` });
+  }
+  return items;
+}
+
+function renderObserving(observing, now) {
+  const box = byId('observing');
+  if (!box) return;
+  const items = observingItems(observing, now);
+  box.replaceChildren(...items.flatMap((item) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = item.button;
+    button.dataset.end = item.end;
+    if (item.incident) button.dataset.incident = item.incident;
+    const words = document.createElement('span');
+    words.textContent = item.text;
+    return [words, button];
+  }));
+  show(box, items.length > 0);
+}
+
 export function renderHeader(overview, now = new Date()) {
   const step = byId('loop-stage');
   if (step) step.textContent = stageText(overview.stage);
@@ -114,6 +155,7 @@ export function renderHeader(overview, now = new Date()) {
   }
   byId('your-turn-panel').classList.toggle('needs-attention', Boolean(destination));
   const watch = overview.watch || {};
+  renderObserving(watch.observing, now);
   const waiting = (system.status === 'blocked' && watch.pending_alerts > 0) || Boolean(watch.gave_up);
   show(byId('analyze-now'), waiting && !(overview.analysis && overview.analysis.running));
 

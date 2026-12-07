@@ -50,8 +50,10 @@ def _same_targeting(action: Mapping[str, Any], item: Mapping[str, Any]) -> bool:
     """A targeted action (Q11) is offered the same way: the same target type and format, parameters
     the manifest bounds within what the system takes, and a longest duration it allows; an action
     with an exact target is offered with no targeting."""
-    if "target_type" not in action:
-        return "target_type" not in item and "max_duration_seconds" not in item
+    if "target_type" not in action:  # OPT-2: an exact temporary one held within what the system allows
+        longest, held = item.get("max_duration_seconds"), action.get("duration_seconds")
+        return "target_type" not in item and (longest is None) == (held is None) and (
+            held is None or (type(longest) is int and held <= longest))
     offered = item.get("parameters") or {}
     return (item.get("target_type") == action["target_type"] and item.get("target_format") == action["target_format"]
             and set(offered) == set(action["parameters"])

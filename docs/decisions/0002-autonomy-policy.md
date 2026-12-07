@@ -441,6 +441,32 @@ Nothing in the history makes a check pass. `POL-WH-RESPONSE` is pinned again as
 still `0.8.0-reviewed`), and the three shipped references, with the same `history`, in `manifests/lock.json`. No
 action, limit, target, tier, rule or review date changes.
 
+### Twelfth amendment: more options (area OPT; D74, D80, D81, D82)
+
+*Proposed with area OPT's pull request, for Person A to approve by merging it (D56).*
+
+- *The core's own choices (D82).* Every shipped policy lists gather evidence, watch closer, wait and escalate, which
+  change nothing in a system and need no approval, each within the policy's `observe_limits`.
+- *Flow rate limits (D81).* A rate limit on one exact flow joins D33's rate limit on one client as a kind that may
+  run automatically: the warehouse's `rate_limit_flow` (through its agent-contract adapter, lab 3.5.0; the gateway
+  holds it 300 seconds and lifts it) and the portal's `rate_limit_partner_sync` (portal 1.3.0). Each is in its
+  policy's `autonomy.eligible_actions` and its manifest says `autonomy: true`. An exact control the system holds for
+  a set time names it in its manifest (`duration_seconds`), every apply sends it, and nobody chooses it; the gate
+  holds it to the policy's `hard` and `automatic` `max_duration_seconds` like a targeted one's. The portal's policy
+  says 300 for both. The system's own end of one is no change made outside Bounded Response (rules R5 and P5 list it
+  in `except`).
+- *Changes with no undo (D74).* The portal's `purge_quarantined_file` and `rotate_key`, the sign-in app's
+  `purge_sessions` and the range's three need approval and the operator's acknowledgement, only while their
+  reversible step holds, at most once a day on one target (`hard`); the warehouse's `wipe_staged_export` the same,
+  through the adapter. None is ever eligible.
+- *Container-level controls (D80).* The warehouse's and the range's policies list the catalog's names; each needs
+  approval, never automatic.
+
+`POL-WH-RESPONSE` is pinned again as `d122610d38013f3601931745a06fcf75a6bfff6c8a257032f34dca7a314c3cf3` in
+`integrations/warehouse/grant.py` (reference still `0.10.0-reviewed`); the warehouse connector itself, the course's
+six options, has none of the adapter's new controls and ignores their names. The four shipped references are pinned
+again in `manifests/lock.json`.
+
 ## Model budget
 
 These caps cover every live model call: Analyze runs, scorecards and the monitoring loop. They are

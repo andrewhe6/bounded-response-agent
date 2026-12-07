@@ -295,14 +295,34 @@ def test_the_hub_asks_for_an_undo(s, page):
     assert waiting["where"] == "undo" and s.system.limits == {ATTACKER: 3}  # it waits for approval
 
 
-@pytest.mark.parametrize("path", ["/api/mode", "/api/choose", "/api/undo", "/api/analyze", "/api/map", "/api/dismiss"])
+@pytest.mark.parametrize("path", ["/api/mode", "/api/choose", "/api/undo", "/api/analyze", "/api/map", "/api/dismiss",
+                                  "/api/observe"])
 def test_every_hub_route_needs_its_token_its_host_and_a_listed_system(s, page, path):
-    body = {"system": "gamma", "mode": "approval_only", "proposal_id": "DEC-1", "action": "a", "target": "t", "key": "k", "id": "i"}
+    body = {"system": "gamma", "mode": "approval_only", "proposal_id": "DEC-1", "action": "a", "target": "t", "key": "k", "id": "i",
+            "end": "end_wait"}
     wanted = {"/api/mode": ("mode",), "/api/choose": ("proposal_id", "action", "target"), "/api/undo": ("key", "action", "target"),
-              "/api/dismiss": ("id",)}.get(path, ())
+              "/api/dismiss": ("id",), "/api/observe": ("end",)}.get(path, ())
     body = {key: body[key] for key in ("system", *wanted)}
     assert page.post(path, json=body, headers={"X-Hub-Token": "wrong"}).status_code == 403
     assert page.post(path, json=body, headers={"Host": "evil.example"}).status_code == 403
     assert page.post(path, json=body, headers={"Origin": "http://evil.example"}).status_code == 403
     assert page.post(path, json=body).status_code == 404  # not a listed system
     assert page.post(path, json=[]).status_code == 400 and page.post(path, content=b"{").status_code == 400
+
+
+def test_an_escalation_is_listed_and_cleared_from_the_terminal_and_the_hub(s, say, page):
+    """OPT-5 (D82): what changes nothing is in force shows in each place, and a person ends it from each."""
+    tick(s.browser, s.app)
+    s.choice.update(action="escalate", target="")
+    s.system.failures(ATTACKER, 6)
+    analyze(s)
+    agent = agent_for(s)
+    assert terminal.observe("signin", None, None, say, agent=agent) == 0 and "Escalated: " in say.lines[-1]
+    (item,) = row(page)["observing"]["escalated"]
+    assert page.post("/api/observe", json={"system": "alpha", "end": "everything"}).status_code == 400
+    assert page.post("/api/observe", json={"system": "alpha", "end": "clear_escalation",
+                                           "incident": item["incident"]}).status_code == 200
+    assert row(page)["observing"]["escalated"] == []
+    assert terminal.observe("signin", "clear_escalation", None, say, agent=agent) == 1  # nothing left to clear
+    assert terminal.observe("signin", None, None, say, agent=agent) == 0 and "nothing is being" in say.lines[-1]
+    assert cli.parser().parse_args(["observe", "signin", "--end", "end_wait"]).end == "end_wait"

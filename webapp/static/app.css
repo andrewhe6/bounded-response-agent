@@ -503,6 +503,10 @@ button.small { padding: 0.15rem 0.6rem; font-size: var(--text-sm); }
 /* A change with no undo, and an undo no longer possible */
 .chip.perm { background: var(--perm-soft); color: var(--perm); border-color: var(--perm); }
 .chip.perm-lost { background: transparent; color: var(--perm); border: 1px dashed var(--perm); }
+/* OPT-1: an option's kind; observe and escalate change nothing in the system */
+.chip.kind-observe { background: var(--preview-soft); color: var(--preview); border-color: var(--preview); }
+.chip.kind-escalate { background: var(--warn-soft); color: var(--warn); border-color: var(--warn); }
+.chip.kind-repair { background: var(--ok-soft); color: var(--ok); border-color: var(--ok); }
 .notice.perm { background: var(--perm-soft); border-color: var(--perm); color: var(--perm); }
 .notice.perm-lost { background: transparent; border: 1px dashed var(--perm); color: var(--perm); }
 .turn.permanent { border-color: var(--perm); box-shadow: inset 4px 0 var(--perm); }
@@ -713,3 +717,7 @@ body.side-collapsed .rail-count:not([hidden]) { display: inline-block; text-deco
 .side-nav li + li { border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent); padding-top: 2px; }
 .side-group { border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent); padding-top: var(--space-3); }
 .side-foot { border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent); margin-top: auto; padding-top: var(--space-3); }
+
+/* OPT-5: what is being observed, each with its end */
+.observing { display: flex; flex-wrap: wrap; gap: 0.4rem 0.8rem; align-items: center; margin: 0.3rem 0 0; font-size: 0.9rem; }
+.observing[hidden] { display: none; }

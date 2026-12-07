@@ -8,7 +8,9 @@ from pathlib import Path
 
 import pytest
 
+from integrations.contract import containers
 from integrations.warehouse import actions
+from product import option_kinds
 from product.response import ResponseRunner
 from integrations.warehouse.reference import WarehouseReferenceStore as ReferenceStore
 from fakes import FakeModel, final, settings
@@ -22,16 +24,29 @@ POLICY = ReferenceStore(REPO / "reference" / "warehouse_reference.json").lookup(
 
 
 def test_every_policy_action_is_registered_and_the_policy_is_covered():
-    assert set(POLICY["allowed_actions"]) <= set(actions.REGISTRY)
-    assert set(POLICY["approval_required_for"]) == set(POLICY["allowed_actions"]) - {actions.MONITORING}
+    # OPT-5: the core's own options are allowed beside the registry's, and never need approval.
+    # OPT-3: so are the adapter's container-level controls, which always need approval and this connector lacks.
+    # OPT-2: and so are the controls the lab serves only through the adapter, which its manifest offers.
+    assert set(POLICY["allowed_actions"]) <= (set(actions.REGISTRY) | set(option_kinds.CORE) | actions.CONTAINER_NAMES
+                                              | actions.CONTRACT_ONLY)
+    assert set(POLICY["approval_required_for"]) == (set(POLICY["allowed_actions"]) - {actions.MONITORING}
+                                                    - set(option_kinds.CORE))
+    assert actions.CONTAINER_NAMES == containers.NAMES
+    manifest = json.loads((REPO / "manifests" / "warehouse" / "manifest.json").read_text(encoding="utf-8"))
+    offered = {name for action in manifest["actions"] for name in (action["name"], action["reversal"]) if name}
+    assert actions.CONTRACT_ONLY == offered - set(actions.REGISTRY) and actions.CONTRACT_ONLY <= set(POLICY["allowed_actions"])
     assert actions.policy_covers(POLICY)
 
 
 def test_reviewed_policy_lists_the_six_actions_five_reversals_and_the_repair():
     # C4b: every alternative, every reversal and the repair are in the policy, and all but monitoring
     # need approval.
-    assert POLICY["allowed_actions"] == [entry.name for entry in actions.REGISTRY.values()]
-    assert POLICY["approval_required_for"] == [name for name in actions.REGISTRY if name != actions.MONITORING]
+    containers_last = sorted(actions.CONTAINER_NAMES, key=POLICY["allowed_actions"].index)
+    contract_only = sorted(actions.CONTRACT_ONLY, key=POLICY["allowed_actions"].index)
+    assert POLICY["allowed_actions"] == ([entry.name for entry in actions.REGISTRY.values()] + list(option_kinds.CORE)
+                                         + contract_only + containers_last)
+    assert POLICY["approval_required_for"] == ([name for name in actions.REGISTRY if name != actions.MONITORING]
+                                               + contract_only + containers_last)
     text = json.dumps(POLICY).lower()
     assert "unavailable" not in text and "no warehouse execution authority" not in text
     for entry in actions.FORWARD[1:]:
@@ -105,7 +120,7 @@ def test_registry_is_plain_data_without_io():
     imported = {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
     imported |= {node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
     # The kinds bounded autonomy allows (decision D23) are the core's constant, a pure import.
-    assert imported == {"__future__", "dataclasses", "product.autonomy"}
+    assert imported == {"__future__", "dataclasses", "product", "product.autonomy"}  # OPT-1: product.option_kinds
     with pytest.raises(AttributeError):
         actions.REGISTRY["block_one_destination"].executable = False  # frozen
 

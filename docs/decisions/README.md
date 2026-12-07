@@ -18,6 +18,7 @@ Each file keeps the words of its time. A task that would cross a decision stops 
 | [0011](0011-everyday-use.md) | Everyday use: recipes and expected flags (D76) |
 | [0013](0013-real-systems.md) | Real systems' safeguards: consent, earned authority and real data (D78), proposed |
 | [0014](0014-real-targets.md) | Real systems, target by target (D79), proposed |
+| [0015](0015-more-options.md) | More options: container-level controls, flow rate limits, choices that change nothing (D80 to D82), proposed |
 
 D1–D13 have their full text in [revision 7's checklist][rev7-decisions].
 
@@ -134,13 +135,13 @@ Full text: [0008](0008-tier-2.md).
   the kinds the code and the policy list as eligible; the analysis that follows keeps it, undoes it or proposes
   more.
 
-## Proposed (2026-12-03)
+## Changes with no undo (2026-12-03, accepted 2026-12-06)
 
 Full text: [0009](0009-permanent-changes.md).
 
-- *Proposed:* **D74. Permanent actions.** Amends D31 and agent contract 1.5.0: a forward action may have no reversal,
-  with its reason; it is never automatic, ranks last, needs a reversible step in effect first and one more
-  acknowledgement from the person. Task OPT-7 builds it once accepted.
+- **D74. Permanent actions** (accepted 2026-12-06). Amends D31 and agent contract 1.5.0: a forward action may have no
+  reversal, with its reason; it is never automatic, ranks last, needs a reversible step in effect first and one more
+  acknowledgement from the person, and is never taken on a real system. Built by OPT-7.
 
 ## The FIX gaps (2026-12-04)
 
@@ -190,5 +191,19 @@ Full text: [0014](0014-real-targets.md).
   nftables set and its own identity, never a shell; a remote Docker host through an instance on the host itself,
   reached through an SSH tunnel (D26 unchanged); Kubernetes through an in-cluster helper with a least-privilege Role in
   one namespace.
+
+## More options (2026-12-06)
+
+Full text: [0015](0015-more-options.md).
+
+- **D80. Container-level controls.** *Proposed; accepted when Person A merges area OPT.* Amends D21 and D26: a fixed
+  catalog (disconnect a service from a network, pause and unpause it, restart it as a repair) for the services a
+  local project labels and its pinned manifest names, run as fixed `docker` arguments on this computer's engine,
+  never from a container or a socket, always after approval, verified and reconciled by `docker inspect`.
+- **D81. Flow rate limits may run automatically.** *Proposed.* Amends D33: a rate limit on one exact flow joins the
+  rate limit on one client, within the same limits.
+- **D82. Choices that change nothing.** *Proposed.* Amends D31 and D34: gather evidence, watch closer, wait with a
+  deadline and escalate are options of the comparison that change nothing in the system, run on the pick within the
+  pinned policy's `observe_limits`, and need no gate or grant.
 
 [rev7-decisions]: https://github.com/andrewhe6/bounded-response-agent/blob/053760a535d6e67d204eb9e0458b2e7701b3d830/CHECKLIST.md#decisions-already-made-2026-11-09

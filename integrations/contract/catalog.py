@@ -13,6 +13,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from contract_kit.system import FORMATS
+from product import option_kinds
+from integrations.contract import containers
 from integrations.contract.manifest import AUTONOMY_KINDS, MONITORING, Manifest
 
 
@@ -30,6 +32,14 @@ class Entry:
     # A targeted action and its reversal (Q11): the target's type, format and event path, the
     # parameters' bounds and usual values, and a temporary control's longest and usual durations.
     targeting: dict[str, Any] | None = None
+    # OPT-7 (D74): a change with no undo says why, and names the reversible action that must hold on its target first.
+    permanent: str | None = None
+    required_step: str | None = None
+    # OPT-3 (D80): a container-level control's service and network; None for the system's own actions
+    container: dict[str, str] | None = None
+    # OPT-2: an exact action the system holds for this many seconds and then lifts itself (contract 1.1.0 lets an exact
+    # action be temporary); every apply sends it, and nobody chooses it
+    duration: int | None = None
 
     @property
     def targeted(self) -> bool:
@@ -37,7 +47,9 @@ class Entry:
 
     @property
     def temporary(self) -> bool:
-        return self.targeting is not None and self.targeting.get("max_duration_seconds") is not None
+        if self.targeting is None:
+            return self.duration is not None
+        return self.targeting.get("max_duration_seconds") is not None
 
 
 class Catalog:
@@ -57,18 +69,38 @@ class Catalog:
                  if key in action} if "target_type" in action else None)
             entries.append(Entry(action["name"], action["target"], action["name"], action["reversal"], None,
                                  None if repair else action["disruption"], action["executable"], repair,
-                                 action["kind"], targeting))
+                                 action["kind"], targeting, action.get("permanent_reason"),
+                                 action.get("required_step"), duration=action.get("duration_seconds")))
             self._labels[action["name"]] = action["label"][0].lower() + action["label"][1:]
             if action["reversal"]:
                 entries.append(Entry(action["reversal"], action["target"], action["reversal"], None, action["name"],
-                                     None, action["executable"], False, "reversal", targeting))
+                                     None, action["executable"], False, "reversal", targeting,
+                                     duration=action.get("duration_seconds")))
+                label = action["reversal_label"]
+                self._labels[action["reversal"]] = label[0].lower() + label[1:]
+        # OPT-3 (D80): the container-level controls of one opted-in service, after the system's own; executable only
+        # once pinned on a system whose data is synthetic, and never automatic
+        spec: dict[str, Any] = manifest.data.get("container_controls") or {}
+        self.CONTAINER_REPAIR: str | None = None
+        for action in containers.actions(spec) if spec else ():
+            where = {"service": spec["service"], "network": spec["network"]}
+            usable = manifest.pinned and manifest.synthetic
+            repair = action["kind"] == "repair"
+            entries.append(Entry(action["name"], action["target"], action["name"], action["reversal"], None,
+                                 action["disruption"], usable, repair, action["kind"], container=where))
+            self._labels[action["name"]] = action["label"][0].lower() + action["label"][1:]
+            if repair:
+                self.CONTAINER_REPAIR = action["name"]
+            else:
+                entries.append(Entry(action["reversal"], action["target"], action["reversal"], None, action["name"],
+                                     None, usable, False, "reversal", container=where))
                 label = action["reversal_label"]
                 self._labels[action["reversal"]] = label[0].lower() + label[1:]
         self.REGISTRY: dict[str, Entry] = {entry.name: entry for entry in entries}
         self.FORWARD: tuple[Entry, ...] = tuple(sorted(
             (entry for entry in entries if entry.reverses is None and not entry.repair),
             key=lambda entry: (entry.rank, entry.name)))
-        repairs = [entry.name for entry in entries if entry.repair]
+        repairs = [entry.name for entry in entries if entry.repair and entry.container is None]
         self.REPAIR = repairs[0] if repairs else None
         # Decision D23: an action of an allowed kind that the pinned manifest lists for autonomy. The
         # reviewed policy must list it too (the core's gate checks that).
@@ -91,12 +123,14 @@ class Catalog:
     def policy_covers(self, policy: Any) -> bool:
         """The reviewed policy and the registry agree: every policy action is registered, a reversal
         comes with its action, monitoring is allowed, everything else needs approval, and nothing
-        executable lies outside the policy."""
-        if type(policy) is not dict:
+        executable lies outside the policy. The core's own options (OPT-5) may be listed too, never needing
+        approval, each with its limits."""
+        if type(policy) is not dict or not option_kinds.policy_ok(policy):
             return False
         allowed, approval = policy.get("allowed_actions"), policy.get("approval_required_for")
         if type(allowed) is not list or type(approval) is not list:
             return False
+        allowed = [name for name in allowed if name not in option_kinds.CORE]
         if not set(allowed) <= set(self.REGISTRY) or MONITORING not in allowed:
             return False
         if set(allowed) - {MONITORING} != set(approval) - {MONITORING} or MONITORING in approval:

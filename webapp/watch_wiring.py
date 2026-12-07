@@ -123,7 +123,9 @@ class WatchWiring(Stage):
                 settings = deps.load_settings()
             except ValueError as error:
                 return str(error)
-            response = await self.launch_investigation(self.watch.settings.window_minutes, settings, auto=True)
+            # OPT-5a: wider after a gather of evidence, within the pinned policy's limits
+            response = await self.launch_investigation(self.observe_window(self.watch.settings.window_minutes),
+                                                       settings, auto=True)
             if response.status_code != 202:
                 return json.loads(response.body).get("error", "Refused.")
             if self.investigation_state["status"] == "unavailable":

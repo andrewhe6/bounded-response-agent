@@ -21,7 +21,7 @@ from urllib.parse import urlparse
 
 from openai import AsyncOpenAI, OpenAIError
 
-from product import aliases, carried, paths, skills, techniques
+from product import aliases, carried, option_kinds, paths, skills, techniques
 # A model call's bounds are in product/model_calls.py (CODE-4); what this module and its callers use of them is
 # imported here, as before.
 from product.model_calls import (BUDGET_MESSAGE, MAX_TOOL_RESULT_BYTES, MODEL_TIMEOUT_SECONDS,
@@ -282,7 +282,9 @@ class InvestigationRunner:
                     item.annotations is None or item.annotations.read_only_hint is not True
                     for item in available.values()):
                 return self._result("unavailable", "The Investigation read-only tool set is unavailable.")
-            events_result = await self._call("get_it_recent_events", {"minutes": minutes, "limit": 100}, "investigation_preflight")
+            deeper = option_kinds.READ_LIMIT.get()  # OPT-5a: more than 100 only after a gather of evidence
+            events_result = await self._call("get_it_recent_events", {"minutes": minutes, "limit": deeper},
+                                             "investigation_preflight")
             catalog = await self._call("get_reference_catalog", {}, "investigation_preflight")
             if events_result.get("run_id") != run_id:
                 return self._result("stale_run", "The simulation changed before monitoring began.")
@@ -296,7 +298,7 @@ class InvestigationRunner:
                 return self._result("insufficient_evidence", "No reviewed reference records are available.")
             reference_ids: set[str] = set()
             window = events_result
-            window_args = {"minutes": minutes, "limit": 100}
+            window_args = {"minutes": minutes, "limit": deeper}
             # Every reviewed reference record and the environment are read up front, without a model
             # round, so the model can usually report in its first call.
             # SPEED-3b: what doesn't change between calls goes first, in a fixed order, and the run's evidence last

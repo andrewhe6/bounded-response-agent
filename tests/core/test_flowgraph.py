@@ -187,7 +187,7 @@ def test_the_portal_shows_its_flows_through_the_contract_connector(tmp_path, mon
     partner = next(node for node in graph["nodes"] if node["name"] == "partner.example.test")
     assert partner["external"] is True
     assert set(graph["scopes"]) == {"restrict_helper_flow", "revoke_reporting_key", "block_partner_destination",
-                                    "set_read_only"}
+                                    "set_read_only", "rate_limit_partner_sync", "rotate_key"}
     # No probe Bounded Response sent is a flow.
     assert not any("probe" in json.dumps(edge["fields"]) for edge in flows)
 

@@ -252,7 +252,8 @@ class Execution(Stage):
                 if self.rollback_state["status"] != "proposed":  # FIX-16: an undo kept offered stays
                     self.rollback_state.update({"status": "idle", "proposal": None, "result": None,
                                                 "message": f"Verified {entry.name} can be undone with {entry.reversal} "
-                                                      "after an exact operator approval."})
+                                                      "after an exact operator approval." if entry.reversal else
+                                                      f"Verified {entry.name}; it has no undo (D74)."})
         except Exception:
             # No exception text, credentials or control responses enter dashboard traces.
             self.executor_state.update({"status": "failed", "message": "Outcome unknown; inspect the system.",

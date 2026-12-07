@@ -22,7 +22,7 @@
     "revoke_credential": {"d3fend": ["D3-CR"], "partial": null},
     "disable_account": {"d3fend": ["D3-AL"], "partial": null},
     "isolate_host": {"d3fend": ["D3-NI"], "partial": null},
-    "rate_limit": {"d3fend": ["D3-ITF"], "partial": "it limits one client's attempts for a while; it doesn't stop them"},
+    "rate_limit": {"d3fend": ["D3-ITF"], "partial": "it limits the attempts or the uploads for a while; it doesn't stop them"},
     "failover": {"d3fend": [], "partial": null},
     "degrade": {"d3fend": ["D3-LFP"], "partial": null},
     "repair": {"d3fend": [], "partial": null},

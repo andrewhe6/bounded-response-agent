@@ -35,11 +35,12 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from product import autonomy, countermeasures, gate, incidents
+from product import option_kinds
 from product import response as response_module
 from product.approvals import approvals
 from product.detection.rules import lookup
 from product.timeutil import timestamp
-from webapp import deps
+from webapp import deps, permanence
 from webapp.review import RENEWING, clean_reason
 from webapp.state import Stage
 
@@ -57,7 +58,7 @@ class Inbox(Stage):
         proposal = self.response_state.get("proposal")
         return bool(proposal and self.response_state["status"] == "completed" and proposal.get("approval_required")
                     and self.response_state.get("operator_choice") is None
-                    and proposal.get("action") != self.connector.catalog.MONITORING)
+                    and not option_kinds.changes_nothing(proposal.get("action"), self.connector.catalog))
 
     def park_waiting(self) -> None:
         """Move a proposal that waits for approval out of the slot and into the inbox, so Bounded Response
@@ -112,7 +113,7 @@ class Inbox(Stage):
         weighed (FIX-13, D75): its target and every target its comparison's options named."""
         proposal = self.response_state.get("proposal")
         if (self.response_state["status"] != "completed" or not proposal
-                or proposal["action"] == self.connector.catalog.MONITORING or not proposal.get("target")):
+                or option_kinds.changes_nothing(proposal["action"], self.connector.catalog) or not proposal.get("target")):
             return
         flags = list(self.watch.handed) or list(self.watch.analyzed)
         if (proposal["action"], proposal["target"]) not in self.covered:
@@ -223,7 +224,7 @@ class Inbox(Stage):
         approved while the next analysis ran was proposed again) asks nothing; the incident says so."""
         proposal = self.response_state.get("proposal")
         if (self.response_state["status"] != "completed" or not proposal
-                or proposal["action"] == self.connector.catalog.MONITORING or not proposal.get("target")
+                or option_kinds.changes_nothing(proposal["action"], self.connector.catalog) or not proposal.get("target")
                 or not self.holding(proposal["action"], proposal["target"])):
             return False
         words = f"{proposal['action']} -> {proposal['target']} is already in effect, so nothing is asked"
@@ -238,7 +239,7 @@ class Inbox(Stage):
         under the same ID, so the ID a person was shown stays the one to answer (found live)."""
         proposal = self.response_state.get("proposal")
         if (self.response_state["status"] != "completed" or not proposal
-                or proposal["action"] == self.connector.catalog.MONITORING):
+                or option_kinds.changes_nothing(proposal["action"], self.connector.catalog)):
             return
         same = next((entry for entry in self.inbox
                      if (entry["proposal"]["action"], entry["proposal"]["target"], entry["proposal"].get("parameters"))
@@ -291,7 +292,8 @@ class Inbox(Stage):
                             "techniques": countermeasures.lines(proposal),
                             "parked_at": entry["parked_at"],
                             "deciding": self.deciding_for(proposal),
-                            "joined": self.joined_view(proposal)})
+                            "joined": self.joined_view(proposal),
+                            "no_undo": permanence.no_undo(self.connector.catalog, proposal["action"])})
         decided = [{key: item.get(key) for key in ("action_id", "operation", "target", "state", "proposal_id")}
                    | {"reason": (item.get("gate") or {}).get("reason") or item.get("reason")}
                    for item in self.store.requests(("denied", "recommendation"), limit=10)]
@@ -394,8 +396,9 @@ class Inbox(Stage):
         try:
             data = json.loads(body) if len(body) <= 2048 else None
             if (type(data) is not dict or not {"action_id", "choice"} <= set(data)
-                    or set(data) - {"action_id", "choice", "reason"} or type(data["action_id"]) is not str
-                    or data["choice"] not in {"approve", "reject"} or ("reason" in data and data["choice"] != "reject")):
+                    or set(data) - {"action_id", "choice", "reason", "acknowledged"} or type(data["action_id"]) is not str
+                    or data["choice"] not in {"approve", "reject"} or ("reason" in data and data["choice"] != "reject")
+                    or type(data.get("acknowledged", False)) is not bool):
                 raise ValueError
             data["reason"] = clean_reason(data.get("reason"))
         except (ValueError, TypeError, UnicodeError):
@@ -449,10 +452,11 @@ class Inbox(Stage):
         self.inbox.remove(entry)  # out of the inbox first: the card's proposal may be the same request
         if self.waiting_now():
             self.park_waiting()  # the card's waiting proposal joins the inbox (found live, Q16)
-        return await self.approve_from_inbox(entry, proposal, entry["evidence"], source)
+        return await self.approve_from_inbox(entry, proposal, entry["evidence"], source,
+                                             acknowledged=data.get("acknowledged") is True)
 
     async def approve_from_inbox(self, entry: dict[str, Any], proposal: dict[str, Any], evidence: Any,
-                                 source: str) -> Any:
+                                 source: str, *, acknowledged: bool = False) -> Any:
         result = self.judge_now(proposal, evidence)
         if result["outcome"] not in {"automatic", "approval"}:
             self.note_request({**proposal, "gate": result}, result["outcome"])
@@ -465,8 +469,8 @@ class Inbox(Stage):
         self.proposal_evidence = evidence
         approvals.restore(entry["approval"])
         reply = await self.review_decision({"proposal_id": proposal["proposal_id"], "action": proposal["action"],
-                                            "target": proposal["target"], "choice": "approve", "execute": True},
-                                           source=source)
+                                            "target": proposal["target"], "choice": "approve", "execute": True,
+                                            "acknowledged": acknowledged}, source=source)
         if reply.status_code == 200:
             self.note_request(proposal, "approved", source=source)
         else:

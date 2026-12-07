@@ -28,6 +28,17 @@ def permanent(catalog: Any, action: Any) -> bool:
     return getattr(entry, "reversal", None) is None and getattr(entry, "reverses", None) is None
 
 
+def no_undo(catalog: Any, action: Any) -> str | None:
+    """OPT-7 (D74): why a forward action of `catalog` can't be undone, from its manifest; None for any other. Approving
+    one takes one more acknowledgement on the page, the terminal and the hub, and the server checks it."""
+    entry = (getattr(catalog, "REGISTRY", None) or {}).get(action) if type(action) is str else None
+    reason = getattr(entry, "permanent", None)
+    return reason if type(reason) is str and reason else None
+
+
+ACKNOWLEDGE = "This change can't be undone: approve it with the acknowledgement that you understand that."
+
+
 def permanent_actions(catalog: Any) -> list[str]:
     """Every action of `catalog` that `permanent` names, in order."""
     return sorted(name for name in (getattr(catalog, "REGISTRY", None) or {}) if permanent(catalog, name))

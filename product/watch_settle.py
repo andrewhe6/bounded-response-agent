@@ -54,6 +54,8 @@ class WatchSettle(WatchState):
             if not busy:
                 await self._offer_restore(now, urgent=False)
             return
+        if self._escalation_hold():  # OPT-5c: flags about an escalated unit wait for a person
+            return
         if not busy and await self._contain_first():
             return
         if busy and await self._beside(now, new):

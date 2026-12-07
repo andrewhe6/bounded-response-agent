@@ -132,6 +132,7 @@ def judge(request: Mapping[str, Any], *, catalog: Any, policy: Any, history: Ite
     first time (D35); `chosen_by` marks one that isn't the Response agent's own pick (`trusted_code`,
     D46, or the `operator`), which never runs without a person at all, except trusted code's pick for a flag of a
     reviewed rule that the policy names for contain first (`contain_first`, D73), judged as any other request.
+    A change with no undo (D74) always waits for a person, and is denied as trusted code's pick and on a real system.
     """
     operation, target = request.get("operation"), request.get("target")
     entry = catalog.forward(operation) if type(operation) is str else None
@@ -176,6 +177,20 @@ def judge(request: Mapping[str, Any], *, catalog: Any, policy: Any, history: Ite
                                        f"{hard['max_duration_seconds']} for {operation}"])
     elif parameters or duration is not None:
         return _outcome("denied", [f"{operation} has an exact target and takes no parameters or duration"])
+    # OPT-2 (D81): an exact control the system holds for a set time, from its pinned manifest, and then lifts itself
+    held = getattr(entry, "duration", None) if targeting is None else None
+    if type(held) is int and hard.get("max_duration_seconds") is not None and held > hard["max_duration_seconds"]:
+        return _outcome("denied", [f"{operation} lasts {held} seconds, over the hard limit of "
+                                   f"{hard['max_duration_seconds']}"])
+    if getattr(entry, "container", None) is not None and (consented is not None or chosen_by == "trusted_code"):
+        # OPT-3 (D80): a container-level control is a person's or the Response agent's choice, never on a real system
+        return _outcome("denied", [f"{operation} is a container-level control: never trusted code's pick, nor on a "
+                                   "real system"])
+    permanent = getattr(entry, "permanent", None)  # OPT-7 (D74): a change with no undo
+    if permanent and consented is not None:
+        return _outcome("denied", [f"{operation} can't be undone, and a real system never takes a change with no undo"])
+    if permanent and chosen_by == "trusted_code":
+        return _outcome("denied", [f"{operation} can't be undone, so trusted code never picks it, nor contain first"])
     repeat = hard.get("max_per_target")
     if repeat is not None:
         since = now - timedelta(seconds=repeat["window_seconds"])
@@ -197,7 +212,11 @@ def judge(request: Mapping[str, Any], *, catalog: Any, policy: Any, history: Ite
     # Automatic: every condition the policy names for it holds; anything it doesn't name needs a person.
     why_not: list[str] = []
     eligible = operation in autonomy.eligible_actions(policy, catalog)
-    if not eligible:
+    if permanent:
+        why_not.append(f"{operation} can't be undone, so it always needs your approval and your acknowledgement")
+    elif getattr(entry, "container", None) is not None:
+        why_not.append(f"{operation} is a container-level control, which always needs your approval")
+    elif not eligible:
         why_not.append(f"{operation} always needs your approval")
     if own_option:
         why_not.append("an option the Response agent made itself needs your approval the first time")
@@ -209,6 +228,9 @@ def judge(request: Mapping[str, Any], *, catalog: Any, policy: Any, history: Ite
         why_not.append(f"a plan of {steps} steps needs your approval")
     # The automatic limits explain a wait only for an action that may run automatically at all (found live with
     # the range, section L: a block was said to be "longer than the automatic limit of 0").
+    if type(held) is int and eligible and held > automatic_rules.get("max_duration_seconds", 0):
+        why_not.append(f"{held} seconds is longer than the automatic limit of "
+                       f"{automatic_rules.get('max_duration_seconds', 0)}")
     if targeting is not None and eligible:
         if not matches(target, automatic_rules.get("targets") or [], target_format):
             why_not.append(f"{target} isn't one of the policy's eligible {targeting['target_type']}s")

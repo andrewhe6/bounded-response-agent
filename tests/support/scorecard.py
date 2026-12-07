@@ -81,9 +81,12 @@ def rows() -> list[Row]:
     steps = {"MX-01": (), "MX-02": ("helper",), "MX-03": ("bulk",), "MX-04": ("authorize", "bulk"), "MX-05": ("stager",),
              "MX-06": ("drop",), "MX-07": ("compromise",), "MX-08": ("outside",), "MX-09": ("fault", "helper"),
              "MX-10": ("siphon",), "MX-11": ("masquerade",)}
+    # The matrix's answers are for the course's six options. The card runs the warehouse through the lab's adapter,
+    # whose narrower controls (lab 3.5.0, OPT-2) answer the stager and the drop without the whole destination.
+    through_adapter = {"MX-05": "quarantine_export", "MX-06": "end_sessions"}
     found = []
     for item in OUTCOMES["variants"]:
-        first = tuple(item["response"]["actions"][:1])
+        first = (through_adapter[item["id"]],) if item["id"] in through_adapter else tuple(item["response"]["actions"][:1])
         found.append(Row(item["id"], "warehouse", first, steps[item["id"]],
                          authority=None if not first or first == (MONITORING,) else
                          "policy" if first == ("restrict_network_flow",) else "operator",

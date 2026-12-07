@@ -1,10 +1,10 @@
 {
   "repository": "andrewhe6/bounded-response-docker",
   "path": "signin/",
-  "tag": "signin-v1.2.0",
-  "tag_status": "published 2026-12-02 on the commit below, the merge of lab pull request #17",
-  "commit": "62ff78585277bccaa1b06463bed7d0f748219d87",
+  "tag": "signin-v1.3.1",
+  "tag_status": "published 2026-12-06 on the commit below, the merge of lab pull request #19",
+  "commit": "d23e7867197318d30143568755c7e3a6d867be71",
   "sha256_lf": {
-    "signin.py": "eb563a679f36cb69fcad379fe5791cc7e79e19d052ffe1c095f9fe4b19f3e1dc"
+    "signin.py": "f04c75a92fd910f37d279ac10a9175f75bfdc1c806f175f629097838c7921d7f"
   }
 }

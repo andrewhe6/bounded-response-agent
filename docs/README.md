@@ -82,6 +82,7 @@ line for each decision in force.
 - [0012](decisions/0012-trust.md): operators and their roles, signed releases, and a bill of materials
 - [0013](decisions/0013-real-systems.md): proposed: a real system's owner's consent, the authority it earns, and its data redacted
 - [0014](decisions/0014-real-targets.md): proposed: each kind of real target (own Compose apps, Linux hosts, remote Docker hosts, Kubernetes)
+- [0015](decisions/0015-more-options.md): proposed: container-level controls, flow rate limits that may run automatically, and the choices that change nothing
 
 [CHECKLIST.md](../CHECKLIST.md) is the plan: open work only, by priority.
 
@@ -106,5 +107,6 @@ each old task ID went.
   [USE: everyday use](releases/USE-everyday.md),
   [TRUST: operators, and releases you can check](releases/TRUST-checks.md),
   [REAL: the safeguards for real systems](releases/REAL-safeguards.md),
-  [REAL: real systems, target by target](releases/REAL-targets.md)
+  [REAL: real systems, target by target](releases/REAL-targets.md),
+  [OPT: more options](releases/OPT-options.md)
 - [The scorecard](evaluation/scorecard.md): decisions with and without precedents, and prompt injection

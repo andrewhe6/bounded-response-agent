@@ -274,7 +274,7 @@ def test_an_observe_only_system_declares_no_actions():
     assert capabilities["actions"] == [] and contract.handle("GET", "/controls", {})[1]["controls"] == {}
     body = json.dumps({"operation_id": "OP-000000000001", "target": "x", "run_id": contract.run_id}).encode()
     assert contract.handle("POST", "/controls/anything", CONTROL, body)[1]["error"] == "unknown_action"
-    assert contract.handle("GET", "/ready", {})[1]["contract_version"] == "1.4.0"
+    assert contract.handle("GET", "/ready", {})[1]["contract_version"] == "1.5.0"
 
 
 def test_a_read_of_events_may_wait_for_the_next_one():
@@ -300,4 +300,66 @@ def test_a_read_of_events_may_wait_for_the_next_one():
     assert time.monotonic() - began < 2  # woken by the event, not at the end of its wait
     for bad in ("/events?wait=6", "/events?wait=-1", "/events?wait=x", "/events?wait=1&wait=2"):
         assert get(notes, bad)[0] == 400, bad
-    assert get(notes, "/ready")[1]["contract_version"] == contract_kit.CONTRACT_VERSION == "1.4.0"
+    assert get(notes, "/ready")[1]["contract_version"] == contract_kit.CONTRACT_VERSION == "1.5.0"
+
+
+# ----- 1.5.0 (D74, OPT-7): a change with no undo -----
+
+def rotating(notes: NotesSystem) -> list[bool]:
+    """The notes service with one more action: a permanent rotation of the ops key, once it is revoked."""
+    done: list[bool] = []
+    notes.contract.add_action(Action("rotate_ops_key", "rotate_credential", "key-ops", "Rotate the ops key.", 6,
+                                     lambda on: done.append(on), lambda: bool(done),
+                                     permanent_reason="The old secret is destroyed.", requires="revoke_key"))
+    return done
+
+
+def test_a_permanent_action_runs_only_once_its_reversible_step_holds_and_has_no_undo():
+    notes = NotesSystem()
+    done = rotating(notes)
+    listed = {item["name"]: item for item in get(notes, "/capabilities")[1]["actions"]}
+    contract_kit.check(get(notes, "/capabilities")[1], "capabilities")
+    assert listed["rotate_ops_key"]["reversal"] is None and listed["rotate_ops_key"]["kind"] == "rotate_credential"
+    assert listed["rotate_ops_key"]["permanent_reason"] == "The old secret is destroyed."
+    assert listed["rotate_ops_key"]["requires"] == "revoke_key" and "permanent_reason" not in listed["revoke_key"]
+    status, answer = control(notes, "rotate_ops_key", "key-ops")
+    assert status == 200 and answer["status"] == "refused" and answer["reason"] == "required_step_not_in_effect"
+    assert done == [] and get(notes, "/events")[1]["events"] == []
+    assert control(notes, "revoke_key", "key-ops", "OP-000000000002")[1]["status"] == "applied"
+    status, answer = control(notes, "rotate_ops_key", "key-ops", "OP-000000000003")
+    assert status == 200 and answer["status"] == "applied" and done == [True]
+    contract_kit.check(answer, "control-result")
+    # the reversible step may be lifted after; the rotation stays, and nothing lifts it
+    assert control(notes, "restore_key", "key-ops", "OP-000000000004")[1]["status"] == "applied"
+    assert control(notes, "rotate_ops_key", "key-ops", "OP-000000000005")[1]["status"] == "already_in_effect"
+    with pytest.raises(ValueError):
+        notes.contract.end("rotate_ops_key")
+
+
+@pytest.mark.parametrize("fields", [
+    {"kind": "rotate_credential"},                                              # a rotation is permanent
+    {"kind": "revoke_credential", "permanent_reason": "x"},                     # only a purge or a rotation is
+    {"kind": "rotate_credential", "permanent_reason": "x", "reversal": "back"},  # with no reversal
+    {"kind": "rotate_credential", "permanent_reason": "x" * 201},
+    {"kind": "rotate_credential", "permanent_reason": "x", "max_duration_seconds": 60},
+    {"kind": "rotate_credential", "permanent_reason": "x", "requires": "no_such_action"},
+    {"kind": "rotate_credential", "permanent_reason": "x", "requires": "restart_exporter"},  # a repair has no undo
+    {"kind": "rotate_credential", "permanent_reason": "x", "requires": "set_read_only"},     # another target
+    {"kind": "revoke_credential", "requires": "revoke_key"},                    # only a permanent action requires
+])
+def test_a_permanent_action_says_why_has_no_reversal_and_requires_a_reversible_step_of_its_target(fields):
+    notes = NotesSystem()
+    with pytest.raises(ValueError):
+        notes.contract.add_action(Action(**{"name": "rotate_ops_key", "target": "key-ops", "description": "Rotate.",
+                                            "disruption": 6, "switch": lambda on: None, "state": lambda: False,
+                                            **fields}))
+
+
+def test_a_permanent_action_may_have_no_state():
+    notes = NotesSystem()
+    notes.contract.add_action(Action("purge_exports", "purge", "exporter", "Purge the staged exports.", 6,
+                                     lambda on: None, permanent_reason="The exports are deleted."))
+    assert control(notes, "purge_exports", "exporter")[1]["status"] == "applied"
+    with pytest.raises(ValueError):  # any other kind still needs its state
+        notes.contract.add_action(Action("block_more", "block_destination", "x.example.test", "Block it.", 4,
+                                         lambda on: None, reversal="unblock_more"))

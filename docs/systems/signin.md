@@ -33,6 +33,7 @@ which techniques it is consistent with ([detection](../parts/detection.md#the-ru
 | `block_client` (1.1.0) | Refuses every request from one client for a while; the app lifts it | You |
 | `end_sessions` (1.1.0) | Ends one account's sessions and holds its sign-ins for a while; the app lifts the hold | You |
 | `reset_credential` (1.1.0) | The account must set a new password before it signs in; the app ends it once it does | You |
+| `purge_sessions` (1.3.0) | Destroys one account's remembered sign-ins for good, so each of its devices signs in again in full. No undo (D74): only while `end_sessions` holds on that account, at most once a day | You, with one more acknowledgement |
 
 The app refuses to limit its own health checker (`127.0.0.1`, `::1`) or to disable `admin`. It declares
 both as protected targets, so a drafted policy protects them too, and the Policy Gate denies them before

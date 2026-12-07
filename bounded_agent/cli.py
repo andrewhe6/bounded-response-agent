@@ -208,12 +208,20 @@ def parser() -> argparse.ArgumentParser:
             answers_option(command)
         if verb == "reject":
             command.add_argument("--reason", help="why, in at most 300 characters: Bounded Response reads it as your note")
+        if verb == "approve":  # OPT-7 (D74): a change with no undo takes one more acknowledgement
+            command.add_argument("--no-undo", action="store_true",
+                                 help="you understand that this change can't be undone (a change with no undo needs it)")
         folder_options(command, runtime=False)
     choosing = commands.add_parser("choose", help="the other eligible options of the proposal that waits, or choose one")
     choosing.add_argument("system")
     choosing.add_argument("action", nargs="?")
     choosing.add_argument("--target", help="which target, for an option the evidence names several for")
     folder_options(choosing, runtime=False)
+    observing = commands.add_parser("observe", help="what is watched closer, waited for or escalated, or end one")
+    observing.add_argument("system")
+    observing.add_argument("--end", choices=("end_closer", "end_wait", "clear_escalation"))
+    observing.add_argument("--incident", help="which escalation to clear (the newest by default)")
+    folder_options(observing, runtime=False)
     analyzing = commands.add_parser("analyze", help="start an analysis now, then wait for how it ends")
     analyzing.add_argument("system")
     analyzing.add_argument("--no-wait", action="store_true", help="only start it")
@@ -429,7 +437,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 return terminal_views.details(args.system)
             return terminal.requests(args.system, dismiss=args.dismiss)
         if command == "approve":
-            return terminal.approve(args.action_id, asker_for(args))
+            return terminal.approve(args.action_id, asker_for(args), no_undo=args.no_undo)
         if command == "reject":
             return terminal.reject(args.action_id, asker_for(args), reason=args.reason)
         if command == "undo":
@@ -456,12 +464,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             return terminal_views.evidence(args.system, args.event_id)
         return {"audit": terminal_views.audit, "usage": terminal_views.usage, "suggestions": terminal_views.suggestions,
                 "map": terminal_views.map_show}[command](args.system)
-    if command in {"mode", "choose", "analyze", "map", "watch", "relearn"}:
+    if command in {"mode", "choose", "analyze", "map", "watch", "relearn", "observe"}:
         from bounded_agent import terminal
         try:
             return {"mode": lambda: terminal.mode(args.system, args.mode, asker_for(args)),
                     "choose": lambda: terminal.choose(args.system, args.action, args.target),
                     "analyze": lambda: terminal.analyze(args.system, wait=not args.no_wait),
+                    "observe": lambda: terminal.observe(args.system, args.end, args.incident),
                     "map": lambda: terminal.map_again(args.system, asker_for(args)),
                     "watch": lambda: terminal.watch(args.system, args.switch),
                     "relearn": lambda: terminal.relearn(args.system, asker_for(args))}[command]()

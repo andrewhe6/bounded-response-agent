@@ -52,7 +52,7 @@ def test_a_window_without_the_full_run_and_an_unavailable_state():
     broken = {**context, "controls": {"run_id": health["run_id"]}}
     generic = generic_comparison(events["events"], BASELINE, broken)
     assert all(item["failed_preconditions"] == ["control_state_available"]
-               for item in generic["candidates"][1:])
+               for item in generic["candidates"][1:] if item["category"] == "control")
 
 
 def test_the_engine_refuses_a_model_outside_its_language():

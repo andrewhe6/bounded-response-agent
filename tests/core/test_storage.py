@@ -111,7 +111,7 @@ def test_the_baseline_and_autonomy_are_reviewed_data() -> None:
             "destination": "archive.example.test"} in baseline["approved_flows"]
     assert not any(flow["destination"] == "drop.example.test" for flow in baseline["approved_flows"])
     autonomy = store.lookup("response_policies", "POL-WH-RESPONSE")["record"]["autonomy"]
-    assert autonomy["eligible_actions"] == ["restrict_network_flow"] and autonomy["max_in_flight"] == 1
+    assert autonomy["eligible_actions"] == ["restrict_network_flow", "rate_limit_flow"] and autonomy["max_in_flight"] == 1
 
 
 def test_reference_holds_no_scenario_answers() -> None:

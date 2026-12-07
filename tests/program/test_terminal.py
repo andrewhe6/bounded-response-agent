@@ -198,3 +198,59 @@ def test_a_refusal_is_answered_at_once():
     assert agent.calls == 1 and "replaced" in said[0]
 
 
+
+
+class Lasting(Answers):
+    """An instance with one waiting request whose change can't be undone (D74), recording what is sent."""
+
+    def __init__(self):
+        super().__init__([(200, {"status": "approved"})])
+        self.sent = []
+
+    def call(self, method, path, body=None):
+        self.sent.append((path, body))
+        return super().call(method, path, body)
+
+    def get(self, path):
+        if path == "/api/inbox":
+            return {"waiting": [{"action_id": "OP-00000000F200", "action": "purge_sessions", "target": "dana",
+                                 "no_undo": "The remembered sign-ins are destroyed."}]}
+        return super().get(path)
+
+
+def test_a_change_with_no_undo_is_approved_only_with_no_undo():
+    """OPT-7 (D74): --yes alone leaves it waiting; --no-undo sends the acknowledgement."""
+    agent, said = Lasting(), []
+    asker = Asker({}, interactive=False, assume_yes=True)
+    assert terminal.approve("OP-00000000F200", asker, said.append, found=[agent], sleep=lambda s: None) == 1
+    assert agent.sent == [] and any("NO UNDO" in line for line in said) and "--no-undo" in said[-1]
+    assert terminal.approve("OP-00000000F200", asker, said.append, found=[agent], sleep=lambda s: None,
+                            no_undo=True) == 0
+    assert agent.sent == [("/api/inbox/review", {"action_id": "OP-00000000F200", "choice": "approve",
+                                                 "acknowledged": True})]
+
+
+def test_the_server_asks_for_the_acknowledgement_wherever_a_change_with_no_undo_is_approved(s):
+    """OPT-7 (D74): the card, the inbox and the terminal; here disable_account stands in for a change with no undo."""
+    from dataclasses import replace
+    registry = s.env.connector.catalog.REGISTRY
+    registry["disable_account"] = replace(registry["disable_account"], permanent="It can't be taken back.")
+    action_id = waiting_disable(s)
+    said = []
+    assert terminal.approve(action_id, YES, said.append, found=[agent_for(s)], sleep=lambda seconds: None) == 1
+    assert s.system.disabled == set() and any("NO UNDO: It can't be taken back." in line for line in said)
+    response = s.browser.get("/api/response").json()
+    inbox = s.browser.get("/api/inbox").json()
+    waiting = [item for item in inbox.get("waiting") or [] if item["action_id"] == action_id]
+    if waiting:
+        assert waiting[0]["no_undo"] == "It can't be taken back."
+        reply = s.browser.post("/api/inbox/review", json={"action_id": action_id, "choice": "approve"})
+    else:
+        assert response["no_undo"] == "It can't be taken back."
+        proposal = response["proposal"]
+        reply = s.browser.post("/api/response/review", json={**{key: proposal[key] for key in (
+            "proposal_id", "action", "target")}, "choice": "approve", "execute": True})
+    assert reply.status_code == 409 and reply.json().get("acknowledge") is True and s.system.disabled == set()
+    assert terminal.approve(action_id, YES, said.append, found=[agent_for(s)], sleep=lambda seconds: time.sleep(0.05),
+                            no_undo=True) == 0
+    assert s.system.disabled == {"dana"}

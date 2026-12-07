@@ -116,7 +116,8 @@ class Overview(Stage):
                       "undo_quiet_seconds": int(watch.undo_quiet.total_seconds()),
                       "window_minutes": watch.settings.window_minutes,
                       "pending_alerts": len(watch.pending), "analyze_headless": watch.settings.analyze_headless,
-                      "retry": watch.retry_view(), "gave_up": deepcopy(watch.gave_up)},
+                      "retry": watch.retry_view(), "gave_up": deepcopy(watch.gave_up),
+                      "observing": watch.observe_view()},  # OPT-5: watching closer, a wait, escalations
             "budgets": {"analysis": budget.view() if budget is not None else None},
             "incident": self.incidents.view_current(),
             "timing": self.incidents.latest_timing(),

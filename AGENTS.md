@@ -127,12 +127,12 @@ lab's is relaxed for it.
 - Every execution needs a one-use grant bound to the exact proposal, target, run, evidence digest and policy
   digest. Trusted code creates and consumes grants; a model and a browser never see one.
 - An automatic action (decision D11) is the only execution without a per-action approval. It applies only to an
-  action of a kind the code allows (D23, D33: restricting one exact flow, and a rate limit on one target that the
-  system lifts itself) that both the code registry (`AUTONOMY_ELIGIBLE`) and the pinned policy list as eligible:
-  today the warehouse's `restrict_network_flow`, the portal's helper restriction and the sign-in app's and the
-  range's `rate_limit_logins`. Every action request first passes one Policy Gate (`product/gate.py`, D34):
-  automatic only within the policy's limits (for a rate limit, one client in its test range for at most five
-  minutes), denied at a protected target or past a hard limit, and a recommendation, never sent, for an operation
+  action of a kind the code allows (D23, D33, D81: restricting one exact flow, and a rate limit on one target that
+  the system lifts itself) that both the code registry (`AUTONOMY_ELIGIBLE`) and the pinned policy list as eligible:
+  today the warehouse's `restrict_network_flow` (and, through its adapter, `rate_limit_flow`), the portal's helper
+  restriction and `rate_limit_partner_sync`, and the sign-in app's and the range's `rate_limit_logins`. Every action
+  request first passes one Policy Gate (`product/gate.py`, D34): automatic only within the policy's limits (for a
+  rate limit, one client in its test range, or one exact flow, for at most five minutes), denied at a protected target or past a hard limit, and a recommendation, never sent, for an operation
   no connector declares. It then runs only inside an analysis, after every automatic check passes and its budget
   is reserved, with a policy grant that has a human grant's bindings; the mode is checked again immediately
   before dispatch. One exception (D73, contain first): for a flag of a reviewed rule that the pinned policy names
@@ -140,7 +140,16 @@ lab's is relaxed for it.
   through the same Policy Gate, limits, grant and budget, after every automatic check but the Investigation agent's
   assessment, for which the rule's flag stands in; the flags then go to the analysis that follows, which keeps it,
   undoes it or proposes more. No shipped policy names a rule. Every other control, every undo and every repair
-  needs the operator's exact approval.
+  needs the operator's exact approval. A change with no undo (D74: a purge or a rotation, with its reason) also
+  needs the operator's acknowledgement wherever they approve it, only once its reversible step holds on the same
+  target; it is never automatic, contain first, trusted code's pick or a saved option's step, and never on a real
+  system.
+- Container-level controls (D80) are a fixed catalog: disconnect one service from one network, pause it (each with its
+  undo) and restart it as a repair, only on the one service of a local Compose project that a pinned manifest of a
+  synthetic system names in `container_controls` and its Compose file labels `bounded-response.container: control`.
+  They run as fixed `docker` argument lists on this computer's engine only, never from a container, through a socket
+  or another context, always after a person's approval (never automatic, contain first or trusted code's pick), and
+  are verified and reconciled by `docker inspect`'s readback. A real system has none.
 - The operator's mode (D17) is Bounded autonomy, Approval only or Observe only. In Observe only the grant
   authority refuses every grant, human or policy, at issue and again at consume. A switch to a mode that
   allows less applies at once; one that allows more applies only once it is recorded. When the pinned
