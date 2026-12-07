@@ -230,6 +230,18 @@ function waitingFor(row, running) {
 }
 
 // USE-2: what keeps its instance from watching, analyzing or acting, each with the one command that fixes it.
+// FINAL-04: one line of the instance's health, as `status` prints it.
+function healthLine(health) {
+  if (!health || !health.version) return null;
+  const watch = health.watch || {};
+  const store = health.store || {};
+  const since = watch.seconds_since_tick;
+  return h('p', { class: 'muted' }, `Health: version ${health.version}; `
+    + (since === null || since === undefined ? 'no scan yet' : `last scan ${since} s ago`)
+    + `; ${(health.analysis || {}).last_report_at ? `last analysis ${health.analysis.last_report_at}` : 'no analysis yet'}`
+    + `; store ${store.available && !store.problem ? 'ok' : "can't be written"}.`);
+}
+
 function blockerList(blockers) {
   if (!blockers || !blockers.length) return null;
   return group('What keeps it from acting',
@@ -270,6 +282,10 @@ function systemView(row) {
       'Open its dashboard'), h('span', { class: 'muted' }, ' its incidents, records, map and controls')) : null,
     row.problem ? h('p', { class: 'problem' }, row.problem) : null,
     row.notice ? h('p', { class: 'problem' }, row.notice) : null,
+    // FINAL-04: the instance's own health: how its last run ended, and what it says is wrong
+    row.unclean ? h('p', { class: 'problem' }, 'Its last run ended without a clean stop. Start its instance again.') : null,
+    ...(((row.health || {}).problems) || []).map((item) => h('p', { class: 'problem' }, item.words)),
+    healthLine(row.health),
     blockerList(row.blockers),
     h('div', { class: 'groups' },
       group('Waiting for you', ...waitingFor(row, running)),

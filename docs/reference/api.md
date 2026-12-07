@@ -52,6 +52,7 @@ names every route.
 | `GET /api/detection`, `POST /api/detection` | The anomaly detector; learn the rates again |
 | `GET /api/map`, `POST /api/map/start` | The flow graph, the pinned map and the drift; map again |
 | `GET /api/notify`, `POST /api/notify/test` | The notification channels, by kind and host, with what each sent and what failed; one test notification through each (`{}`), answered with each channel's outcome: `200` when one went, `409` with no channel, `502` when none went (FINAL-03) |
+| `GET /api/health` | The instance's own health, for the terminal and the hub, with the local API token only: its version and uptime, its last scan and how long ago, its last analysis, today's model budget, whether its store can be written, its journals' sizes, its records' chains, its notification channels, and the problems among them (FINAL-04) |
 | `/mcp` | The MCP server, on loopback, with the local API token |
 
 ## Routes of the hub

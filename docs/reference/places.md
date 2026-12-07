@@ -24,7 +24,7 @@ and what waits for you, the records (*History*, *Evidence*, *Audit*) and the set
 | `draft` | A manifest from a running system (review drafts it when it has none) | | *Review* | hub `POST /api/review` |
 | `verify-system` | Checks a running system against the agent contract, read-only | Controls: *Check the system* | A system's view: *Check* | `GET /api/system-check` |
 | `detach` | Stops its instance and removes its folders, after asking | | *Detach*, with the same two questions | hub `POST /api/detach` |
-| `list`, `status` | The attached systems, their instances and stages, and what keeps each from acting (USE-2) | | The sidebar: each system, with what waits there; a system's view: *What keeps it from acting* | hub `GET /api/systems` |
+| `list`, `status` | The attached systems, their instances and stages, and what keeps each from acting (USE-2); each instance's health, or that its last run ended without a clean stop (FINAL-04) | | The sidebar: each system, with what waits there; a system's view: *What keeps it from acting* | hub `GET /api/systems`, `GET /api/health` |
 | `start`, `stop` | Its instance in the background | | *Start its instance*, *Stop its instance* | hub `POST /api/lifecycle` |
 | `serve` | Runs an instance in this terminal | Terminal only: shown with why | Terminal only | none |
 | `disable`, `enable` | Disables an instance in place, or enables it | Controls: *Disable*, *Enable* | A system's view: *Disable*, *Enable* | `POST /api/agent/pause` |

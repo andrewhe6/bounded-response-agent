@@ -508,6 +508,8 @@ def status(say: Callable[[str], None] = print, *, connect: Callable[[Attached], 
         today = day_line(row.get("model_today"))  # FINAL-02: today's model use against the system's daily budget
         if today:
             say(f"  model {today}")
+        for line in health_lines(row):  # FINAL-04: the instance's own health, or how its last run ended
+            say(f"  {line}")
         timed = timing_line(row.get("timing"))
         if timed:
             say(f"  {timed}")
@@ -518,6 +520,29 @@ def status(say: Callable[[str], None] = print, *, connect: Callable[[Attached], 
         if stored:
             say(f"  {stored}")
     return 0
+
+
+def health_lines(row: dict) -> list[str]:
+    """FINAL-04: the instance's health as `status` prints it, from `/api/health`; or, for one that isn't running, that
+    its last run ended without a clean stop."""
+    if row.get("unclean"):
+        return [f"its last run ended without a clean stop: start it again (bounded-agent start {row.get('system')})"]
+    health = row.get("health")
+    if not isinstance(health, dict) or "version" not in health:  # an older instance, or none
+        return []
+    watch, analysis, store = health.get("watch") or {}, health.get("analysis") or {}, health.get("store") or {}
+    since = watch.get("seconds_since_tick")
+    parts = [f"health: version {health.get('version')}, up {int(health.get('uptime_seconds') or 0) // 60} min",
+             (f"last scan {since} s ago" if since is not None else "no scan yet") + f" (every {watch.get('scan_seconds')} s)",
+             f"last analysis {analysis.get('last_report_at')}" if analysis.get("last_report_at") else "no analysis yet",
+             "store can't be written" if not store.get("available") or store.get("problem") else "store ok"]
+    journals = health.get("journals") or {}
+    size = sum(int((item or {}).get("bytes") or 0) for item in journals.values())
+    if journals:
+        parts.append(f"journals {size / 1_048_576:.1f} MB")
+    lines = ["; ".join(parts)]
+    lines += [f"problem: {item.get('words')}" for item in health.get("problems") or []]
+    return lines
 
 
 def storage_line(record: Attached) -> str | None:

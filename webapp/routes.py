@@ -40,6 +40,7 @@ from webapp.inbox import Inbox
 from webapp.mapping import Mapping
 from webapp.mcp_tools import mcp_for
 from webapp.notify import Notify
+from webapp.health import Health
 from webapp.observe import Observe
 from webapp.overview import Overview
 from webapp.pause import Pause
@@ -96,7 +97,7 @@ def static_files() -> dict[str, Path]:
 
 
 class Dashboard(Answers, SideBySide, Contain, Analysis, Review, Execution, Restore, WatchWiring, AutonomyWiring, Mapping, Overview, Inbox, Pause,
-                FollowUp, DecisionHistory, Everyday, Observe, Notify, State):
+                FollowUp, DecisionHistory, Everyday, Observe, Notify, Health, State):
     """One dashboard app: the shared state with every stage's behavior."""
 
     def __init__(self, app: Any, port: int, watch_loop: bool, connector: Any, mcp: Any) -> None:
@@ -109,6 +110,7 @@ class Dashboard(Answers, SideBySide, Contain, Analysis, Review, Execution, Resto
         self.init_mapping()
         self.init_pause()
         self.init_notify()  # FINAL-03
+        self.init_health()  # FINAL-04
         self.static = static_files()
         self.signin = SignIn(port, "X-Dashboard-Token")
         # Test seams for Investigation alone and Response alone; no route reaches them.
@@ -164,7 +166,8 @@ class Dashboard(Answers, SideBySide, Contain, Analysis, Review, Execution, Resto
                 Route("/api/map/start", self.map_start, methods=["POST"]),
                 Route("/api/observe", self.observe_end, methods=["POST"]),
                 Route("/api/notify", self.notify_status),  # FINAL-03
-                Route("/api/notify/test", self.notify_test, methods=["POST"])]
+                Route("/api/notify/test", self.notify_test, methods=["POST"]),
+                Route("/api/health", self.health_status)]  # FINAL-04: the local API token only
         return [route if route.path in OPEN else
                 Route(route.path, self.as_operator(route.endpoint, role_for(route.path, route.methods or set())),
                       methods=sorted(route.methods or {"GET"}))

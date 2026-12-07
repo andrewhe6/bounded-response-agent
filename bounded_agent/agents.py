@@ -28,6 +28,10 @@ from product import agent_store, integration_settings, localhost, paths, storage
 
 PORTS = range(8001, 8100)
 STATE, LOG, STOP, STORE = "agent.json", "agent.log", "stop", "agent.sqlite3"
+# FINAL-04: the local API token, which a running instance keeps in its runtime folder and removes at a clean stop, and
+# the mark that an unclean stop was said, with the token's time.
+TOKEN, NOTICED = "agent.token", "agent.noticed"
+SETTLE = 120.0  # seconds a token must be old before a missing answer counts, so an instance that is starting isn't one
 
 
 @dataclass(frozen=True)
@@ -112,12 +116,65 @@ def environment(record: Attached) -> dict[str, str]:
     return env
 
 
+def unclean(record: Attached, *, settle: float = SETTLE, now: float | None = None) -> int | None:
+    """FINAL-04: when the instance's last run ended without a clean stop (its token is still in its runtime folder,
+    older than `settle` seconds, and nothing answers for it) and that wasn't said yet, the token's time (ns); else
+    None. An instance in a container keeps its runtime folder there: its engine says more."""
+    if record.mode == "container":
+        return None
+    folder = runtime(record.system)
+    try:
+        stamp = (folder / TOKEN).stat().st_mtime_ns
+    except OSError:
+        return None
+    if (now if now is not None else time.time()) - stamp / 1e9 < settle:
+        return None
+    try:
+        if (folder / NOTICED).read_text(encoding="utf-8").strip() == str(stamp):
+            return None
+    except OSError:
+        pass
+    return None if status(record).running else stamp
+
+
+def notice_unclean(record: Attached, say: Callable[[str], None] = print, *, settle: float = SETTLE,
+                   notifier=None, now: float | None = None) -> bool:
+    """FINAL-04: say once, through the system's notification channels (FINAL-03), that its instance stopped without a
+    clean stop or doesn't answer: the hub looks every minute, and `start` (the login entry's too) before it starts
+    one again. True when it was said."""
+    from bounded_agent import private
+    from product import notify
+
+    stamp = unclean(record, settle=settle, now=now)
+    if stamp is None:
+        return False
+    began = datetime.fromtimestamp(stamp / 1e9, timezone.utc).isoformat(timespec="seconds")
+    words = (f"The instance for {record.system} stopped without a clean stop, or doesn't answer: it started at "
+             f"{began}. Nothing is watched until it runs again (bounded-agent start {record.system}).")
+    if notifier is None:
+        try:
+            settings = integration_settings.load_notify_settings(record.folder / "integrations.toml")
+        except ValueError:
+            settings = notify.NotifySettings()
+        notifier = notify.Notifier(settings, record.system,
+                                   f"http://127.0.0.1:{record.port}/" if record.port else None)
+    notifier.notify("not_answering", words)
+    notifier.stop()  # sent now
+    private.write(runtime(record.system) / NOTICED, str(stamp) + "\n", replace=True)
+    say(f"{record.system}: its instance stopped without a clean stop" + (" (notified)" if notifier.on() else ""))
+    return True
+
+
 def start(record: Attached, *, port: int | None = None, wait: float = 30.0,
           spawn: Callable[..., subprocess.Popen] = subprocess.Popen) -> Status:
     """Start the system's instance in the background, unless it already runs; wait for its dashboard."""
     current = status(record)
     if current.running:
         return current
+    try:  # FINAL-04: a last run that ended without a clean stop is said before this one starts
+        notice_unclean(record, lambda _line: None, settle=0)
+    except Exception:
+        pass
     folder = runtime(record.system)
     found = agent_store.inspect(folder / STORE)
     if found is not None and found["newer"]:  # RUN-2: refused calmly, before anything starts
@@ -204,6 +261,7 @@ def stop(record: Attached, *, wait: float = 20.0) -> Status:
         except OSError:
             pass
         time.sleep(1.0)
+        (folder / TOKEN).unlink(missing_ok=True)  # FINAL-04: ended on purpose, so not an unclean stop to say
     stopped = not localhost.listening(port)
     return Status(not stopped, port, "stopped (ended after the wait)" if stopped else
                   f"still running on port {port}: stop it from its terminal or task manager")

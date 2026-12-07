@@ -101,8 +101,27 @@ as code. Neither can be signed, so the operator opens the dashboard themselves.
 
 ## The instance's health
 
-FINAL-04 adds what a person should hear when the watcher itself stops working: [Commands](commands.md) (`status`) and
-[API](api.md) (`/api/health`) describe it.
+What a person should hear when the watcher itself stops working (FINAL-04). An instance looks at itself every 30
+seconds, from a thread of its own, so it notices even when its server's loop is stuck, and says each problem once, and
+again only after it cleared:
+
+| Kind | When |
+| --- | --- |
+| `watch_stalled` | The watch is on, the instance isn't disabled, and it hasn't scanned for ten scans' time (at least a minute) |
+| `store_unwritable` | The store is unavailable or failed: what the instance decides won't survive a restart, and nothing runs automatically |
+| `budget_spent` | Today's model budget is spent (FINAL-02): no model is called until 00:00 UTC; detection, flags and approvals go on |
+| `not_answering` | The instance's last run ended without a clean stop, or it stopped answering |
+
+An instance that stopped can't say so itself. A running instance keeps its local API token in its runtime folder and
+removes it at a clean stop, so a token left behind by an instance that doesn't answer means its last run ended without
+one. The hub (`bounded-agent dashboard`) looks at every attached system each minute while it runs, and `start` (the
+login entry's too) looks before it starts the instance again; either says it once, through the system's own channels.
+An instance in a container keeps its runtime folder there: `docker compose ps` says more.
+
+`bounded-agent status` prints each running instance's health below its line: its version and uptime, its last scan and
+how long ago, its last analysis, whether its store can be written, its journals' size and each problem; for one that
+isn't running, whether its last run ended without a clean stop. The hub's page shows the same. Both read
+[`GET /api/health`](api.md), which answers the terminal and the hub with the local API token only.
 
 ## Related docs
 

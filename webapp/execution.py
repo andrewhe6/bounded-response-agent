@@ -210,12 +210,14 @@ class Execution(Stage):
         self.map_at_start()  # Q24a: attach's mapping, once a model is set up
         if self.watch_loop:
             self.start_watch_loop()
+            self.start_health()  # FINAL-04: a thread that notices a stalled watch, a store it can't write, a budget spent
 
     def shutdown(self) -> None:
         task = getattr(self.app.state, "watch_task", None)
         if task is not None and not task.done():
             task.cancel()
         self.lease.release()
+        self.end_health()
         self.end_notify()  # FINAL-03: the instance's last words
 
     async def call_control_tool(self, name: str, args: dict[str, Any]) -> dict[str, Any]:

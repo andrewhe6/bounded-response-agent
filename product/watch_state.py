@@ -151,6 +151,7 @@ class WatchState:
         self.retry_at: datetime | None = None  # after a refusal, when to try the analysis again
         self.problem: str | None = None       # the read problem currently shown, if any
         self.failures = 0                     # failed scans in a row
+        self.ticked_at: float | None = None   # FINAL-04: when the last tick ended (monotonic), for the health thread
         self.healthy: bool | None = None
         self.logged: dict[str, str | None] = {"executor": None, "rollback": None}
         self.retrying = False                 # the analysis in flight is itself a retry
