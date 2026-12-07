@@ -542,6 +542,13 @@ def health_lines(row: dict) -> list[str]:
         parts.append(f"journals {size / 1_048_576:.1f} MB")
     lines = ["; ".join(parts)]
     lines += [f"problem: {item.get('words')}" for item in health.get("problems") or []]
+    forward = health.get("forward") or {}
+    for item in forward.get("destinations") or [] if forward.get("on") else []:  # FINAL-06: where the records go
+        lines.append(f"records out to {item.get('to')}: {item.get('seq') or 0} sent in all"
+                     + (", a batch in flight" if item.get("in_flight") else "")
+                     + (f"; failing: {item['last_error']}" if item.get("last_error") else ""))
+    if forward.get("problem"):
+        lines.append(f"records out: {forward['problem']}")
     return lines
 
 

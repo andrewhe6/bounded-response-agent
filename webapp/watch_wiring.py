@@ -58,6 +58,7 @@ class WatchWiring(Stage):
         await self.reconcile_operations()
         await self.drain_answers()
         self.check_records()  # FINAL-03: a broken chain is said, with or without a dashboard open
+        self.forward_due()  # FINAL-06: the records go where [forward] says
 
     def watch_stages(self) -> dict[str, Any]:
         self.check_authority()  # N6: a reference change revokes pending authority before anything reads it

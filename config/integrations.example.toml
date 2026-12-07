@@ -98,3 +98,25 @@ log_files = 3
 # password_file = "secrets/smtp-password.txt"
 #
 # [notify.desktop]          # a desktop notification on this computer
+
+# Optional (FINAL-06): records out. The audit journal and each closed incident's report, sent where the organization
+# keeps its records, at least once, each line with its chain (docs/reference/records-out.md). Leave it out for none.
+# A real system's records leave redacted; never a secret, a grant, a raw model trace or a label.
+# [forward]
+# records = ["audit", "incidents"]
+# every_seconds = 60        # how often the watch sends what is new (10-3600)
+# batch = 100               # lines in one batch (1-500)
+#
+# [forward.webhook]         # shape: "jsonl" (signed), "splunk_hec" or "elastic_bulk"
+# url = "https://splunk.example.com:8088/services/collector/event"
+# shape = "splunk_hec"
+# key_file = "secrets/splunk-hec.token"     # the signing key, Splunk's token or Elastic's API key
+#
+# [forward.file]            # a JSON-lines file on this computer
+# path = "/var/log/bounded-response/records.jsonl"
+#
+# [forward.syslog]          # RFC 5424: tcp or udp to 127.0.0.1 only; tls anywhere
+# host = "127.0.0.1"
+# port = 514
+# transport = "tcp"
+# facility = "local0"

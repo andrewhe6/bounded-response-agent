@@ -50,6 +50,7 @@ Start with the [README](../README.md). Every word used here is in the
 | [Adapter template](../templates/adapter/README.md) | Serve the contract for an app |
 | [Action catalog](reference/action-catalog.md) | Every action, its tier and its business impact |
 | [Notifications](reference/notifications.md) | What an instance tells a person who isn't watching, by webhook, email or the desktop, and how a receiver checks a webhook's signature |
+| [Records out](reference/records-out.md) | The audit journal and closed incidents' reports, sent to a webhook (Splunk, Elastic), a file or syslog, at least once, and how a receiver checks their chain |
 | [Threat model](reference/threat-model.md) | What could go wrong, and what stops it |
 | [What the model sees](reference/model-inputs.md) | The fields each agent sends to the model's provider, and what never leaves |
 | [Making a release](reference/releasing.md) | The release key, the gate, a release's signed files, the bill of materials and the audit |

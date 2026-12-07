@@ -123,6 +123,7 @@ class Health(Stage):
             "records": {"broken": list(self.records_view().get("broken") or [])},
             "notify": {"on": notify["on"], "queued": notify["queued"],
                        "failing": [item["channel"] for item in notify["channels"] if item.get("last_error")]},
+            "forward": self.forward_view(),  # FINAL-06: where the records go, and how far each destination took them
             "problems": [{"kind": kind, "words": words} for kind, words in self.health_problems(now)],
         }
 

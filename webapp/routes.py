@@ -41,6 +41,7 @@ from webapp.mapping import Mapping
 from webapp.mcp_tools import mcp_for
 from webapp.notify import Notify
 from webapp.health import Health
+from webapp.records_out import Forward
 from webapp.observe import Observe
 from webapp.overview import Overview
 from webapp.pause import Pause
@@ -97,7 +98,7 @@ def static_files() -> dict[str, Path]:
 
 
 class Dashboard(Answers, SideBySide, Contain, Analysis, Review, Execution, Restore, WatchWiring, AutonomyWiring, Mapping, Overview, Inbox, Pause,
-                FollowUp, DecisionHistory, Everyday, Observe, Notify, Health, State):
+                FollowUp, DecisionHistory, Everyday, Observe, Notify, Health, Forward, State):
     """One dashboard app: the shared state with every stage's behavior."""
 
     def __init__(self, app: Any, port: int, watch_loop: bool, connector: Any, mcp: Any) -> None:
@@ -111,6 +112,7 @@ class Dashboard(Answers, SideBySide, Contain, Analysis, Review, Execution, Resto
         self.init_pause()
         self.init_notify()  # FINAL-03
         self.init_health()  # FINAL-04
+        self.init_forward()  # FINAL-06
         self.static = static_files()
         self.signin = SignIn(port, "X-Dashboard-Token")
         # Test seams for Investigation alone and Response alone; no route reaches them.

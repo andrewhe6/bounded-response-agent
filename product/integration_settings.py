@@ -21,13 +21,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Mapping
 
-from product import notify, paths
+from product import notify, paths, records_out
 from product.detection.anomaly import DetectionSettings
 
 INTEGRATIONS_PATH = paths.settings_dir() / "integrations.toml"  # an attached system's own folder (Q2)
 # The core's own tables; every other table names a connector. FINAL-03: `[notify]`, the channels that tell a person
-# what happened (product/notify.py).
-CORE_TABLES = frozenset({"watch", "detection", "storage", "notify"})
+# what happened (product/notify.py); FINAL-06: `[forward]`, where the records go (product/records_out.py).
+CORE_TABLES = frozenset({"watch", "detection", "storage", "notify", "forward"})
 CONNECTOR_NAME = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 # The watch's limits: (default, lowest, highest).
 WATCH_LIMITS = {"scan_seconds": (2, 2, 30), "undo_quiet_seconds": (30, 10, 600),
@@ -126,14 +126,15 @@ def _load(path: Path) -> dict[str, Any] | None:
     if (len(connectors) != 1 or not CONNECTOR_NAME.fullmatch(next(iter(connectors)))
             or type(data[next(iter(connectors))]) is not dict):
         raise ValueError("integrations.toml must hold exactly one connector table, named for its connector, "
-                         "and at most one [watch], one [detection], one [storage] and one [notify] table.")
+                         "and at most one [watch], one [detection], one [storage], one [notify] and one [forward] table.")
     for table in CORE_TABLES:
         if table in data and type(data[table]) is not dict:
             raise ValueError(f"[{table}] must be a table.")
-    _watch(data.get("watch", {}))  # a bad [watch], [detection], [storage] or [notify] table makes the whole file invalid
+    _watch(data.get("watch", {}))  # a bad core table makes the whole file invalid
     _detection(data.get("detection", {}))
     _storage(data.get("storage", {}))
     _notify(data.get("notify", {}), path.parent)
+    _forward(data.get("forward"), path.parent)
     return data
 
 
@@ -153,6 +154,11 @@ def _storage(table: dict[str, Any]) -> StorageSettings:
 def _notify(table: dict[str, Any], base: Path) -> notify.NotifySettings:
     """FINAL-03: the `[notify]` table (product/notify.py checks it); relative secret files resolve beside the file."""
     return notify.parse(table, base, paths.config_dir())
+
+
+def _forward(table: dict[str, Any] | None, base: Path) -> records_out.ForwardSettings:
+    """FINAL-06: the `[forward]` table (product/records_out.py checks it); none when it is missing."""
+    return records_out.ForwardSettings() if table is None else records_out.parse(table, base, paths.config_dir())
 
 
 def _detection(table: dict[str, Any]) -> DetectionSettings:
@@ -215,6 +221,13 @@ def load_storage_settings(path: Path | None = None) -> StorageSettings:
     """RUN-1: the [storage] limits; the defaults when the file or the table is missing."""
     data = _load(Path(path or INTEGRATIONS_PATH))
     return _storage((data or {}).get("storage", {}))
+
+
+def load_forward_settings(path: Path | None = None) -> records_out.ForwardSettings:
+    """FINAL-06: where the records go; nowhere when the file or the table is missing."""
+    path = Path(path or INTEGRATIONS_PATH)
+    data = _load(path)
+    return _forward((data or {}).get("forward"), path.parent)
 
 
 def load_notify_settings(path: Path | None = None) -> notify.NotifySettings:

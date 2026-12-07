@@ -11,8 +11,8 @@ from product.agent_store import AgentStore
 from product.operations import SystemLock
 from product.response import run_live_response
 from product.grants import GrantAuthority
-from product.integration_settings import (load_detection_settings, load_notify_settings, load_watch_settings,
-                                          storage_settings)
+from product.integration_settings import (load_detection_settings, load_forward_settings, load_notify_settings,
+                                          load_watch_settings, storage_settings)
 from product.mapper import run_live_mapper
 from product.investigation import load_settings, run_live_investigation
 from product.registry import load as load_connector
@@ -50,6 +50,7 @@ def notifier(settings: NotifySettings, system: str, link: str) -> Notifier:
     return Notifier(settings, system, link)
 
 
-__all__ = ["AgentStore", "RuntimeJournal", "connector", "grant_authority", "load_detection_settings", "load_notify_settings",
+__all__ = ["AgentStore", "RuntimeJournal", "connector", "grant_authority", "load_detection_settings",
+           "load_forward_settings", "load_notify_settings",
            "load_settings", "load_watch_settings", "notifier", "open_store", "run_live_response", "run_live_mapper",
            "run_live_investigation", "storage_settings", "system_lock"]

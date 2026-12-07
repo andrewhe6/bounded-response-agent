@@ -134,6 +134,27 @@ And one table for each channel, each optional:
 
 A change takes effect when the instance starts again.
 
+### `[forward]`
+
+Records out (FINAL-06): where the audit journal and each closed incident's report go. No table, nothing is sent.
+[Records out](records-out.md) says what a line holds and how a receiver checks its chain.
+
+| Key | Meaning | Default | Range |
+| --- | --- | --- | --- |
+| `records` | What leaves: `audit`, `incidents` | Both | A list of those |
+| `every_seconds` | How often the watch sends what is new | 60 | 10–3600 |
+| `batch` | Lines in one batch; a round sends at most ten batches to each destination | 100 | 1–500 |
+
+And at least one destination, each at most once:
+
+| Table | Keys |
+| --- | --- |
+| `[forward.webhook]` | `url`: HTTPS, or HTTP on `127.0.0.1` only; no credentials in it. `shape`: `jsonl` (the default, signed), `splunk_hec` (a URL ending `/services/collector/event`) or `elastic_bulk` (a URL ending `/<index>/_bulk`). `key_file`: the file in the private folder that holds the signing key, Splunk's token or Elastic's API key |
+| `[forward.file]` | `path`: an absolute path to a JSON-lines file on this computer, created for this user alone |
+| `[forward.syslog]` | `host`; `transport`: `tcp` (the default) or `udp` to a collector on `127.0.0.1` only, or `tls` anywhere; `port` (514, or 6514 for `tls`); `facility`: `local0` (the default) to `local7`; `ca_file`, for `tls` only: the certificates to trust instead of the system's |
+
+A change takes effect when the instance starts again.
+
 ## Environment variables
 
 | Variable | Meaning |

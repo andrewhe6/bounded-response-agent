@@ -103,6 +103,7 @@ missing. Two rules shape the layout:
 | `timing.py` | Stage times: each incident's spans, what they add up to, and their words (SPEED-1) |
 | `timeutil.py` | Timestamps |
 | `notify.py` | Notifications that only notify (FINAL-03, D60): the `[notify]` table, what a notification says, batched, rate-limited and sent by webhook (signed), email or the desktop |
+| `records_out.py` | Records out (FINAL-06): the `[forward]` table, the audit journal's lines and closed incidents' reports with their chain, each destination's cursor, and the webhook (JSON lines, Splunk, Elastic), file and syslog shapes |
 
 ## `webapp/`: the dashboard and its API
 
@@ -131,6 +132,7 @@ missing. Two rules shape the layout:
 | `everyday.py` | Flags marked expected and the baseline additions they suggest (USE-5); each day's counts and the trends (USE-6) |
 | `permanence.py` | Which changes have no undo, and which undo the system no longer allows, for the page to mark (DASH-12) |
 | `notify.py` | The instance's notifications (FINAL-03): what each stage tells a person who isn't watching, the records' chains checked by the watch, and `/api/notify` |
+| `records_out.py` | Records out (FINAL-06): a round before a scan, built on the loop and sent on a thread |
 | `health.py` | The instance's own health (FINAL-04): `/api/health`, and a thread that notifies a stalled watch, a store that can't be written and a spent day's budget once each |
 | `mcp_tools.py` | The MCP server |
 

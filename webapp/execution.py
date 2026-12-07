@@ -218,6 +218,7 @@ class Execution(Stage):
             task.cancel()
         self.lease.release()
         self.end_health()
+        self.end_forward()  # FINAL-06
         self.end_notify()  # FINAL-03: the instance's last words
 
     async def call_control_tool(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
