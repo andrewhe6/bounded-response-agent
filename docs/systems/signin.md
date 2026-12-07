@@ -15,7 +15,7 @@ is a real address or account.
 | --- | --- |
 | Mission | People can sign in to the demo app |
 | Contract, web app | `127.0.0.1:8780`, `127.0.0.1:8782` |
-| Attach it | `bounded-agent attach --yes`, by its label `contract:8780` ([demo.md](../guides/demo.md#the-sign-in-app-and-the-ssh-host)) |
+| Attach it | `bounded-agent attach --yes --synthetic`, by its label `contract:8780` ([demo.md](../guides/demo.md#the-sign-in-app-and-the-ssh-host)) |
 | Shipped manifest | `manifests/signin/` (attach by label drafts one instead) |
 
 **What gets flagged.** S1, the standard rule `repeated_failed_logins`: five failed sign-ins from one
@@ -61,7 +61,7 @@ option.
 
 | Item | Value |
 | --- | --- |
-| Attach it | `bounded-agent attach --yes`, by its label `logs:auth` |
+| Attach it | `bounded-agent attach --yes --synthetic`, by its label `logs:auth` |
 | Name | `bastion`, after its one labeled service |
 
 ## Tests

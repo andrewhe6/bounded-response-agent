@@ -59,16 +59,37 @@ is retired and preserved at the `legacy-main` tag.
 
 ## Safety boundaries
 
-Decision D58 plans real systems (the checklist's area REAL). Until task REAL-1 builds their safeguards and rewrites
-this section, these boundaries hold as written.
+Decision D58 plans real systems (the checklist's area REAL), and task REAL-1 built their safeguards (D78). Every
+boundary below holds for a real system as for a lab; a real system adds the ones in its own bullets, and none of a
+lab's is relaxed for it.
 
 - This is an educational system. Execution may change only the local Docker labs, or another local Docker
   Compose project with synthetic data whose owner agreed, attached with `bounded-agent attach` (decision
-  D26): our own lab systems, other teams' Docker labs and off-the-shelf apps; and the demo's synthetic sign-in
-  app, which `bounded-agent demo` runs in a loopback process of its own (D43). Never connect controls to real
-  firewall, identity, endpoint, host or OT controls, or to a real system.
+  D26): our own lab systems, other teams' Docker labs and off-the-shelf apps; the demo's synthetic sign-in
+  app, which `bounded-agent demo` runs in a loopback process of its own (D43); and a real system whose owner's
+  consent is recorded (D78, below), only within its standing. Never connect controls to real firewall, identity,
+  endpoint, host or OT controls a system doesn't declare through its own connector, and never reach a real system
+  without that record. Until REAL-2 to REAL-6 are built and their live checks recorded, a real system means the
+  owner's own Docker Compose app on this computer, drilled on a copy with synthetic data first.
 - Never block real users, disable real accounts, terminate real sessions, alter real firewall rules, revoke
-  real keys, kill real processes or modify another system.
+  real keys, kill real processes or modify another system, except through an action a real system's owner agreed
+  to in its review, on that system, through the Policy Gate and a grant like any other.
+- Whether a system's data is synthetic or real is recorded, never guessed (D78). Attach asks it, with no default
+  except for a shipped lab manifest, which can't be recorded as real; a real system's record names its owner, what
+  may be read and each later step, and is written only once the person says the owner agreed, which no script or
+  `--yes` can say. The consent record (`consent.json` in the private folder) is signed with the local lock's key;
+  one edited, copied, unsigned or unreadable, a missing key, a system nobody recorded whose manifest doesn't say
+  its data is synthetic, and a real record beside a manifest that says synthetic all mean Observe only.
+- A real system's authority is earned (D78). Its standing caps the operator's mode: Observe only for at least seven
+  days; then, after `bounded-agent consent <system> review` (its manifest pinned, its flags reviewed), Approval only
+  and only for the actions its owner agreed to; then automatic only for a kind its owner opted into, one at a time.
+  Its policy is the pinned one narrowed (`consented_actions`) and tightened: an automatic action at most one at a
+  time, one an hour, ten minutes apart and two minutes long, and never contain first. A withdrawal, or detach, is
+  Observe only at once. The mode can always step down; a step up past the standing is refused with its reason.
+- A real system's evidence leaves this computer aliased and redacted (D78): the aliases (H2b) are on for every
+  system not known to be synthetic, and before a model that isn't on loopback, a report or an export reads it,
+  secrets, tokens and email addresses are replaced by marks that can't be mapped back.
+  [model-inputs.md](docs/reference/model-inputs.md) says what still leaves.
 - The tier of an action comes from the pinned policy, never from model confidence. The Investigation,
   Response and Mapper agents get read-only tools only: they cannot issue grants, change policies, reach
   credentials or choose arbitrary commands.
@@ -196,7 +217,8 @@ this section, these boundaries hold as written.
 - Private settings and secrets live outside every repository, in the private folder
   (`~/.bounded-response-conf/`, or the folder `BRA_CONFIG_DIR` names); the setup check fails when that folder
   is inside a git repository. An attached system's tokens and the app's admin token live in its folder there
-  (`systems/<system>/secrets/`), and the local lock's key (`lock.key`) beside the lock it signs (D27).
+  (`systems/<system>/secrets/`), and the local lock's key (`lock.key`) beside the lock and the consent record it signs
+  (D27, D78).
 - Do not print secrets in commands, logs, test output, traces, screenshots or documentation.
 - No personal paths, account names or machine names in committed material.
 
@@ -215,9 +237,9 @@ this section, these boundaries hold as written.
 
 - Run the offline suite with nothing deselected, with Python 3.14: `python -m pytest -q -p no:cacheprovider`.
 - With it, the checks that find mistakes first (the CODE area): ruff; the type checker, `python -m mypy`, strict
-  for the Policy Gate, the grants, the automatic checks, the operations journal and the chains, and basic for the
-  rest of the code the wheel ships; and branch coverage, `python dev/branch_coverage.py`, where every line and
-  branch of that deciding code runs, or carries its reason beside it. `python dev/linux_suite.py` runs the suite on
+  for the Policy Gate, the grants, the automatic checks, the operations journal, the chains and a system's standing
+  (D78), and basic for the rest of the code the wheel ships; and branch coverage, `python dev/branch_coverage.py`,
+  where every line and branch of that deciding code runs, or carries its reason beside it. `python dev/linux_suite.py` runs the suite on
   Linux in a throwaway container, for a change that may behave differently there (file modes, processes, paths).
 - There is no CI (decision D12): every GitHub Actions run failed on the account's billing. Never add a
   workflow or a local action; `tests/repository/test_ci_workflows.py` fails if `.github/workflows/` or

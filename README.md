@@ -4,8 +4,10 @@ An educational security program for Docker Compose systems. It watches a system 
 flags unusual activity. A model analyzes what was flagged and proposes the least disruptive answer. It
 applies a control only after you approve it, or automatically where the policy you reviewed allows it.
 
-Attach it to your own Docker lab, another team's lab, or an off-the-shelf app with synthetic data. Never to
-a real system, account, firewall or host.
+Attach it to your own Docker lab, another team's lab, or an off-the-shelf app with synthetic data. A real system
+only with its owner's consent, recorded when you attach it: it then observes only for a week, needs your approval
+for each change its owner agreed to after a review, and acts on its own only for a kind its owner opted into
+([0013](docs/decisions/0013-real-systems.md)). Never a firewall, account or host that a system doesn't declare.
 
 Every term is in the [glossary](docs/reference/glossary.md), and every doc in the [index](docs/README.md).
 

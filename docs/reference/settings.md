@@ -12,6 +12,7 @@ which. A test (`tests/repository/test_docs.py`) checks that this page names ever
 | The key file it names (`llm_gateway_key.txt`) | The model's API key, on one line |
 | `integrations.toml` | The connected system, for a clone; an attached system has its own in `systems/<system>/` |
 | `lock.json`, `lock.key` | The local lock, and the key that signs it |
+| `consent.json` | The consent record: whether each system's data is synthetic or real, and a real one's owner's consent and its steps, signed with `lock.key` (D78). Written by `attach` and `consent`, removed with its system by `detach` |
 | `records.key` | The key that seals the journals' and the decision history's chains (made at the first write) |
 | `operators.json` | The operators who sign in, their roles and a scrypt hash of each password, never the password; written only by `bounded-agent operator` (TRUST-1). With no one listed, sign-in is off |
 | `release/signing-key.pem`, `signing-key.pub` | Person A's release key, encrypted, and its public half, on the computer that makes releases only (TRUST-2) |

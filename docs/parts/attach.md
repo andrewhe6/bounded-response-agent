@@ -5,7 +5,7 @@ Bounded Response knows about it, and starts an instance that watches it. Nothing
 the draft. For the steps you type, see the [attach guide](../guides/attach.md).
 
 > **In the example.** The sign-in app's Compose file has the label
-> `bounded-response.attach: "contract:8780"`. `bounded-agent attach --yes` finds it, reads the contract on
+> `bounded-response.attach: "contract:8780"`. `bounded-agent attach --yes --synthetic` finds it, reads the contract on
 > that port, drafts a manifest with two actions and a policy that protects `127.0.0.1`, `::1` and `admin`,
 > and watches it at once.
 
@@ -31,7 +31,10 @@ flowchart LR
    configuration (`docker compose config`): its services, loopback ports, health checks, networks and
    labels. It drops the rest, including the environment.
 2. **Look for the contract.** It sends one `GET /ready` to each loopback port. `200` with a valid answer
-   is a contract system. `401` with the contract's error is one that wants a read token first.
+   is a contract system. `401` with the contract's error is one that wants a read token first. Then, before
+   it writes or starts anything, it asks whether the system's data is synthetic or real, and for a real one
+   records its owner's consent, signed (D78): a real system observes only until it earns more
+   ([modes and safety](modes-and-safety.md#a-real-systems-standing)).
 3. **Write an adapter**, if nothing answers. The adapter is one more container in the project. It reads
    the services' output through Docker's GELF driver, polls their health URLs, and makes only the fixed
    admin calls you approve. Attach proposes each service's log format from its last 50 lines. A control may
@@ -60,7 +63,7 @@ flowchart LR
 | --- | --- |
 | `docker compose ls`, `config`, and `logs --tail 50` (a count only) | `~/.bounded-response-conf/systems/<system>/`: `attach.json`, `integrations.toml`, `secrets/`, overrides, `adapter/`, `manifest.json`, `reference.json`, `TODO.md`, `comparison.draft.json` |
 | `GET` on the system's contract routes | `~/.bounded-response-runtime/<system>/`: the store, the journals, the log |
-| Your answers, or an answers file | An entry in the local lock, once you review |
+| Your answers, or an answers file | An entry in the local lock, once you review; the system's entry in `consent.json` |
 
 ## Settings and limits
 
@@ -80,6 +83,7 @@ flowchart LR
 - It never uses a remote Docker engine, and never runs from inside a container.
 - A label never adds an action, an automatic action or a pin.
 - An attached system that isn't reviewed gets nothing but reads.
+- It never records a system as real without its owner's agreement, which no default and no `--yes` gives.
 
 ## Where to see it
 
@@ -94,6 +98,7 @@ flowchart LR
 | Finding the system | `bounded_agent/locate.py`, `bounded_agent/compose.py` |
 | Tokens, the adapter, the draft | `bounded_agent/identities.py`, `bounded_agent/adapter.py`, `bounded_agent/draft.py` |
 | Review and the local lock | `bounded_agent/review.py`, `integrations/contract/local_lock.py` |
+| Synthetic or real, and the owner's consent | `bounded_agent/consent_command.py`, `product/consent.py` |
 | Instances in the background, login, detach | `bounded_agent/agents.py`, `bounded_agent/autostart.py`, `bounded_agent/detach.py` |
 | In a container | `bounded_agent/container.py` |
 | Tests | `tests/program/` |

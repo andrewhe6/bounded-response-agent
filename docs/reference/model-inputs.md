@@ -52,6 +52,26 @@ account name and document name in an agent's input with a stable alias for that 
 Policy Gate, the grants and the dashboard see real targets only, and a reply naming an alias it never gave out is
 refused. Hosts, processes, destinations and IDs stay as they are. `dev/scorecard.py --aliases` compares the picks.
 
+**A real system's evidence (D78).** For a system whose data isn't known to be synthetic (a real system, or one
+nobody recorded), the aliases are on whatever `aliases` says. When the model's base URL isn't loopback, trusted code
+then redacts the input (`product/redact.py`): a private key's block, a JSON Web Token, `Bearer`, `Basic` and
+`Token` credentials, a value beside a name that says it is secret (`password=`, `"api_key": "..."`, `token:`,
+`session`, `cookie` and the like), AWS access key IDs, GitHub, GitLab, Slack and `sk-` tokens, and email addresses
+become `[redacted-secret]` or `[redacted-email]`. A mark can't be mapped back, so a reply never names one as a
+target. The instructions aren't redacted: they are reviewed text. A report and an export of such a system are
+redacted the same way, without aliases.
+
+**What still leaves** a real system for a hosted model, aliased and redacted:
+
+- hosts, addresses that no alias field holds, processes, destinations, routes, event and reference IDs, digests,
+  counts and times, which the analysis needs;
+- a secret in a shape redaction doesn't know (a password in free text with no name beside it, a custom token);
+- personal data that isn't an email address or an alias field: a person's name, a phone number or an address in a
+  message or a document's content;
+- the system's own instructions from its manifest, and the names of its actions.
+
+A local model (a base URL on loopback) keeps all of it on this computer, with the aliases still on.
+
 ## The Investigation agent
 
 In the order the request sends them (SPEED-3b): what doesn't change between calls first (`reference_catalog`, `reference_records`, `vetted_techniques`), and this run's evidence last, so the provider's prompt cache can serve the prefix. The dashboard's Model use shows the input tokens it served.

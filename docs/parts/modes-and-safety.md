@@ -35,6 +35,28 @@ flowchart LR
 - **Observe only** also clears held grants and the inbox, and the waiting proposal no longer applies.
 - Without a working store, no write can be recorded, so nothing is sent.
 
+## A real system's standing
+
+A system's standing caps the mode (D78). Synthetic data allows every mode. A real system earns its authority one
+recorded step at a time, each with its owner's agreement, and the mode in force is the lower of yours and its cap:
+
+| Standing | Mode at most | How it gets here |
+| --- | --- | --- |
+| **Not recorded** | Observe only | Its manifest doesn't say `"data": "synthetic"` and nobody answered `bounded-agent consent <system>` |
+| **Real: observing, day 3 of 7** | Observe only | Attach (or `consent <system> record`) recorded its owner's consent |
+| **Real: every control waits for approval** | Approval only | After seven days, `consent <system> review`: its manifest pinned, its flags reviewed, the actions its owner agreed may change it named |
+| **Real: automatic only for rate_limit** | Bounded autonomy, for that kind | `consent <system> automatic <kind>`: its owner opted that kind in |
+| **Real: consent withdrawn** | Observe only | `consent <system> withdraw` |
+
+- Only the actions its owner agreed to may run on a real system: the Policy Gate denies any other, and the grants
+  refuse it. An opted-in kind runs automatically one at a time, at most one an hour, ten minutes apart and two
+  minutes long, whatever the policy allows, and contain first never runs.
+- You can always switch down. A switch above the cap is refused with its reason, and the readiness list names the
+  next step.
+- A consent record that is edited, copied or can't be read, or a missing lock key, is Observe only.
+- A real system's evidence reaches a hosted model aliased and redacted, and its reports and exports are redacted
+  ([what the model sees](../reference/model-inputs.md)).
+
 ## Disabled
 
 `bounded-agent disable <system>` (or Disable on the dashboard or the hub) stops an instance in place: no
@@ -80,7 +102,8 @@ and the proposal no longer applies. The log and an audit entry say why.
 
 These hold in every mode:
 
-- It never changes a real system: only local Docker labs and Compose projects with synthetic data.
+- It never changes a real system without its owner's recorded consent, or beyond its standing and the actions its
+  owner agreed to.
 - A model never issues a grant, changes a policy, reaches a credential or chooses a command.
 - A credential never reaches a model, a browser, a log or a file that is committed.
 - No route of an instance answers evidence or an audit entry without a token, `/mcp` included.
@@ -90,8 +113,9 @@ These hold in every mode:
 
 ## Where to see it
 
-- The dashboard's header: **Mode**, **Scope and limits**, **Writes** and **Stage**.
-- `bounded-agent status`.
+- The dashboard's header: **Mode**, **Scope and limits**, **Writes** and **Stage**; a mode the standing doesn't
+  allow is greyed, with its reason.
+- `bounded-agent status`, and `bounded-agent consent <system>` for a system's standing.
 
 ## Code and tests
 
@@ -100,8 +124,9 @@ These hold in every mode:
 | Modes and the automatic checks | `product/autonomy.py`, `webapp/autonomy_wiring.py` |
 | Disable and enable | `webapp/pause.py`, `bounded_agent/pausing.py` |
 | Grants | `product/grants.py` |
+| A system's standing | `product/consent.py`, `bounded_agent/consent_command.py` |
 | Threats and their tests | [threat-model.md](../reference/threat-model.md) |
-| Tests | `tests/core/test_autonomy.py`, `tests/webapp/test_pause.py`, `tests/program/test_agents_per_system.py` |
+| Tests | `tests/core/test_autonomy.py`, `tests/webapp/test_pause.py`, `tests/program/test_agents_per_system.py`, `tests/core/test_consent.py`, `tests/webapp/test_real_standing.py` |
 
 ## Related docs
 
