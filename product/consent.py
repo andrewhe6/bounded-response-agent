@@ -35,9 +35,10 @@ import hashlib
 import hmac
 import json
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Callable, Iterable
 
 from product import paths
@@ -367,3 +368,48 @@ def stricter(policy: dict[str, Any] | None, standing: Standing, *, controls: Ite
             actions[name] = rule
         result["limits"] = {**limits, "actions": actions}
     return result
+
+
+def loopback(url: Any) -> bool:
+    """Whether a model's base URL keeps evidence on this computer."""
+    from urllib.parse import urlparse
+
+    try:
+        host = urlparse(str(url)).hostname
+    except ValueError:
+        return False
+    return host in {"127.0.0.1", "localhost", "::1"}
+
+
+# The instance's own system's standing, as the server reads it (one system per instance, D22): the agents that call a
+# model read it before each request leaves (product/aliases.py). None outside an instance.
+_SERVED: Callable[[], Standing] | None = None
+
+
+def serve(reader: Callable[[], Standing] | None) -> None:
+    """The instance names how its system's standing is read, once, as it starts."""
+    global _SERVED
+    _SERVED = reader
+
+
+def served() -> Standing | None:
+    """The instance's system's standing now; a reader that fails counts as a system nobody recorded."""
+    if _SERVED is None:
+        return None
+    try:
+        return _SERVED()
+    except Exception:  # noqa: BLE001 - whatever went wrong, the evidence is treated as real
+        return Standing(UNKNOWN, OBSERVE, "the system's standing can't be read: Bounded Response observes only")
+
+
+def model_settings(settings: Any, standing: Standing) -> Any:
+    """REAL-1c: what a model may read of a system whose data isn't known to be synthetic. Aliases are always on
+    (H2b), and a model that isn't on this computer reads evidence redacted (product/redact.py). A synthetic system's
+    settings are kept as they are."""
+    if settings is None or standing.synthetic:
+        return settings
+    redacted = not loopback(getattr(settings, "base_url", None))
+    try:
+        return replace(settings, aliases=True, redact=redacted)
+    except TypeError:  # settings that aren't the dataclass (a test's): the same, as a namespace
+        return SimpleNamespace(**{**vars(settings), "aliases": True, "redact": redacted})

@@ -11,6 +11,10 @@ alias the table never gave out is refused, as any invalid reply is: a model can'
 The instructions are never changed, and neither are event IDs, reference IDs, hosts, processes or destinations.
 An alias carries no meaning of its own: the model still sees which events share an account or an address.
 
+For a system whose data isn't known to be synthetic (REAL-1c, D78), aliases are on whatever the settings say, and a
+model that isn't on this computer reads the input redacted too (product/redact.py), after the aliases: its secrets,
+tokens and email addresses replaced by marks no reply can map back.
+
 Standard library only.
 """
 
@@ -31,9 +35,10 @@ class UnknownAlias(ValueError):
 
 
 class Table:
-    """One run's aliases: real value to alias, and back."""
+    """One run's aliases: real value to alias, and back; and whether what leaves is redacted too (REAL-1c)."""
 
-    def __init__(self) -> None:
+    def __init__(self, redact: bool = False) -> None:
+        self.redact = redact
         self.alias: dict[str, str] = {}
         self.real: dict[str, str] = {}
         self.counts: dict[str, int] = {}
@@ -61,6 +66,12 @@ class Table:
         self._pattern = None
 
     def hide(self, text: str) -> str:
+        if self.redact:
+            from product import redact
+            return redact.text(self._hidden(text))
+        return self._hidden(text)
+
+    def _hidden(self, text: str) -> str:
         if not self.alias:
             return text
         if self._pattern is None:
@@ -77,8 +88,16 @@ class Table:
 
 
 def table(settings: Any) -> Table | None:
-    """A run's table when the model settings ask for aliases; None otherwise."""
-    return Table() if getattr(settings, "aliases", False) is True else None
+    """A run's table when the model settings ask for aliases, or the instance's system isn't known to be synthetic
+    (REAL-1c, product/consent.py); None otherwise."""
+    from product import consent
+
+    standing = consent.served()
+    if standing is not None:
+        settings = consent.model_settings(settings, standing)
+    if getattr(settings, "aliases", False) is not True:
+        return None
+    return Table(redact=getattr(settings, "redact", False) is True)
 
 
 def hide_request(request: dict[str, Any], aliases: Table | None) -> dict[str, Any]:

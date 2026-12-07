@@ -4,7 +4,8 @@ is synthetic.
 With no consent record it observes only, whatever the operator's mode. A real system observes only through its
 observation period: nothing is granted, and the mode can't be switched up. Once its review names what its owner
 agreed to, every control waits for approval and only those may run. Once a kind is opted in, it runs automatically,
-within limits stricter than the lab policy's, and a withdrawal is Observe only at once.
+within limits stricter than the lab policy's. A report of its evidence goes out redacted, and a withdrawal is Observe
+only at once.
 """
 
 from __future__ import annotations
@@ -64,6 +65,7 @@ def s(tmp_path, monkeypatch):
         yield SimpleNamespace(browser=browser, app=app, system=env.system, calls=calls, choice=choice, env=env,
                               private=private)
     contract_tools.captures._captures.clear()
+    consent.serve(None)
 
 
 def autonomy_now(s) -> dict:
@@ -129,3 +131,44 @@ def test_an_opted_in_kind_runs_automatically_within_the_real_limits_and_a_withdr
     view = autonomy_now(s)
     assert view["mode"] == "observe_only" and "withdrew" in view["write_refusal"]
     assert s.app.state.grants.writes_allowed() is False
+
+
+def test_a_report_of_a_real_systems_incident_goes_out_redacted(s, monkeypatch):
+    record(s.private)
+    tick(s.browser, s.app)
+    s.system.failures(ATTACKER, 6)
+    analyze(s)
+    incidents = s.browser.get("/api/incidents").json()
+    found = (incidents.get("incidents") if isinstance(incidents, dict) else incidents) or []
+    assert found, incidents
+    incident_id = found[0]["incident_id"]
+    dashboard = s.app.state.dashboard
+    built = dashboard.incident_report  # the report as built, before it goes out
+    monkeypatch.setattr(dashboard, "incident_report",
+                        lambda wanted: {**built(wanted), "note": "reach dana@example.com, password=hunter22"})
+    body = s.browser.get(f"/api/incidents/{incident_id}/report?format=json").text
+    assert "dana@example.com" not in body and "hunter22" not in body and "[redacted-email]" in body
+
+
+def test_an_export_of_a_real_systems_records_goes_out_redacted(s, monkeypatch):
+    record(s.private)
+    tick(s.browser, s.app)
+    s.system.failures(ATTACKER, 6)
+    analyze(s)
+    store = s.app.state.store
+    kept = store.decisions()
+    assert kept, "the analysis records its decision"
+    monkeypatch.setattr(store, "decisions", lambda *args, **kwargs: [
+        {**item, "reason": "reach dana@example.com with password=hunter22"} for item in kept])
+    body = s.browser.get("/api/history/export").text
+    assert body and "dana@example.com" not in body and "hunter22" not in body
+
+
+def test_a_bounded_agent_export_is_redacted_unless_the_systems_data_is_synthetic(s, tmp_path):
+    from bounded_agent import history, systems
+    systems.save(systems.Attached(system="shop", kind="url", read_url="http://127.0.0.1:9100",
+                                  control_url="http://127.0.0.1:9100"))
+    assert history.redacted_for("shop") and history.redacted_for("never_attached")
+    systems.save(systems.Attached(system="signin", kind="url", read_url="http://127.0.0.1:8780",
+                                  control_url="http://127.0.0.1:8780", manifest="committed"))
+    assert not history.redacted_for("signin")

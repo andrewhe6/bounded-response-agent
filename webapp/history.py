@@ -18,7 +18,7 @@ from typing import Any
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
-from product import autonomy, decision_history, operators, techniques
+from product import autonomy, decision_history, operators, redact, techniques
 from product.detection.rules import lookup
 from product.integration import served_system
 from product.precedents import TOOL, views
@@ -373,14 +373,19 @@ class DecisionHistory(Stage):
             return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
         with_captures = request.query_params.get("captures") == "1"
         found = self.store.decisions() or []
+        # REAL-1c (D78): an export of a real system's records goes out redacted, its captures too
+        redacted = not self.standing().synthetic
         lines = []
         for item in reversed(found):
             text = decision_history.exported(item)
             kept = self.store.capture(item["decision_id"]) if with_captures else None
             if kept is not None:
-                packed = base64.b64encode(zlib.compress(json.dumps(kept.get("capture", kept)).encode("utf-8"))).decode("ascii")
+                capture = redact.deep(kept.get("capture", kept)) if redacted else kept.get("capture", kept)
+                packed = base64.b64encode(zlib.compress(json.dumps(capture).encode("utf-8"))).decode("ascii")
                 text = json.dumps({**json.loads(text), "digest": kept.get("digest"), "capture_zlib_base64": packed},
                                   ensure_ascii=False, separators=(",", ":"))
+            if redacted:
+                text = json.dumps(redact.deep(json.loads(text)), ensure_ascii=False, separators=(",", ":"))
             lines.append(text)
         name = f"{served_system(self.connector).split('/')[-1]}-decisions{'-captures' if with_captures else ''}.jsonl"
         return Response("".join(line + "\n" for line in lines), media_type="application/x-ndjson",

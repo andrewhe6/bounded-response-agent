@@ -15,7 +15,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from product import autonomy, consent
+from product import aliases, autonomy, consent
 
 NOW = datetime(2026, 12, 6, 12, 0, tzinfo=timezone.utc)
 KEY = "ab" * 32
@@ -155,6 +155,26 @@ def test_a_real_systems_policy_allows_only_what_its_owner_agreed_and_never_more_
     assert POLICY["autonomy"]["contain_first_rules"] == ["R1"]  # the reviewed policy itself is unchanged
 
 
+def test_a_real_systems_evidence_reaches_a_hosted_model_aliased_and_redacted_and_a_local_one_aliased():
+    hosted = SimpleNamespace(base_url="https://api.example.test/v1", aliases=False)
+    local = SimpleNamespace(base_url="http://127.0.0.1:1234/v1", aliases=False)
+    real = consent.Standing("real", autonomy.OBSERVE)
+    assert consent.model_settings(hosted, consent.SYNTHETIC_STANDING) is hosted
+    assert (consent.model_settings(hosted, real).aliases, consent.model_settings(hosted, real).redact) == (True, True)
+    assert (consent.model_settings(local, real).aliases, consent.model_settings(local, real).redact) == (True, False)
+    try:
+        consent.serve(lambda: real)
+        table = aliases.table(hosted)
+        assert table is not None and table.redact
+        consent.serve(lambda: consent.SYNTHETIC_STANDING)
+        assert aliases.table(hosted) is None
+        consent.serve(lambda: 1 / 0)  # a reader that fails: treated as real
+        assert consent.served().ceiling == autonomy.OBSERVE and aliases.table(hosted).redact
+    finally:
+        consent.serve(None)
+    assert aliases.table(hosted) is None
+
+
 SYNTHETIC_STEP = {"step": "recorded", "at": at(1), "by": "person"}
 
 
@@ -215,3 +235,9 @@ def test_a_policy_without_automatic_settings_or_limits_is_tightened_all_the_same
         "id": "POL", "allowed_actions": [], "consented_actions": []}
     assert consent.stricter({"limits": []}, approving, controls=CONTROLS, kind_of=KINDS.get)["limits"] == []
     assert consent.stricter(None, approving, controls=CONTROLS, kind_of=KINDS.get) is None
+
+
+@pytest.mark.parametrize("url,local", [("http://localhost:1234/v1", True), ("http://[::1]:8000", True),
+                                       ("https://api.example.test", False), ("http://[::1", False), (None, False)])
+def test_only_a_loopback_model_keeps_evidence_on_this_computer(url, local):
+    assert consent.loopback(url) is local

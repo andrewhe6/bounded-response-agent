@@ -15,12 +15,13 @@ from __future__ import annotations
 import base64
 import json
 import sqlite3
+import zlib
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from bounded_agent import agents
+from bounded_agent import agents, systems
 from product import agent_store, chain, decision_history
 
 STORE = "agent.sqlite3"
@@ -49,10 +50,20 @@ def records(path: Path) -> list[dict[str, Any]]:
     return [item for item in found if type(item) is dict]
 
 
-def captures(path: Path) -> dict[str, dict[str, Any]]:
-    """The kept captures by decision, compressed as the store holds them."""
-    return {row[0]: {"digest": row[1], "capture_zlib_base64": base64.b64encode(row[2]).decode("ascii")}
-            for row in _read(path, "SELECT decision_id, digest, capture FROM decision_captures")}
+def captures(path: Path, *, redacted: bool = False) -> dict[str, dict[str, Any]]:
+    """The kept captures by decision, compressed as the store holds them; `redacted` (REAL-1c), each one's secrets,
+    tokens and email addresses replaced first (one that can't be read is left out)."""
+    found = {}
+    for row in _read(path, "SELECT decision_id, digest, capture FROM decision_captures"):
+        packed = row[2]
+        if redacted:
+            from product import redact
+            try:
+                packed = zlib.compress(json.dumps(redact.deep(json.loads(zlib.decompress(packed)))).encode("utf-8"))
+            except (zlib.error, ValueError, TypeError):
+                continue
+        found[row[0]] = {"digest": row[1], "capture_zlib_base64": base64.b64encode(packed).decode("ascii")}
+    return found
 
 
 def line(item: dict[str, Any], now: datetime) -> str:
@@ -62,10 +73,14 @@ def line(item: dict[str, Any], now: datetime) -> str:
             f"{decision_history.outcome_words(item, now)}{caution}")
 
 
-def export(path: Path, destination: Path, *, with_captures: bool = False, kept: list[dict[str, Any]] | None = None) -> int:
-    """Write every record as one JSONL line; with captures, each record's own beside it. How many."""
+def export(path: Path, destination: Path, *, with_captures: bool = False, kept: list[dict[str, Any]] | None = None,
+           redacted: bool = False) -> int:
+    """Write every record as one JSONL line; with captures, each record's own beside it. How many. `redacted`
+    (REAL-1c, a real system's): every secret, token and email address in them replaced, captures included."""
+    from product import redact
+
     found = kept if kept is not None else records(path)
-    held = captures(path) if with_captures else {}
+    held = captures(path, redacted=redacted) if with_captures else {}
     destination.parent.mkdir(parents=True, exist_ok=True)
     with destination.open("w", encoding="utf-8", newline="\n") as target:
         for item in reversed(found):  # oldest first, as it happened
@@ -73,8 +88,18 @@ def export(path: Path, destination: Path, *, with_captures: bool = False, kept: 
             if item["decision_id"] in held:
                 text = json.dumps({**json.loads(text), **held[item["decision_id"]]}, ensure_ascii=False,
                                   separators=(",", ":"))
+            if redacted:
+                text = json.dumps(redact.deep(json.loads(text)), ensure_ascii=False, separators=(",", ":"))
             target.write(text + "\n")
     return len(found)
+
+
+def redacted_for(system: str) -> bool:
+    """Whether an export of the system's records is redacted: when its data isn't known to be synthetic (D78)."""
+    from bounded_agent import consent_command
+
+    record = systems.load(system)
+    return record is None or not consent_command.standing_of(record).synthetic
 
 
 def reseal(system: str, asker: Any, say: Callable[[str], None] = print) -> int:
@@ -114,7 +139,8 @@ def history(system: str, decision_id: str | None = None, *, destination: Path | 
     try:
         found = records(path)
         if destination is not None:
-            count = export(path, destination, with_captures=with_captures, kept=found)
+            redacted = redacted_for(system)
+            count = export(path, destination, with_captures=with_captures, kept=found, redacted=redacted)
             verdict = agent_store.history_verdict(path, chain.key(create=False))
             say(f"Wrote {count} decision(s) to {destination}; its chain is {verdict.status}."
                 + (" The captures hold the system's own events: keep the file private." if with_captures else ""))

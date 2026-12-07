@@ -87,6 +87,7 @@ missing. Two rules shape the layout:
 | `storage.py` | What the runtime folder keeps and how much; `agent.log`'s rotation (RUN-1) |
 | `aliases.py` | Aliases for client addresses, account names and document names, in what a model reads |
 | `consent.py` | Synthetic or real, the owner's consent and the steps a real system earns: its standing, which caps the mode, the stricter policy it uses, and what a model reads of it (REAL-1, D78) |
+| `redact.py` | Secrets, tokens and email addresses replaced in what a hosted model, a report or an export reads of a real system (REAL-1c) |
 | `reference_store.py` | Reads a reviewed reference |
 | `expected.py` | Flags marked expected, and the baseline additions they suggest (USE-5) |
 | `trends.py` | The trends over days, from each day's counts (USE-6) |
