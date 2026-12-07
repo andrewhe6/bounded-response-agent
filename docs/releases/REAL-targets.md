@@ -41,3 +41,17 @@ refuse, an unreadable session list and a failing `nft`, each configuration mista
 
 **Still to run.** The drill on a disposable virtual machine (Person A provides it), then a real host, live, within the
 cap.
+
+## Remote Docker hosts (REAL-4, 2026-12-06)
+
+**Built.** No new code, by design (D79): the instance runs on the remote host, installed and attached there, so
+attach's commands stay on the engine they run on (D26) and a remote engine stays refused (T21, T25). The guide's
+[remote section](../guides/real-systems.md#remote-docker-hosts) writes the trust boundary down first: who can reach
+the host, where the tokens live, and what a lost connection does to an operation in flight. Threat-model T75.
+
+**Checked.** What it relies on is already tested: loopback binding with the Host check and sign-in through a tunnel
+(`tests/webapp/test_signin.py`, TRUST-1), and attach refusing `DOCKER_HOST` and remote contexts
+(`tests/program/test_attach.py`, `tests/program/test_review.py`).
+
+**Still to run.** A remote lab (a virtual machine with Docker and a lab system, Person A provides it), reached through
+the tunnel; then a real remote host, live, within the cap.

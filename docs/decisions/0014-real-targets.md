@@ -43,7 +43,7 @@ Amends D58; keeps D26, D78 and the threat model's T21 and T25 as they are.
   page, never a session or a token, and the instance's operators sign in.
 - **A lost connection** loses only the view: the operations journal, the lease and every grant are on the host, so an
   operation in flight completes or is reconciled there, and an approval that didn't arrive was never given.
-- The trust boundary is written in [the real-systems guide](../guides/real-systems.md) before any
+- The trust boundary is written in [the real-systems guide](../guides/real-systems.md#remote-docker-hosts) before any
   remote system is attached; a remote lab first.
 
 ### Kubernetes (REAL-5)

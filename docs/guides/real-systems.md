@@ -67,3 +67,27 @@ second machine, and `--synthetic`. Then the real host, attached with `--real`.
 ```
 bounded-agent attach http://127.0.0.1:8795 --real
 ```
+
+## Remote Docker hosts
+
+The third target (REAL-4). Bounded Response doesn't reach another computer's Docker engine: attach's commands run
+only on the engine of the computer they run on, and a remote engine (`DOCKER_HOST`, a remote context) is refused
+(threat model T21, T25). Instead, the instance runs **on the host itself**, and you reach its pages through an SSH
+tunnel.
+
+1. On the host: install Bounded Response ([install.md](install.md), `install.sh` on Linux), list its operators
+   (`bounded-agent operator add`, [operators.md](operators.md)), and attach the system there, as on this computer.
+2. From your computer: `ssh -N -L 8001:127.0.0.1:8001 you@host` (the instance's port, the same on both ends, so
+   its Host check passes), then open `http://127.0.0.1:8001` and sign in. The hub the same way, on its port.
+
+**The trust boundary, before any remote system is attached.**
+
+| Question | The answer |
+| --- | --- |
+| Who can reach the host? | Whoever can sign in to it over SSH. Its instance and hub listen on its loopback only; a tunnel carries their pages, never a session or a token, and every page needs a sign-in once operators are listed (D77). Anyone with a shell on the host as the instance's user can read its tokens, as on this computer: give that account to no one else. |
+| Where do the tokens live? | On the host: its private folder (the model key, the system's tokens, the lock and the consent record) and its runtime folder (the local API token, the store, the journals). Nothing is copied to your computer, and the hub on your computer doesn't reach a remote instance. |
+| What does a lost connection do to an operation in flight? | Nothing: the operations journal, the writer lease and every grant are on the host, so an operation completes, or is reconciled through the system's read-only lookup, there. An approval whose request didn't arrive was never given; the page reads the request again when the tunnel is back, and it is still waiting or has expired. Automatic actions go on within the standing's limits with no one watching, as they do on this computer. |
+| What does the host's owner agree to? | The same as for any real system (above): consent recorded on the host, its observation period, its review, a drill on a copy. |
+
+Drill it on a remote lab first: a virtual machine with Docker and one of the lab systems, attached on the VM with
+`--synthetic`, reached through the tunnel.
