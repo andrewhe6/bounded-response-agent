@@ -27,7 +27,7 @@ def test_the_client_sends_a_targeted_temporary_control_and_reads_its_end(tmp_pat
     held = client.read("/controls")["controls"]["rate_limit_logins"]["targets"]
     assert held == [{"target": "198.51.100.7", "in_effect": True, "changed_event": result["control_event_id"],
                      "expires_at": "2026-11-20T12:05:00.000Z"}]
-    assert client.read("/ready")["contract_version"] == "1.4.0"
+    assert client.read("/ready")["contract_version"] == "1.5.0"
 
 
 def test_the_system_check_checks_the_1_1_rules(tmp_path):

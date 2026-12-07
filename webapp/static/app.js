@@ -101,6 +101,8 @@ async function act(work) {
 // DASH-12: a change with no undo asks for one more tick in its confirmation.
 const ACKNOWLEDGE = "I understand this change can't be undone.";
 const lasting = (action) => (isPermanent(action) ? ACKNOWLEDGE : null);
+// OPT-7 (D74): the tick, once given, goes with the approval; the server asks for it on a change with no undo.
+const ticked = (action) => (isPermanent(action) ? { acknowledged: true } : {});
 
 const actions = {
   approve: (proposal) => act(async () => {
@@ -108,7 +110,7 @@ const actions = {
       confirm: `Approve: ${actionLabel(proposal.action)}`, acknowledge: lasting(proposal.action) });
     if (!ok) return;
     const reply = await post('/api/response/review', { proposal_id: proposal.proposal_id, action: proposal.action,
-      target: proposal.target, choice: 'approve', execute: true });
+      target: proposal.target, choice: 'approve', execute: true, ...ticked(proposal.action) });
     return said(reply) || `Approved: ${actionLabel(proposal.action)} on ${proposal.target}; the Execution agent applies it.`;
   }),
   reject: (proposal) => act(async () => {
@@ -131,7 +133,8 @@ const actions = {
         ? 'It is checked again first; the Execution agent then applies exactly this, once.' : 'Nothing changes in the system.'),
         ...(approve ? [] : note.parts)] });
     if (!ok) return;
-    const reply = await post('/api/inbox/review', { action_id: item.action_id, choice, ...(approve ? {} : note.value()) });
+    const reply = await post('/api/inbox/review', { action_id: item.action_id, choice,
+      ...(approve ? ticked(item.action) : note.value()) });
     return said(reply) || (approve ? `Approved: ${actionLabel(item.action)} on ${item.target}.`
       : `Rejected: ${actionLabel(item.action)} on ${item.target}.`);
   }),

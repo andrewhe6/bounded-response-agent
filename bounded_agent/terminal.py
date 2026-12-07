@@ -118,17 +118,22 @@ def requests(system: str | None, say: Callable[[str], None] = print, *, found: l
 
 
 def approve(action_id: str, asker: Asker, say: Callable[[str], None] = print, *, found: list[Agent] | None = None,
-            sleep: Callable[[float], None] = time.sleep) -> int:
+            sleep: Callable[[float], None] = time.sleep, no_undo: bool = False) -> int:
+    """Approve one waiting request. A change that can't be undone (D74) also takes `no_undo` (`--no-undo`): the
+    person's acknowledgement, which `--yes` never gives."""
     hit = _find(action_id, running(None, say) if found is None else found, say)
     if hit is None:
         return 1
     agent, row = hit
     show(row, say)
+    if row.get("no_undo") and not no_undo:
+        say("Left it waiting: this change can't be undone. Approve it with --no-undo once you understand that.")
+        return 1
     if not asker.yes("approve", f"Approve {row['action']} on {row['target']} exactly as shown?",
                      default=asker.assume_yes):
         say("Left it waiting.")
         return 1
-    return answer(agent, row, "approve", say, sleep=sleep)
+    return answer(agent, row, "approve", say, sleep=sleep, acknowledged=bool(row.get("no_undo")))
 
 
 def reject(action_id: str, asker: Asker, say: Callable[[str], None] = print, *, reason: str | None = None,
@@ -664,8 +669,11 @@ def follow(system: str, asker: Asker, say: Callable[[str], None] = print, *, ask
                     continue
                 choice = asker.choose(f"answer_{row['id']}", "approve, reject or leave it [a/r/L]",
                                       [("a", "approve"), ("r", "reject"), ("l", "leave it")], default="l")
-                if choice == "a":
-                    answer(agent, row, "approve", say, sleep=sleep)
+                if choice == "a" and row.get("no_undo") and not asker.yes(
+                        f"no_undo_{row['id']}", "This change can't be undone. Approve it anyway?", default=False):
+                    say("Left it waiting.")
+                elif choice == "a":
+                    answer(agent, row, "approve", say, sleep=sleep, acknowledged=bool(row.get("no_undo")))
                 elif choice == "r":
                     reason = None if row["where"] == "undo" else asker.text(
                         f"reason_{row['id']}", "Why? (optional; Bounded Response reads it as your note, never as an "

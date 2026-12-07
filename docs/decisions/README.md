@@ -135,13 +135,13 @@ Full text: [0008](0008-tier-2.md).
   the kinds the code and the policy list as eligible; the analysis that follows keeps it, undoes it or proposes
   more.
 
-## Proposed (2026-12-03)
+## Changes with no undo (2026-12-03, accepted 2026-12-06)
 
 Full text: [0009](0009-permanent-changes.md).
 
-- *Proposed:* **D74. Permanent actions.** Amends D31 and agent contract 1.5.0: a forward action may have no reversal,
-  with its reason; it is never automatic, ranks last, needs a reversible step in effect first and one more
-  acknowledgement from the person. Task OPT-7 builds it once accepted.
+- **D74. Permanent actions** (accepted 2026-12-06). Amends D31 and agent contract 1.5.0: a forward action may have no
+  reversal, with its reason; it is never automatic, ranks last, needs a reversible step in effect first and one more
+  acknowledgement from the person, and is never taken on a real system. Built by OPT-7.
 
 ## The FIX gaps (2026-12-04)
 

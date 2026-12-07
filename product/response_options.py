@@ -122,7 +122,8 @@ def fixed_pick(comparison: dict[str, Any], policy: dict[str, Any], profile: Any,
         name = item["action"]
         if (name == profile.monitoring_action or not item["preconditions_hold"] or not item["executable"]
                 or name not in profile.actions or profile.catalog.selectable(name, policy) is not None
-                or profile.refuse_action(name, comparison)):
+                or profile.refuse_action(name, comparison)
+                or getattr(profile.catalog.REGISTRY.get(name), "permanent", None)):  # never a change with no undo (D74)
             continue
         entry = profile.catalog.REGISTRY[name]
         targets = [item["target"], *(other for other in item.get("targets") or [] if other != item["target"])]

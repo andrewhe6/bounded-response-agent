@@ -163,6 +163,7 @@ An instance runs one loop. Each part of it is a **stage**.
 | **undo** | A reversal you approve later. |
 | **reversal** | The opposite action that an action declares. |
 | **repair** | Restarting a failed service, after your approval. |
+| **change with no undo** | A purge or a rotation (D74): it has no reversal and says why, runs only once its reversible step holds on the same target, and takes your approval and one more acknowledgement. The dashboard marks it *Permanent*. |
 | **finding** | The follow-up's result, and only that: contained, continuing, or a side effect. |
 | **writer lease** | What lets one instance, and no other, send operations to a system. |
 

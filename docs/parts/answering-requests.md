@@ -74,7 +74,9 @@ same evidence, records `selected_by: operator`, and it needs the same approval.
 | **Hub**, one system at a time | `bounded-agent dashboard`: what waits in the system you pick, Approve, Reject, Choose, Dismiss, Undo, Analyze now, Map again, the mode, Disable and Enable |
 
 The terminal and the hub reach an instance on loopback with its local API token (a new one at each start, in
-the runtime folder, for your user alone). They name themselves, and they never hold a grant.
+the runtime folder, for your user alone). They name themselves, and they never hold a grant. A change with no undo
+(D74) takes one more acknowledgement in each place: the dashboard's tick, `approve <id> --no-undo` in the terminal and
+the hub's confirmation, and the instance refuses its approval without it.
 
 ### More than one operator
 

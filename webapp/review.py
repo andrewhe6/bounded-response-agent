@@ -30,7 +30,7 @@ from product import response as response_module
 from product.approvals import approvals
 from product.comparison import less_disruptive_eligible
 from product.response import options_by_code, questions_by_code, rationale_by_code, written
-from webapp import deps
+from webapp import deps, permanence
 from webapp.state import Stage
 
 # What belongs to the replaced proposal alone: its request, the gate's answer to it, its plan and who chose it.
@@ -246,9 +246,10 @@ class Review(Stage):
         try:
             data = json.loads(body)
             if (type(data) is not dict or not {"proposal_id", "action", "target", "choice"} <= set(data)
-                    or set(data) - {"proposal_id", "action", "target", "choice", "execute", "reason"}
+                    or set(data) - {"proposal_id", "action", "target", "choice", "execute", "reason", "acknowledged"}
                     or data["choice"] not in {"approve", "reject"}
                     or type(data.get("execute", False)) is not bool
+                    or type(data.get("acknowledged", False)) is not bool
                     or ("reason" in data and data["choice"] != "reject")
                     or any(type(data[key]) is not str for key in ("proposal_id", "action", "target", "choice"))):
                 raise ValueError("Supply the displayed proposal, action, target, and choice.")
@@ -293,6 +294,9 @@ class Review(Stage):
                                             "message": "Proposal expired or evidence changed."})
             return JSONResponse({"error": "Proposal expired or evidence changed.", "changed": True}, status_code=409)
         choice = data["choice"]
+        # OPT-7 (D74): a change with no undo is approved only with the person's acknowledgement, wherever they answer
+        if choice == "approve" and permanence.no_undo(self.connector.catalog, proposal["action"])                 and data.get("acknowledged") is not True:
+            return JSONResponse({"error": permanence.ACKNOWLEDGE, "acknowledge": True}, status_code=409)
         # Only a registered control gets a grant; monitoring is acknowledged without one.
         control_approval = choice == "approve" and not option_kinds.changes_nothing(proposal["action"], self.connector.catalog)
         refusal = self.write_refusal() if control_approval else None

@@ -40,7 +40,7 @@ from product import response as response_module
 from product.approvals import approvals
 from product.detection.rules import lookup
 from product.timeutil import timestamp
-from webapp import deps
+from webapp import deps, permanence
 from webapp.review import RENEWING, clean_reason
 from webapp.state import Stage
 
@@ -292,7 +292,8 @@ class Inbox(Stage):
                             "techniques": countermeasures.lines(proposal),
                             "parked_at": entry["parked_at"],
                             "deciding": self.deciding_for(proposal),
-                            "joined": self.joined_view(proposal)})
+                            "joined": self.joined_view(proposal),
+                            "no_undo": permanence.no_undo(self.connector.catalog, proposal["action"])})
         decided = [{key: item.get(key) for key in ("action_id", "operation", "target", "state", "proposal_id")}
                    | {"reason": (item.get("gate") or {}).get("reason") or item.get("reason")}
                    for item in self.store.requests(("denied", "recommendation"), limit=10)]
@@ -395,8 +396,9 @@ class Inbox(Stage):
         try:
             data = json.loads(body) if len(body) <= 2048 else None
             if (type(data) is not dict or not {"action_id", "choice"} <= set(data)
-                    or set(data) - {"action_id", "choice", "reason"} or type(data["action_id"]) is not str
-                    or data["choice"] not in {"approve", "reject"} or ("reason" in data and data["choice"] != "reject")):
+                    or set(data) - {"action_id", "choice", "reason", "acknowledged"} or type(data["action_id"]) is not str
+                    or data["choice"] not in {"approve", "reject"} or ("reason" in data and data["choice"] != "reject")
+                    or type(data.get("acknowledged", False)) is not bool):
                 raise ValueError
             data["reason"] = clean_reason(data.get("reason"))
         except (ValueError, TypeError, UnicodeError):
@@ -450,10 +452,11 @@ class Inbox(Stage):
         self.inbox.remove(entry)  # out of the inbox first: the card's proposal may be the same request
         if self.waiting_now():
             self.park_waiting()  # the card's waiting proposal joins the inbox (found live, Q16)
-        return await self.approve_from_inbox(entry, proposal, entry["evidence"], source)
+        return await self.approve_from_inbox(entry, proposal, entry["evidence"], source,
+                                             acknowledged=data.get("acknowledged") is True)
 
     async def approve_from_inbox(self, entry: dict[str, Any], proposal: dict[str, Any], evidence: Any,
-                                 source: str) -> Any:
+                                 source: str, *, acknowledged: bool = False) -> Any:
         result = self.judge_now(proposal, evidence)
         if result["outcome"] not in {"automatic", "approval"}:
             self.note_request({**proposal, "gate": result}, result["outcome"])
@@ -466,8 +469,8 @@ class Inbox(Stage):
         self.proposal_evidence = evidence
         approvals.restore(entry["approval"])
         reply = await self.review_decision({"proposal_id": proposal["proposal_id"], "action": proposal["action"],
-                                            "target": proposal["target"], "choice": "approve", "execute": True},
-                                           source=source)
+                                            "target": proposal["target"], "choice": "approve", "execute": True,
+                                            "acknowledged": acknowledged}, source=source)
         if reply.status_code == 200:
             self.note_request(proposal, "approved", source=source)
         else:

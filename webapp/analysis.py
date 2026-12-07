@@ -25,7 +25,7 @@ from product import option_kinds
 from product import steps as agent_steps
 from product import watch as watch_loop
 from product.approvals import approvals
-from webapp import deps
+from webapp import deps, permanence
 from webapp.state import Stage
 
 
@@ -516,7 +516,9 @@ class Analysis(Stage):
         if self.response_state["status"] == "completed" and not await self.proposal_is_current():
             self.mark_stale(proposal)
         return JSONResponse({**deepcopy(self.response_state), "deciding": self.deciding_for(self.response_state.get("proposal")),
-                             "joined": self.joined_view(self.response_state.get("proposal"))},
+                             "joined": self.joined_view(self.response_state.get("proposal")),
+                             # OPT-7 (D74): why the proposal's change can't be undone, if it can't
+                             "no_undo": permanence.no_undo(self.connector.catalog, (proposal or {}).get("action"))},
                             headers={"Cache-Control": "no-store"})
 
     async def run_response_worker(self, report: dict[str, Any], digest: str, evidence) -> None:

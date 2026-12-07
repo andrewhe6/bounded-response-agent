@@ -61,10 +61,15 @@ function request(system, item) {
     (item.techniques || []).length ? h('ul', { class: 'muted' }, item.techniques.map((line) => h('li', null, line))) : null,
     item.renewed ? h('p', { class: 'notice' }, item.renewed) : null,
     item.joined ? h('p', { class: 'notice' }, item.joined) : null,
+    item.no_undo ? h('p', { class: 'notice' }, `No undo: ${item.no_undo}`) : null,
     item.answered ? h('p', { class: 'notice' }, item.answered === 'approve'  // DASH-11: taken, it runs after this step
       ? 'Approved: it runs as soon as the current step ends.' : 'Rejected: Bounded Response takes it as soon as the current step ends.')
       : h('p', null,
-        h('button', { type: 'button', onclick: () => post('/api/answer', { system, id: item.id, choice: 'approve' }) }, 'Approve'),
+        h('button', { type: 'button', onclick: () => {
+          // OPT-7 (D74): a change with no undo takes one more acknowledgement
+          if (item.no_undo && !window.confirm(`This change can't be undone: ${item.no_undo} Approve it anyway?`)) return null;
+          return post('/api/answer', { system, id: item.id, choice: 'approve', ...(item.no_undo ? { acknowledged: true } : {}) });
+        } }, 'Approve'),
         h('button', { type: 'button', class: 'ghost', onclick: async () => {
           const reason = await askReason(item);
           if (reason === null) return;

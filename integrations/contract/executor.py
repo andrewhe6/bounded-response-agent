@@ -366,7 +366,10 @@ class ContractExecutor:
                 "control_event_id": control_event if status == "verified" else None}
 
     async def recover(self, proposal: Mapping[str, Any], entry: Any) -> str:
-        """At most one rollback: the reversal of this run's own control, verified the same way."""
+        """At most one rollback: the reversal of this run's own control, verified the same way. A change with no undo
+        (D74) has none: it is reported as it is, for a person."""
+        if not entry.reversal:
+            return "no_undo"
         try:
             current = await self.snapshot(proposal["run_id"])
             if not self.in_effect(entry.name, current, proposal.get("target")):

@@ -31,6 +31,9 @@ class Entry:
     # A targeted action and its reversal (Q11): the target's type, format and event path, the
     # parameters' bounds and usual values, and a temporary control's longest and usual durations.
     targeting: dict[str, Any] | None = None
+    # OPT-7 (D74): a change with no undo says why, and names the reversible action that must hold on its target first.
+    permanent: str | None = None
+    required_step: str | None = None
 
     @property
     def targeted(self) -> bool:
@@ -58,7 +61,8 @@ class Catalog:
                  if key in action} if "target_type" in action else None)
             entries.append(Entry(action["name"], action["target"], action["name"], action["reversal"], None,
                                  None if repair else action["disruption"], action["executable"], repair,
-                                 action["kind"], targeting))
+                                 action["kind"], targeting, action.get("permanent_reason"),
+                                 action.get("required_step")))
             self._labels[action["name"]] = action["label"][0].lower() + action["label"][1:]
             if action["reversal"]:
                 entries.append(Entry(action["reversal"], action["target"], action["reversal"], None, action["name"],

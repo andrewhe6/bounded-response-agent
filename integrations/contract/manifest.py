@@ -53,12 +53,14 @@ FUNCTION = re.compile(r"^[a-z][a-z0-9-]{0,39}$")
 FORWARD_KINDS = frozenset({"restrict_flow", "block_destination", "revoke_credential", "disable_account",
                            "isolate_host", "rate_limit", "failover", "degrade", "repair",
                            # agent contract 1.3.0 (T9, D52): each needs approval; none is a kind that runs automatically
-                           "block_client", "end_sessions", "reset_credential", "quarantine_file"})
+                           "block_client", "end_sessions", "reset_credential", "quarantine_file",
+                           # agent contract 1.5.0 (D74): a change with no undo; never automatic
+                           "purge", "rotate_credential"})
 from product.autonomy import AUTONOMY_KINDS  # noqa: E402 - decision D23: the kinds the code allows
 from product import option_kinds, paths  # noqa: E402
 from product.detection.rules import PATH  # noqa: E402
 from product.techniques import countermeasure_tags  # noqa: E402
-from contract_kit.system import FORMATS  # noqa: E402 - a targeted action's target formats (contract 1.1.0)
+from contract_kit.system import FORMATS, PERMANENT_KINDS  # noqa: E402 - target formats (1.1.0); purges and rotations (1.5.0)
 TOP_KEYS = {"manifest_version", "system", "title", "contract_major", "event_id_pattern", "reference", "business",
             "mission", "instructions", "actions", "probes", "functions", "labels", "map"}
 # Optional sections: detection (O6).
@@ -78,6 +80,9 @@ KNOWLEDGE_KEYS = {"d3fend"}
 # OPT-4: the scope of an action, in a few words ("one flow", "whole destination"), and, for a wider one, the narrower
 # action of the same control it widens (`same_as`), which the comparison lists first.
 SCOPE_KEYS = {"scope", "same_as"}
+# OPT-7 (D74, contract 1.5.0): a change with no undo gives why (`permanent_reason`) and may name the reversible action of
+# the same target that must be in effect first (`required_step`, the contract's `requires`).
+PERMANENT_KEYS = {"permanent_reason", "required_step"}
 OUTCOMES = {"allowed", "denied", "failed"}
 MONITORING = "continue_monitoring"
 # Words a reviewed manifest never holds: what the lab's operators call their attacks and scenarios.
@@ -251,7 +256,8 @@ def _actions(actions: Any) -> None:
     names: set[str] = set()
     for action in actions:
         if (type(action) is not dict or not ACTION_KEYS <= set(action)
-                or set(action) - ACTION_KEYS - EFFECT_KEYS - TARGETED_KEYS - KNOWLEDGE_KEYS - SCOPE_KEYS):
+                or set(action) - ACTION_KEYS - EFFECT_KEYS - TARGETED_KEYS - KNOWLEDGE_KEYS - SCOPE_KEYS
+                - PERMANENT_KEYS):
             raise ValueError("An action has missing or unknown fields.")
         if "d3fend" in action:
             countermeasure_tags(action["d3fend"], where=f"Action {action.get('name')!r}")
@@ -263,10 +269,10 @@ def _actions(actions: Any) -> None:
                 or action["kind"] not in FORWARD_KINDS
                 or (reversal is not None and (type(reversal) is not str or not NAME.fullmatch(reversal)
                                               or reversal in option_kinds.CORE))
-                or (action["kind"] == "repair") != (reversal is None)
+                or (action["kind"] == "repair" or "permanent_reason" in action) != (reversal is None)
                 or type(action["disruption"]) is not int or not 1 <= action["disruption"] <= 9
                 or type(action["executable"]) is not bool or type(action["autonomy"]) is not bool):
-            raise ValueError(f"Action {name!r} is malformed (a repair alone has no reversal).")
+            raise ValueError(f"Action {name!r} is malformed (a repair and a permanent action alone have no reversal).")
         verify = action.get("verify")
         if verify is not None and (type(verify) is not dict or set(verify) - {"probe", "applied", "lifted"}
                                    or any(verify.get(key) not in OUTCOMES | {None} for key in ("applied", "lifted"))
@@ -288,6 +294,46 @@ def _actions(actions: Any) -> None:
                 raise ValueError(f"Action name {item!r} is used twice.")
             names.add(item) if item is not None else None
     _scopes(actions)
+    _permanent(actions)
+
+
+def _permanent(actions: list[dict[str, Any]]) -> None:
+    """OPT-7 (D74): a purge or a rotation, and only one, is permanent: it says why in at most 200 characters, never runs
+    automatically, isn't temporary, ranks above every reversible action, and its `required_step` is a reversible forward
+    action of the same target (or target type and format) in this manifest."""
+    reversible = [action for action in actions if action["reversal"] is not None]
+    by_name = {action["name"]: action for action in reversible}
+    for action in actions:
+        name, reason = action["name"], action.get("permanent_reason")
+        if "permanent_reason" not in action:
+            if action["kind"] in PERMANENT_KINDS or "required_step" in action:
+                raise ValueError(f"Action {name!r}: a purge or a rotation, and an action with a required_step, is "
+                                 "permanent and gives its permanent_reason.")
+            continue
+        _text(reason, 200, f"{name}.permanent_reason")
+        if (action["kind"] not in PERMANENT_KINDS or action["autonomy"] or "max_duration_seconds" in action
+                or "same_as" in action
+                or any(other["disruption"] >= action["disruption"] for other in reversible)):
+            raise ValueError(f"Permanent action {name!r} is a purge or a rotation, never automatic or temporary, ranked "
+                             "above every reversible action.")
+        if "required_step" not in action:
+            continue
+        step = by_name.get(action["required_step"]) if type(action["required_step"]) is str else None
+        same = step is not None and (
+            ("target_type" in step) == ("target_type" in action)
+            and ((step.get("target_type"), step.get("target_format")) == (action.get("target_type"),
+                                                                          action.get("target_format"))
+                 if "target_type" in action else step["target"] == action["target"]))
+        if not same:
+            raise ValueError(f"Permanent action {name!r}'s required_step is a reversible action of this manifest with "
+                             "the same target.")
+        # in the comparison, an exact one's precondition is that step, and it never ends a plan
+        effect = action.get("requires")
+        if set(action) & (EFFECT_KEYS - {"verify"}) and (
+                type(effect) is not dict or effect.get("when") != {"control": action["required_step"]}
+                or "enabled_by" in effect):
+            raise ValueError(f"Permanent action {name!r}'s comparison requires its required_step in effect, with no "
+                             "plan.")
 
 
 def _scopes(actions: list[dict[str, Any]]) -> None:
@@ -362,7 +408,9 @@ def validate_options(data: Any, manifest: Manifest) -> list[dict[str, Any]]:
     """Saved options (Q13d): each a name, a reason and 1 to 4 steps of the manifest's forward
     operations (the first now; each later one after an earlier step, or if the activity goes on
     within 30 to 3600 seconds), with values but never a target: each run's evidence names it."""
-    forward = {action["name"] for action in manifest.actions if action["kind"] != "repair"}
+    # OPT-7 (D74): a change with no undo is never a saved option's step
+    forward = {action["name"] for action in manifest.actions
+               if action["kind"] != "repair" and "permanent_reason" not in action}
     if (type(data) is not dict or set(data) != {"system", "reviewed_on", "options"} or data["system"] != manifest.system
             or type(data["options"]) is not list or not 0 < len(data["options"]) <= MAX_OPTIONS):
         raise ValueError(f"Saved options name their system, their review date and 1 to {MAX_OPTIONS} options.")

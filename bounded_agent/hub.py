@@ -110,7 +110,7 @@ def describe(record: systems.Attached, agent: terminal.Agent | None) -> dict[str
     answered = {item.get("id"): item.get("choice") for item in inbox.get("answering") or []}
     ready = terminal.answerable(waiting)
     row["waiting"] = [{**{key: item.get(key) for key in ("id", "where", "action", "target", "values", "why", "past",
-                                                         "techniques", "events", "expires_at", "joined")},
+                                                         "techniques", "events", "expires_at", "joined", "no_undo")},
                        "renewed": (item.get("proposal") or {}).get("renewed"), "answered": answered.get(item["id"])}
                       for item in ready]
     row["deciding"] = len(waiting) - len(ready)
@@ -148,7 +148,8 @@ class Hub:
         from webapp.review import clean_reason  # Bounded Response cleans it again; the hub sends no more than it may
 
         if (type(data) is not dict or not {"system", "id", "choice"} <= set(data)
-                or set(data) - {"system", "id", "choice", "reason"} or data["choice"] not in {"approve", "reject"}
+                or set(data) - {"system", "id", "choice", "reason", "acknowledged"}
+                or data["choice"] not in {"approve", "reject"} or type(data.get("acknowledged", False)) is not bool
                 or any(type(data[key]) is not str for key in ("system", "id"))):
             return 400, {"error": "Name a listed system, a waiting request's ID and a choice."}
         try:
@@ -167,7 +168,9 @@ class Hub:
             return 409, {"error": "Nothing waits with that ID: it was answered, replaced or expired."}
         if row.get("deciding"):  # D69: it shows once the Response agent is done deciding its incident
             return 409, {"error": "The Response agent is still deciding this incident: answer it once it shows again."}
-        status, reply = terminal.send(agent, row, data["choice"], reason)
+        if data["choice"] == "approve" and row.get("no_undo") and data.get("acknowledged") is not True:  # D74
+            return 409, {"error": "This change can't be undone: tick that you understand, then approve it."}
+        status, reply = terminal.send(agent, row, data["choice"], reason, acknowledged=data.get("acknowledged") is True)
         if status not in (200, 202):
             return 409, {"error": (reply or {}).get("error", "Bounded Response refused it.") if type(reply) is dict
                          else "Bounded Response didn't answer."}

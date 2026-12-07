@@ -51,7 +51,7 @@ Attach's steps, each a command of its own:
 | Command | What it does |
 | --- | --- |
 | `requests [<system>]` | What waits for you, and what expired unanswered. `--dismiss ID` takes one expired request off the list, or `all` of them; with a system, `--details` shows the waiting proposal's whole comparison |
-| `approve <id>` | Approves one request exactly, and waits for its real outcome. Options: `--yes`, `--answers FILE` |
+| `approve <id>` | Approves one request exactly, and waits for its real outcome. Options: `--yes`, `--answers FILE`, and `--no-undo`, which a change that can't be undone needs (D74): `--yes` alone leaves it waiting |
 | `reject <id>` | Rejects one. Options: `--reason TEXT` (at most 300 characters), `--yes`, `--answers FILE` |
 | `undo <id>` | Asks for the undo of a control in effect, a temporary one early included; it then waits for your approval |
 | `undo <system> [<event-id>]` | What can be undone or repaired there, whoever applied it, or asks for one of them |

@@ -151,3 +151,21 @@ def test_status_says_one_line_per_system(s, two, capsys):
     # USE-2: below each, what keeps it from acting and the one command that fixes it
     beta = said[said.index(systems_said[1]) + 1:]
     assert beta[0] == "  not watching: its instance isn't running on this computer. Fix: bounded-agent start beta"
+
+
+def test_a_change_with_no_undo_is_approved_from_the_hub_only_with_the_acknowledgement(s, two, monkeypatch):
+    """OPT-7 (D74): the hub lists why it can't be undone, refuses an approval without the tick, and sends it along."""
+    page, the_hub, stand_in = two
+    item = {**OVERVIEW["inbox"]["waiting"][0], "action": "purge_sessions", "no_undo": "The sign-ins are destroyed."}
+    monkeypatch.setitem(OVERVIEW, "inbox", {"waiting": [item]})
+    listed = {row["system"]: row for row in page.get("/api/systems").json()["systems"]}
+    (waiting,) = listed["beta"]["waiting"]
+    assert waiting["no_undo"] == "The sign-ins are destroyed."
+    stand_in.calls.clear()
+    refused = page.post("/api/answer", json={"system": "beta", "id": item["action_id"], "choice": "approve"})
+    assert refused.status_code == 409 and "can't be undone" in refused.json()["error"]
+    assert not [call for call in stand_in.calls if call[0] == "POST"]
+    page.post("/api/answer", json={"system": "beta", "id": item["action_id"], "choice": "approve", "acknowledged": True})
+    posted = [call for call in stand_in.calls if call[0] == "POST"]
+    assert posted == [("POST", "/api/inbox/review", "hub",
+                       b'{"action_id": "OP-0000000000BB", "choice": "approve", "acknowledged": true}')]

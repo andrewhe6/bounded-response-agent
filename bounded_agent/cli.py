@@ -208,6 +208,9 @@ def parser() -> argparse.ArgumentParser:
             answers_option(command)
         if verb == "reject":
             command.add_argument("--reason", help="why, in at most 300 characters: Bounded Response reads it as your note")
+        if verb == "approve":  # OPT-7 (D74): a change with no undo takes one more acknowledgement
+            command.add_argument("--no-undo", action="store_true",
+                                 help="you understand that this change can't be undone (a change with no undo needs it)")
         folder_options(command, runtime=False)
     choosing = commands.add_parser("choose", help="the other eligible options of the proposal that waits, or choose one")
     choosing.add_argument("system")
@@ -434,7 +437,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 return terminal_views.details(args.system)
             return terminal.requests(args.system, dismiss=args.dismiss)
         if command == "approve":
-            return terminal.approve(args.action_id, asker_for(args))
+            return terminal.approve(args.action_id, asker_for(args), no_undo=args.no_undo)
         if command == "reject":
             return terminal.reject(args.action_id, asker_for(args), reason=args.reason)
         if command == "undo":

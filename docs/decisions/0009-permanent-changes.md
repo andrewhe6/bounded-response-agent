@@ -1,6 +1,12 @@
 # 0009: Changes with no undo
 
-**Status: proposed, 2026-12-03 (decision D74), for Person A to accept or change (D56).** Asked by Person A on
+**Status: accepted by Person A on 2026-12-06, as written; built by OPT-7.** Two details settled in the building: the
+manifest names the reversible step `required_step` (the contract's `requires`; the manifest's `requires` is already a
+comparison precondition, which an exact permanent action uses for the same step), and the warehouse's wipe requires the
+export's own quarantine (`quarantine_export`, OPT-2a), a step of the same target. On a real system (D78) a permanent
+action is denied, whatever its owner agreed to.
+
+**Proposed, 2026-12-03 (decision D74), for Person A to accept or change (D56).** Asked by Person A on
 2026-12-03, with DASH-12: some attacks call for a change that can't be undone, and the dashboard should mark it.
 DASH-12 marks what is already true (a repair has no reversal; an undo the system no longer allows). Offering new
 changes with no undo crosses D31 ("every new action gets a reversal, or the reason it has none") as the code reads
@@ -40,4 +46,4 @@ Each lab release adds them in a MINOR version, with control events, `/controls` 
 | `purge_quarantined_file` | range, portal | Deletes a quarantined file for good | `quarantine_file` / `quarantine_document` |
 | `rotate_key` | range, portal | Issues a new API key and destroys the old one | `revoke_key` / `revoke_reporting_key` |
 | `purge_sessions` | sign-in app, range | Invalidates every refresh token of one account; it signs in fresh | `end_sessions` |
-| `wipe_staged_export` | warehouse | Deletes the staged archive on workstation-07 | `restrict_network_flow` |
+| `wipe_staged_export` | warehouse | Deletes the staged archive on workstation-07 | `quarantine_export` (as built) |

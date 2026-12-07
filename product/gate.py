@@ -132,6 +132,7 @@ def judge(request: Mapping[str, Any], *, catalog: Any, policy: Any, history: Ite
     first time (D35); `chosen_by` marks one that isn't the Response agent's own pick (`trusted_code`,
     D46, or the `operator`), which never runs without a person at all, except trusted code's pick for a flag of a
     reviewed rule that the policy names for contain first (`contain_first`, D73), judged as any other request.
+    A change with no undo (D74) always waits for a person, and is denied as trusted code's pick and on a real system.
     """
     operation, target = request.get("operation"), request.get("target")
     entry = catalog.forward(operation) if type(operation) is str else None
@@ -176,6 +177,11 @@ def judge(request: Mapping[str, Any], *, catalog: Any, policy: Any, history: Ite
                                        f"{hard['max_duration_seconds']} for {operation}"])
     elif parameters or duration is not None:
         return _outcome("denied", [f"{operation} has an exact target and takes no parameters or duration"])
+    permanent = getattr(entry, "permanent", None)  # OPT-7 (D74): a change with no undo
+    if permanent and consented is not None:
+        return _outcome("denied", [f"{operation} can't be undone, and a real system never takes a change with no undo"])
+    if permanent and chosen_by == "trusted_code":
+        return _outcome("denied", [f"{operation} can't be undone, so trusted code never picks it, nor contain first"])
     repeat = hard.get("max_per_target")
     if repeat is not None:
         since = now - timedelta(seconds=repeat["window_seconds"])
@@ -197,7 +203,9 @@ def judge(request: Mapping[str, Any], *, catalog: Any, policy: Any, history: Ite
     # Automatic: every condition the policy names for it holds; anything it doesn't name needs a person.
     why_not: list[str] = []
     eligible = operation in autonomy.eligible_actions(policy, catalog)
-    if not eligible:
+    if permanent:
+        why_not.append(f"{operation} can't be undone, so it always needs your approval and your acknowledgement")
+    elif not eligible:
         why_not.append(f"{operation} always needs your approval")
     if own_option:
         why_not.append("an option the Response agent made itself needs your approval the first time")

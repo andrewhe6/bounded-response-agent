@@ -42,9 +42,9 @@ names every route.
 | `GET /api/audit` | The audit journal |
 | `GET /api/model-use` | The model ledger, and the ledger of automatic actions |
 | `GET /api/investigation`, `POST /api/analysis/start` | The Investigation agent's state; start an analysis |
-| `GET /api/response`, `POST /api/response/review`, `/api/response/choose` | The proposal; approve or reject it; choose another option |
+| `GET /api/response`, `POST /api/response/review`, `/api/response/choose` | The proposal, with `no_undo` (why its change can't be undone, or null); approve or reject it, with `acknowledged: true` to approve a change with no undo (D74); choose another option |
 | `POST /api/observe` | End a watch closer or a wait, or clear an escalation (OPT-5): `end` is `end_closer`, `end_wait` or `clear_escalation`, with an optional `incident` |
-| `GET /api/inbox`, `POST /api/inbox/review`, `/api/inbox/dismiss` | The inbox, and what expired unanswered; answer a request in it; take an expired one off the list |
+| `GET /api/inbox`, `POST /api/inbox/review`, `/api/inbox/dismiss` | The inbox (each request with its `no_undo`), and what expired unanswered; answer a request in it (`acknowledged: true` for a change with no undo); take an expired one off the list |
 | `GET /api/executor`, `POST /api/executor/start` | The Execution agent's state; run an approved control |
 | `GET /api/rollback`, `POST /api/rollback/request`, `/api/rollback/review` | Undo and repair: what could be proposed; ask for it; answer it |
 | `GET /api/watch`, `POST /api/watch` | The watch's state; switch it on or off |
@@ -60,7 +60,7 @@ names every route.
 | `GET /`, `/static/{name}` | The page; with operators listed and no session, the sign-in page at the same address |
 | `POST /api/sign-in`, `/api/sign-out`, `GET /api/me` | Sign in, sign out, who is signed in, as an instance's (TRUST-1). The hub checks the role each change needs (`ROLES` in `bounded_agent/hub.py`) and names its operator to the instance in `X-Bounded-Operator` |
 | `GET /api/systems` | Every attached system: its state, mode, stage and what waits |
-| `POST /api/answer` | Approve or reject one request |
+| `POST /api/answer` | Approve or reject one request; a change with no undo needs `acknowledged: true` |
 | `POST /api/dismiss` | Take one expired request off its list |
 | `POST /api/choose` | Choose another option of the proposal that waits |
 | `POST /api/observe` | End one instance's watch closer or wait, or clear an escalation |

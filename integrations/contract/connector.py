@@ -19,6 +19,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Mapping, Sequence
 
+from contract_kit.system import REQUIRED_STEP
 from integrations.contract import flows as flow_evidence
 from integrations.contract import scan as scanning
 from integrations.contract.catalog import Catalog
@@ -414,18 +415,27 @@ class ContractConnector:
             # A target the control already holds can't take it again (found live, Q16): the option
             # aims at the next one the evidence names.
             holding = {item.get("target") for item in (state or {}).get("targets") or [] if item.get("in_effect") is True}
+            # OPT-7 (D74): a change with no undo aims only at a target its reversible step already holds
+            step = action.get("required_step")
+            ready = None if step is None else {
+                item.get("target") for item in ((held.get(step) if type(held) is dict else None) or {}).get("targets")
+                or [] if item.get("in_effect") is True}
             counts: dict[str, int] = {}
-            covered = False
+            covered = waiting = False
             for event in flagged:
                 value = lookup(event, path)
                 if type(value) is str and self.catalog.target_ok(name, value):
                     if value in holding:
                         covered = True
                         continue
+                    if ready is not None and value not in ready:
+                        waiting = True
+                        continue
                     counts[value] = counts.get(value, 0) + 1
             target = max(sorted(counts), key=lambda item: counts[item]) if counts else ""
             support = [event["event_id"] for event in events if target and lookup(event, path) == target][-12:]
-            failed = ([] if target else ["it is already in effect on every target the evidence names"] if covered
+            failed = ([] if target else [f"{REQUIRED_STEP}: {step} first"] if waiting
+                      else ["it is already in effect on every target the evidence names"] if covered
                       else ["the evidence names no target"])
             if history_of(events, context) == INCOMPLETE:
                 failed.append("complete_run_history")

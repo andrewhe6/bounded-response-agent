@@ -41,14 +41,15 @@ def waiting(system: str, response: dict[str, Any], inbox: dict[str, Any], restor
                      "techniques": countermeasures.lines(proposal),
                      "events": [*proposal.get("event_ids", []), *proposal.get("anomaly_ids", [])][:5],
                      "expires_at": proposal.get("expires_at"), "deciding": response.get("deciding"),
-                     "joined": (response.get("joined") or {}).get("line")})
+                     "joined": (response.get("joined") or {}).get("line"), "no_undo": response.get("no_undo")})
     for item in inbox.get("waiting") or []:
         rows.append({"system": system, "id": item["action_id"], "where": "inbox", "proposal": item,
                      "action": item["action"], "target": item["target"], "values": _values(item),
                      "why": "; ".join(item.get("why") or []) or "it needs your exact approval",
                      "past": list(item.get("past") or []), "techniques": list(item.get("techniques") or []),
                      "events": list(item.get("event_ids") or [])[:5], "expires_at": item.get("expires_at"),
-                     "deciding": item.get("deciding"), "joined": (item.get("joined") or {}).get("line")})
+                     "deciding": item.get("deciding"), "joined": (item.get("joined") or {}).get("line"),
+                     "no_undo": item.get("no_undo")})
     undo = restore.get("proposal")
     if restore.get("status") == "proposed" and undo:
         rows.append({"system": system, "id": undo["rollback_id"], "where": "undo", "proposal": undo,
@@ -71,6 +72,8 @@ def answerable(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def show(row: dict[str, Any], say: Callable[[str], None]) -> None:
     say(f"{row['system']}  {row['id']}  {row['action']} -> {row['target']}  ({row['values']})")
     say(f"  why you: {row['why']}")
+    if row.get("no_undo"):  # OPT-7 (D74)
+        say(f"  NO UNDO: {row['no_undo']} Approving it takes --no-undo.")
     for line in row.get("past") or []:  # U2: what came of it before
         say(f"  {line}")
     for line in row.get("techniques") or []:  # T8: what it counters, from D3FEND
@@ -115,17 +118,21 @@ def _find(action_id: str, found: list[Agent], say: Callable[[str], None]) -> tup
     return None
 
 
-def send(agent: Agent, row: dict[str, Any], choice: str, reason: str | None = None) -> tuple[int, Any]:
-    """What the dashboard's buttons send, for one waiting request."""
+def send(agent: Agent, row: dict[str, Any], choice: str, reason: str | None = None, *,
+         acknowledged: bool = False) -> tuple[int, Any]:
+    """What the dashboard's buttons send, for one waiting request. `acknowledged`: the person said they understand that
+    this change can't be undone (D74), which approving one needs."""
     item = row["proposal"]
+    ticked = {"acknowledged": True} if acknowledged and choice == "approve" else {}
     if row["where"] == "card":
         body = {"proposal_id": item["proposal_id"], "action": item["action"], "target": item["target"],
                 "choice": choice, **({"execute": True} if choice == "approve" else {}),
-                **({"reason": reason} if reason and choice == "reject" else {})}
+                **({"reason": reason} if reason and choice == "reject" else {}), **ticked}
         return agent.call("POST", "/api/response/review", body)
     if row["where"] == "inbox":
         return agent.call("POST", "/api/inbox/review", {"action_id": row["id"], "choice": choice,
-                                                        **({"reason": reason} if reason and choice == "reject" else {})})
+                                                        **({"reason": reason} if reason and choice == "reject" else {}),
+                                                        **ticked})
     return agent.call("POST", "/api/rollback/review", {"rollback_id": item["rollback_id"], "action": item["action"],
                                                         "target": item["target"], "choice": choice})
 
@@ -163,8 +170,8 @@ def outcome(agent: Agent, row: dict[str, Any], say: Callable[[str], None], *, sl
 
 
 def answer(agent: Agent, row: dict[str, Any], choice: str, say: Callable[[str], None], *,
-           reason: str | None = None, sleep: Callable[[float], None] = time.sleep) -> int:
-    status, reply = send(agent, row, choice, reason)
+           reason: str | None = None, sleep: Callable[[float], None] = time.sleep, acknowledged: bool = False) -> int:
+    status, reply = send(agent, row, choice, reason, acknowledged=acknowledged)
     if status not in (200, 202):
         say(f"Refused: {(reply or {}).get('error', 'Bounded Response refused it') if type(reply) is dict else 'no answer'}")
         return 1
