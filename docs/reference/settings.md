@@ -14,6 +14,7 @@ which. A test (`tests/repository/test_docs.py`) checks that this page names ever
 | `lock.json`, `lock.key` | The local lock, and the key that signs it |
 | `consent.json` | The consent record: whether each system's data is synthetic or real, and a real one's owner's consent and its steps, signed with `lock.key` (D78). Written by `attach` and `consent`, removed with its system by `detach` |
 | `records.key` | The key that seals the journals' and the decision history's chains (made at the first write) |
+| `systems/<system>/secrets/notify-webhook.key`, `smtp-password.txt` | The secrets `[notify]` names, when it sets up a webhook or email with a password (FINAL-03); any file name in the private folder will do |
 | `operators.json` | The operators who sign in, their roles and a scrypt hash of each password, never the password; written only by `bounded-agent operator` (TRUST-1). With no one listed, sign-in is off |
 | `release/signing-key.pem`, `signing-key.pub` | Person A's release key, encrypted, and its public half, on the computer that makes releases only (TRUST-2) |
 | `systems/<system>/` | One attached system: `attach.json`, `integrations.toml`, `secrets/`, overrides, `manifest.json`, `reference.json`, `TODO.md`, `map.json` |
@@ -112,6 +113,48 @@ show each part's size.
 The decision history keeps its own limits ([storage](../parts/storage.md#settings-and-limits)): a record that still
 counts against its option (D49) is never pruned.
 
+### `[notify]`
+
+Notifications that only notify (FINAL-03, D60): who hears that something happened, and how often. No table, no
+notification. [Notifications](notifications.md) says what each one says and how a receiver checks a webhook's.
+
+| Key | Meaning | Default | Range |
+| --- | --- | --- | --- |
+| `batch_seconds` | What happens within this many seconds goes in one message | 30 | 5–600 |
+| `per_hour` | Messages a channel sends in any hour; what is held goes in the next one allowed | 12 | 1–120 |
+| `events` | What to notify of: `request_waiting`, `automatic_action`, `verification_failed`, `escalated`, `stopped`, `disabled`, `chain_broken`, and FINAL-04's `not_answering`, `watch_stalled`, `store_unwritable`, `budget_spent` | All of them | A list of those |
+
+And one table for each channel, each optional:
+
+| Table | Keys |
+| --- | --- |
+| `[notify.webhook]` | `url`: HTTPS, or HTTP on `127.0.0.1` only; no credentials in it. `key_file`: the file in the private folder that holds the signing key, one line of at least 16 characters, which the receiver holds too |
+| `[notify.email]` | `host`; `port` (587 for `starttls`, 465 for `tls`, 25 for `none`); `security`: `starttls` (the default), `tls`, or `none` only for a relay on `127.0.0.1`; `sender`; `recipients` (one to ten addresses); `user` and `password_file` (a file in the private folder) together, or neither |
+| `[notify.desktop]` | Empty, or `on = true` or `false`: a desktop notification on the computer the instance runs on (Windows, Linux with `notify-send`; macOS expected to work, untested) |
+
+A change takes effect when the instance starts again.
+
+### `[forward]`
+
+Records out (FINAL-06): where the audit journal and each closed incident's report go. No table, nothing is sent.
+[Records out](records-out.md) says what a line holds and how a receiver checks its chain.
+
+| Key | Meaning | Default | Range |
+| --- | --- | --- | --- |
+| `records` | What leaves: `audit`, `incidents` | Both | A list of those |
+| `every_seconds` | How often the watch sends what is new | 60 | 10–3600 |
+| `batch` | Lines in one batch; a round sends at most ten batches to each destination | 100 | 1–500 |
+
+And at least one destination, each at most once:
+
+| Table | Keys |
+| --- | --- |
+| `[forward.webhook]` | `url`: HTTPS, or HTTP on `127.0.0.1` only; no credentials in it. `shape`: `jsonl` (the default, signed), `splunk_hec` (a URL ending `/services/collector/event`) or `elastic_bulk` (a URL ending `/<index>/_bulk`). `key_file`: the file in the private folder that holds the signing key, Splunk's token or Elastic's API key |
+| `[forward.file]` | `path`: an absolute path to a JSON-lines file on this computer, created for this user alone |
+| `[forward.syslog]` | `host`; `transport`: `tcp` (the default) or `udp` to a collector on `127.0.0.1` only, or `tls` anywhere; `port` (514, or 6514 for `tls`); `facility`: `local0` (the default) to `local7`; `ca_file`, for `tls` only: the certificates to trust instead of the system's |
+
+A change takes effect when the instance starts again.
+
 ## Environment variables
 
 | Variable | Meaning |
@@ -124,6 +167,7 @@ counts against its option (D49) is never pruned.
 | `BRA_LOGIN_HOME` | Another home for the login entry |
 | `BRA_IN_CONTAINER` | Set in the container image: every Docker command is refused |
 | `BRA_AGENT_LOG` | Set by `bounded-agent start`: the instance writes `agent.log` itself and keeps it within `[storage]` |
+| `BRA_NOTIFY_TITLE`, `BRA_NOTIFY_BODY` | Set only for the desktop notification's own process on Windows (FINAL-03): its title and words, read as data by a fixed script |
 | `BRA_WHEEL`, `BRA_RELEASE`, `BRA_NO_SETUP` | The installer's: a wheel to install, not checked; a folder or URL with a release's files, checked as the release is (TRUST-2); skip setup |
 
 ## Folders

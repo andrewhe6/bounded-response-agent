@@ -81,6 +81,17 @@ def test_a_head_rewritten_without_the_key_is_found(tmp_path, private):
     assert verdict.status == "broken" and "seal" in verdict.detail
 
 
+@pytest.mark.parametrize("seal", ["é" * 64, "\ud800" * 64])
+def test_a_seal_that_isnt_ascii_is_a_broken_head_never_an_error(tmp_path, private, seal):
+    """FINAL-08: the seal is compared as bytes, so any text in its place is a seal that doesn't match."""
+    journal = journal_with(tmp_path)
+    head_file = journal.directory / "audit.head"
+    head_file.write_text(json.dumps({**json.loads(head_file.read_text(encoding="utf-8")), "seal": seal}),
+                         encoding="utf-8")
+    verdict = journal.verify("audit")
+    assert verdict.status == "broken" and "seal" in verdict.detail
+
+
 def test_lines_from_before_the_chain_are_counted_never_a_break(tmp_path, private):
     folder = tmp_path / "runtime"
     folder.mkdir()

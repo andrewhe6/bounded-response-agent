@@ -68,7 +68,8 @@ and what each option counters of the techniques seen, with plans it works out an
 3. **Check the pick**: its rationale (what it stops, on its events, and leaves open), every other option once
    with why not, its open questions, its exact target and values, the citations and the plan's next step; trusted
    code writes `reason`, `alternatives` and `uncertainties` from them. An invalid citation gets one correction; any
-   other reply that can't be used is answered by trusted code instead ([below](#when-the-reply-cant-be-used)).
+   other reply that can't be used is answered by trusted code instead ([below](#when-the-reply-cant-be-used)). Past
+   eight open questions, the rest are dropped and said (`questions_dropped`), and the model's pick stands (FINAL-05).
 4. **Make the proposal**, bound to the run, the capture's digest, the policy's digest and the report. It
    expires after 15 minutes, or when the system changes under it.
 5. **Hand it on** to the Policy Gate.
@@ -91,12 +92,11 @@ and what each option counters of the techniques seen, with plans it works out an
 
 ## When the reply can't be used
 
-Trusted code proposes, from the same comparison: the least disruptive eligible option that stops the
-activity, with its usual values. When none stops all of it, the least disruptive one that stops part of it,
-saying what it leaves open. A protected target is never picked. The proposal says that trusted code chose it
-and why, passes the Policy Gate, and always needs your approval. With nothing eligible, nothing is proposed,
-and the card says so. A model that can't be reached is another case: the flags wait for
-[the next try](investigation.md#when-an-analysis-fails).
+Trusted code proposes, from the same comparison: the least disruptive eligible option that stops the activity, with
+its usual values. When none stops all of it, the least disruptive one that stops part of it, saying what it leaves
+open. A protected target is never picked. The proposal says that trusted code chose it and why, passes the Policy
+Gate, and always needs your approval. With nothing eligible, nothing is proposed, and the card says so. A model that
+can't be reached is another case: the flags wait for [the next try](investigation.md#when-an-analysis-fails).
 
 ## After you reject a proposal
 

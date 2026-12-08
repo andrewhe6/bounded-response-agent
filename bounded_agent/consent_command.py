@@ -109,10 +109,11 @@ def agreed(asker: Asker, question: str) -> bool:
 
 
 def ask(record: Attached, asker: Asker, say: Callable[[str], None], *, again: bool = False,
-        now: datetime | None = None) -> str:
+        now: datetime | None = None, noted: bool = False) -> str:
     """Attach's question (REAL-1a): is the system's data synthetic or real? For a real system, who owns it and whether
-    they agree. Asked only when the system has no entry, unless `again`. Returns the kind recorded or kept; raises
-    ValueError, recording nothing, when a real system's owner doesn't agree or it uses a shipped manifest."""
+    they agree, after saying that real-system support is experimental (FINAL-07), unless that was `noted` already.
+    Asked only when the system has no entry, unless `again`. Returns the kind recorded or kept; raises ValueError,
+    recording nothing, when a real system's owner doesn't agree or it uses a shipped manifest."""
     folder = paths.config_dir()
     existing = consent.raw(folder).get(record.system)
     if existing is not None and not again:
@@ -130,6 +131,8 @@ def ask(record: Attached, asker: Asker, say: Callable[[str], None], *, again: bo
         raise ValueError(f"The manifest this build ships for {record.system} describes a lab whose data is synthetic: "
                          "a real system can't use it. Attach it under another name (--name) so Bounded Response drafts "
                          "a manifest from it. Nothing was recorded.")
+    if not noted:
+        say(consent.EXPERIMENTAL)  # FINAL-07 (D84)
     owner = asker.text("owner", "Who owns this system and agrees that Bounded Response watches it", check=_owner)
     reads = reads_of(record)
     say(f"Bounded Response reads {reads}. It observes only, changing nothing, for at least {consent.OBSERVATION_DAYS} "
@@ -363,10 +366,13 @@ def main(system: str, action: str, kind: str | None, asker: Asker, say: Callable
     if record is None:
         say(f"{system} isn't attached: bounded-agent attach.")
         return 1
+    noted = (_entry(record) or {}).get("kind") == consent.REAL or str(asker.answers.get("system_data")) == consent.REAL
+    if noted:  # FINAL-07 (D84): a real system's steps are said to be experimental first
+        say(consent.EXPERIMENTAL)
     try:
         if action == "show":
             if _entry(record) is None:
-                ask(record, asker, say)
+                ask(record, asker, say, noted=noted)
             show(record, say)
             return 0
         if action == "record":
@@ -374,7 +380,7 @@ def main(system: str, action: str, kind: str | None, asker: Asker, say: Callable
                     "replace", f"Replace {system}'s record? A real system starts its observation period again.",
                     default=False):
                 return 1
-            ask(record, asker, say, again=True)
+            ask(record, asker, say, again=True, noted=noted)
             return 0
         if action == "review":
             return review_step(record, asker, say)

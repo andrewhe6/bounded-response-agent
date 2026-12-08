@@ -278,6 +278,11 @@ def parser() -> argparse.ArgumentParser:
     moding.add_argument("--yes", action="store_true", help="answer without asking to confirm (for scripts)")
     answers_option(moding)
     folder_options(moding, runtime=False)
+    notifying = commands.add_parser("notify", help="the notification channels an instance sends through, or a test "
+                                                   "through each (FINAL-03)")
+    notifying.add_argument("system")
+    notifying.add_argument("test", nargs="?", choices=["test"], help="send one test notification through each channel")
+    folder_options(notifying, runtime=False)
     watching = commands.add_parser("watch", help="whether an instance's watch is on, or switch it")
     watching.add_argument("system")
     watching.add_argument("switch", nargs="?", choices=["on", "off"])
@@ -466,7 +471,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             return terminal_views.evidence(args.system, args.event_id)
         return {"audit": terminal_views.audit, "usage": terminal_views.usage, "suggestions": terminal_views.suggestions,
                 "map": terminal_views.map_show}[command](args.system)
-    if command in {"mode", "choose", "analyze", "map", "watch", "relearn", "observe"}:
+    if command in {"mode", "choose", "analyze", "map", "watch", "relearn", "observe", "notify"}:
         from bounded_agent import terminal
         try:
             return {"mode": lambda: terminal.mode(args.system, args.mode, asker_for(args)),
@@ -475,6 +480,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "observe": lambda: terminal.observe(args.system, args.end, args.incident),
                     "map": lambda: terminal.map_again(args.system, asker_for(args)),
                     "watch": lambda: terminal.watch(args.system, args.switch),
+                    "notify": lambda: terminal.notify(args.system, args.test == "test"),
                     "relearn": lambda: terminal.relearn(args.system, asker_for(args))}[command]()
         except terminal.Unreachable as problem:
             print(problem)

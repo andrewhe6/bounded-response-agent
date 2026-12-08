@@ -417,6 +417,31 @@ def watch(system: str, switch: str | None, say: Callable[[str], None] = print, *
     return 0
 
 
+def notify(system: str, test: bool, say: Callable[[str], None] = print, *, agent: Agent | None = None) -> int:
+    """`bounded-agent notify SYSTEM [test]` (FINAL-03): the channels its `[notify]` table sets up, what each sent and
+    what failed, or one test notification through each, with each channel's real outcome."""
+    agent = one(system, say, agent)
+    if agent is None:
+        return 1
+    if test:
+        status, reply = agent.call("POST", "/api/notify/test", {})
+        say(f"{system}: {reply.get('message') or refusal(reply)}")
+        return 0 if status == 200 else 1
+    view = agent.get("/api/notify")
+    if not view.get("on"):
+        say(f"{system}: no channel is set up. Add a [notify] table to its integrations.toml (a webhook, email or the "
+            "desktop); see the settings reference.")
+        return 0
+    say(f"{system}: batched every {view.get('batch_seconds')} seconds, at most {view.get('per_hour')} messages a channel "
+        f"an hour; {view.get('queued', 0)} to send. Of: {', '.join(view.get('events') or [])}.")
+    for item in view.get("channels") or []:
+        last = (f"last failed: {item['last_error']}" if item.get("last_error")
+                else f"last sent {item['last_sent_at']}" if item.get("last_sent_at") else "nothing sent yet")
+        say(f"  {item.get('channel')}: to {item.get('to')}; {item.get('sent', 0)} sent, {item.get('failed', 0)} failed"
+            + (f", {item['dropped']} dropped" if item.get("dropped") else "") + f"; {last}")
+    return 0
+
+
 def relearn(system: str, asker: Asker, say: Callable[[str], None] = print, *, agent: Agent | None = None) -> int:
     """`bounded-agent relearn SYSTEM`: the detector forgets the rates it learned and learns them again (audited)."""
     agent = one(system, say, agent)
@@ -483,6 +508,8 @@ def status(say: Callable[[str], None] = print, *, connect: Callable[[Attached], 
         today = day_line(row.get("model_today"))  # FINAL-02: today's model use against the system's daily budget
         if today:
             say(f"  model {today}")
+        for line in health_lines(row):  # FINAL-04: the instance's own health, or how its last run ended
+            say(f"  {line}")
         timed = timing_line(row.get("timing"))
         if timed:
             say(f"  {timed}")
@@ -493,6 +520,36 @@ def status(say: Callable[[str], None] = print, *, connect: Callable[[Attached], 
         if stored:
             say(f"  {stored}")
     return 0
+
+
+def health_lines(row: dict) -> list[str]:
+    """FINAL-04: the instance's health as `status` prints it, from `/api/health`; or, for one that isn't running, that
+    its last run ended without a clean stop."""
+    if row.get("unclean"):
+        return [f"its last run ended without a clean stop: start it again (bounded-agent start {row.get('system')})"]
+    health = row.get("health")
+    if not isinstance(health, dict) or "version" not in health:  # an older instance, or none
+        return []
+    watch, analysis, store = health.get("watch") or {}, health.get("analysis") or {}, health.get("store") or {}
+    since = watch.get("seconds_since_tick")
+    parts = [f"health: version {health.get('version')}, up {int(health.get('uptime_seconds') or 0) // 60} min",
+             (f"last scan {since} s ago" if since is not None else "no scan yet") + f" (every {watch.get('scan_seconds')} s)",
+             f"last analysis {analysis.get('last_report_at')}" if analysis.get("last_report_at") else "no analysis yet",
+             "store can't be written" if not store.get("available") or store.get("problem") else "store ok"]
+    journals = health.get("journals") or {}
+    size = sum(int((item or {}).get("bytes") or 0) for item in journals.values())
+    if journals:
+        parts.append(f"journals {size / 1_048_576:.1f} MB")
+    lines = ["; ".join(parts)]
+    lines += [f"problem: {item.get('words')}" for item in health.get("problems") or []]
+    forward = health.get("forward") or {}
+    for item in forward.get("destinations") or [] if forward.get("on") else []:  # FINAL-06: where the records go
+        lines.append(f"records out to {item.get('to')}: {item.get('seq') or 0} sent in all"
+                     + (", a batch in flight" if item.get("in_flight") else "")
+                     + (f"; failing: {item['last_error']}" if item.get("last_error") else ""))
+    if forward.get("problem"):
+        lines.append(f"records out: {forward['problem']}")
+    return lines
 
 
 def storage_line(record: Attached) -> str | None:

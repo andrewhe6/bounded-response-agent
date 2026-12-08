@@ -121,6 +121,11 @@ def test_t24_a_lock_edited_outside_the_review_or_copied_observes_only(home):
     # Edited by hand: another reviewer, or a part dropped.
     lock.write_text(original.replace('"Ana"', '"Mallory"'), encoding="utf-8")
     refused("changed outside the review, or copied")
+    for signature in ("é" * 64, "\ud800" * 64):  # FINAL-08: a signature in another script is refused, never an error
+        data = json.loads(original)
+        data["systems"]["notes"]["signature"] = signature
+        lock.write_text(json.dumps(data), encoding="utf-8")
+        refused("changed outside the review, or copied")
     data = json.loads(original)
     data["systems"]["notes"]["parts"] = ["wording"]
     lock.write_text(json.dumps(data), encoding="utf-8")

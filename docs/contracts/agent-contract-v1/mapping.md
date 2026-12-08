@@ -1,8 +1,9 @@
 # Mapping existing contracts onto the agent contract
 
 How the warehouse lab's contract 3.1 maps onto agent contract 1.0.0, through the adapter the lab
-gains in `warehouse-v3.2.0`, where the two differ, and what the orders platform
-would need. The warehouse keeps its own Python connector as well, so the lab's
+gains in `warehouse-v3.2.0`, and where the two differ. Written for 1.0.0: since `warehouse-v3.5.0` the
+adapter serves 1.5.0, whose additions are in [the contract's versions](README.md#versions). The orders
+platform it once planned for was retired (D57), and its skeleton left the labs. The warehouse keeps its own Python connector as well, so the lab's
 contract 3 doesn't change: the adapter translates.
 
 ## The warehouse lab, contract 3.1, through its adapter
@@ -41,13 +42,3 @@ leaves the lab, and Bounded Response's control token is an operator-provisioned 
   scenarios, resets, faults and traffic stay in the lab's console and CLI.
 - `/health` in the lab counts itemized orders; the business count the dashboard shows is the
   ambient count from `/components`. The adapter reports the latter, as the warehouse connector does.
-
-## The orders platform (P3, stretch)
-
-The orders skeleton serves only a health check. To connect through the contract connector it
-would need: a run model with a run ID and a reset; an event log with sequences; `/capabilities`
-for its three controls (retry, pause, resume) with exact targets; `/controls`, `/health` (the
-mission: orders accepted and settled) and `/metrics`; operation IDs on its management API (it
-plans idempotency keys already); and separate read and control identities (P4.6a's intent). Its
-retry is a repair-like control, not a control: it would need the `repair` kind or a new kind,
-which is a contract MINOR release.

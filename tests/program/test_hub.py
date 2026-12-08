@@ -111,6 +111,8 @@ def test_pause_reaches_the_right_agent_and_what_isnt_listed_is_refused(s, two):
                      ).status_code == 400
     assert page.get("/api/controls").status_code == 404 and page.post("/api/agent/pause", json={}).status_code == 404
     assert page.get("/api/systems", headers={"X-Hub-Token": "wrong"}).status_code == 403
+    assert page.get("/api/systems", headers={"X-Hub-Token": "caf\xe9".encode("latin-1")}).status_code == 403  # FINAL-08
+    assert page.post("/api/watch", content=b'{"system": "alpha", "enabled": true' + b" " * 4096 + b"}").status_code == 400
     assert page.get("/api/systems", headers={"Host": "evil.example:8100"}).status_code == 403
     html = page.get("/", headers={"X-Hub-Token": ""}).text
     assert the_hub.token in html and s.app.state.api_token not in html and "beta-api-token" not in html

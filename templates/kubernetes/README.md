@@ -1,5 +1,8 @@
 # The Kubernetes helper
 
+> **Untested** (D84): this helper has never run on a real cluster. Use it on a local cluster (kind) with synthetic
+> data only, for a drill; real-system support is experimental.
+
 A small program that lets Bounded Response watch one Kubernetes namespace, cut one listed workload off the network,
 and stop one listed deployment, each with its undo (REAL-5, decision
 [D79](../../docs/decisions/0014-real-targets.md)). It runs in the namespace under a service account that may do only

@@ -37,8 +37,8 @@ flowchart LR
 
 ## A real system's standing
 
-A system's standing caps the mode (D78). Synthetic data allows every mode. A real system earns its authority one
-recorded step at a time, each with its owner's agreement, and the mode in force is the lower of yours and its cap:
+A system's standing caps the mode (D78). Real-system support is experimental (D84). Synthetic data allows every
+mode; a real system earns its authority step by step, with its owner's agreement; your mode applies up to its cap:
 
 | Standing | Mode at most | How it gets here |
 | --- | --- | --- |
@@ -146,5 +146,5 @@ These hold in every mode:
 
 ## Related docs
 
-[Policy Gate](policy-gate.md) · [Execution](execution.md) ·
-[Threat model](../reference/threat-model.md) · [AGENTS.md](../../AGENTS.md#safety-boundaries)
+[Policy Gate](policy-gate.md) · [Execution](execution.md) · [Threat model](../reference/threat-model.md) ·
+[AGENTS.md](../../AGENTS.md#safety-boundaries)

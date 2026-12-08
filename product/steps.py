@@ -91,6 +91,9 @@ def trace_words(agent: str, entry: dict[str, Any]) -> list[str]:
         return [f"it asked for a tool it wasn't offered ({entry.get('tool')}); refused"]
     if stage in ("precedents_unavailable", "techniques_unavailable"):
         return [f"the {'decision history' if stage.startswith('precedents') else 'vetted techniques'} couldn't be read"]
+    if stage == "questions_dropped":  # FINAL-05
+        return [f"its reply listed {int(entry.get('kept') or 0) + int(entry.get('dropped') or 0)} open questions: the "
+                f"first {entry.get('kept')} were kept and {entry.get('dropped')} dropped, and its pick stands"]
     if stage == "citations_added":
         return [f"trusted code cited {', '.join(str(item) for item in (entry.get('reference_ids') or [])[:4])} for it"]
     if stage == "fixed_order":

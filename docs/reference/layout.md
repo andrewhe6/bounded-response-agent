@@ -102,6 +102,8 @@ missing. Two rules shape the layout:
 | `steps.py` | The agents' steps in words, from what trusted code records (DASH-2, D70) |
 | `timing.py` | Stage times: each incident's spans, what they add up to, and their words (SPEED-1) |
 | `timeutil.py` | Timestamps |
+| `notify.py` | Notifications that only notify (FINAL-03, D60): the `[notify]` table, what a notification says, batched, rate-limited and sent by webhook (signed), email or the desktop |
+| `records_out.py` | Records out (FINAL-06): the `[forward]` table, the audit journal's lines and closed incidents' reports with their chain, each destination's cursor, and the webhook (JSON lines, Splunk, Elastic), file and syslog shapes |
 
 ## `webapp/`: the dashboard and its API
 
@@ -129,6 +131,9 @@ missing. Two rules shape the layout:
 | `observe.py` | The choices that change nothing, started on the pick or the operator's choice, and ended by a person (OPT-5) |
 | `everyday.py` | Flags marked expected and the baseline additions they suggest (USE-5); each day's counts and the trends (USE-6) |
 | `permanence.py` | Which changes have no undo, and which undo the system no longer allows, for the page to mark (DASH-12) |
+| `notify.py` | The instance's notifications (FINAL-03): what each stage tells a person who isn't watching, the records' chains checked by the watch, and `/api/notify` |
+| `records_out.py` | Records out (FINAL-06): a round before a scan, built on the loop and sent on a thread |
+| `health.py` | The instance's own health (FINAL-04): `/api/health`, and a thread that notifies a stalled watch, a store that can't be written and a spent day's budget once each |
 | `mcp_tools.py` | The MCP server |
 
 ## `bounded_agent/`: the command
@@ -151,7 +156,7 @@ missing. Two rules shape the layout:
 | `verify_system.py` | `verify-system` |
 | `recipes.py` | The reviewed recipes for well-known apps: their pins, matching an image, how the adapter reads the app, what the draft gets (USE-4) |
 | `why.py` | What keeps an attached system's instance from acting, for `check`, `status` and the hub, running or not (USE-2) |
-| `agents.py` | Instances in the background |
+| `agents.py` | Instances in the background; an instance whose last run ended without a clean stop, said once (FINAL-04) |
 | `autostart.py` | Starting when you log in |
 | `history.py` | `history`: a system's decisions, and their export |
 | `detach.py` | `list` and `detach` |
@@ -161,7 +166,7 @@ missing. Two rules shape the layout:
 | `terminal_client.py` | Reaches one instance on loopback with its local API token |
 | `terminal_views.py` | `incidents`, `evidence`, `audit`, `usage`, `suggestions`, `map --show`, `requests --details` (D71) |
 | `terminal_requests.py` | What waits in an instance, an answer sent and its real outcome, and an undo asked for |
-| `hub.py` | `dashboard`: the hub |
+| `hub.py` | `dashboard`: the hub, which looks at every attached system's instance each minute (FINAL-04) |
 | `systems.py` | An attached system's folder and record |
 | `private.py` | Private files and folders |
 | `ask.py` | Questions, or an answers file |
@@ -239,6 +244,7 @@ missing. Two rules shape the layout:
 | `dev/resilience.py` | An instance with one fault, for live runs |
 | `dev/timing.py` | Each stage's time on the vendored labs in process, with scripted or live models (SPEED-1) |
 | `dev/preview.py` | The dashboard over the vendored warehouse lab in process, with scripted agents and a lab console of its own, for working on the page (DASH-12) |
+| `dev/night.py` | A night unattended, recorded: the range in process with its ordinary work and a random launch every hour, behind the real dashboard app and a store on disk, with scripted agents, sampled every ten minutes into an hourly table (FINAL-09) |
 
 ## `tests/`
 

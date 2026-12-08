@@ -3,7 +3,7 @@
 A synthetic company in one container, built so that one Compose project exercises every part of the loop:
 attach, map, detect, investigate, respond, judge, act and follow up. It lives in
 [bounded-response-docker](https://github.com/andrewhe6/bounded-response-docker), in `range/`, and serves agent
-contract 1.3.0 itself. Its console launches simulated techniques from a catalogue, one at a time, several at
+contract 1.5.0 itself. Its console launches simulated techniques from a catalogue, one at a time, several at
 once, or at random. Everything is synthetic: names, documentation addresses and `example.test` destinations.
 
 | Item | Value |

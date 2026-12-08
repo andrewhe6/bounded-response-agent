@@ -98,7 +98,7 @@ def entries(folder: Path) -> tuple[dict[str, dict[str, Any]], dict[str, str]]:
             bad[system] = "its entry in the local lock isn't one a review writes"
         elif secret is None:
             bad[system] = "the local lock's key is missing, so its entry can't be checked"
-        elif not hmac.compare_digest(entry["signature"], sign(secret, system, entry)):
+        elif not hmac.compare_digest(entry["signature"].encode("utf-8", "surrogatepass"), sign(secret, system, entry).encode()):
             bad[system] = "its entry in the local lock doesn't verify: it was changed outside the review, or copied"
         else:
             good[system] = entry

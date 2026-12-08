@@ -49,6 +49,16 @@ def test_without_the_token_nothing_is_answered(s, headers):
     assert s.browser.delete("/mcp", headers=HEADERS).status_code == 403
 
 
+@pytest.mark.parametrize("source", [None, "dashboard", "terminal", "hub"])
+def test_a_token_that_isnt_ascii_is_refused_never_an_error(s, source):
+    """FINAL-08: tokens are compared as bytes, so a header that isn't ASCII is a wrong token like any other."""
+    s.browser.headers.pop("X-Dashboard-Token", None)
+    headers = {"X-Dashboard-Token": "caf\xe9".encode("latin-1"), **({"X-Bounded-Source": source} if source else {})}
+    for path in ("/api/overview", "/api/health"):
+        assert s.browser.get(path, headers=headers).status_code == 403, path
+    assert s.browser.post("/api/watch", json={"enabled": False}, headers=headers).status_code == 403
+
+
 def test_the_pages_token_doesnt_open_it(s):
     """Any local program can load the page, so its token is no proof of this user."""
     assert call(s, **{"X-Dashboard-Token": s.app.state.dashboard_token}).status_code == 403

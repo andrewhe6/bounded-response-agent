@@ -24,7 +24,7 @@ and what waits for you, the records (*History*, *Evidence*, *Audit*) and the set
 | `draft` | A manifest from a running system (review drafts it when it has none) | | *Review* | hub `POST /api/review` |
 | `verify-system` | Checks a running system against the agent contract, read-only | Controls: *Check the system* | A system's view: *Check* | `GET /api/system-check` |
 | `detach` | Stops its instance and removes its folders, after asking | | *Detach*, with the same two questions | hub `POST /api/detach` |
-| `list`, `status` | The attached systems, their instances and stages, and what keeps each from acting (USE-2) | | The sidebar: each system, with what waits there; a system's view: *What keeps it from acting* | hub `GET /api/systems` |
+| `list`, `status` | The attached systems, their instances and stages, and what keeps each from acting (USE-2); each instance's health, or that its last run ended without a clean stop (FINAL-04) | | The sidebar: each system, with what waits there; a system's view: *What keeps it from acting* | hub `GET /api/systems`, `GET /api/health` |
 | `start`, `stop` | Its instance in the background | | *Start its instance*, *Stop its instance* | hub `POST /api/lifecycle` |
 | `serve` | Runs an instance in this terminal | Terminal only: shown with why | Terminal only | none |
 | `disable`, `enable` | Disables an instance in place, or enables it | Controls: *Disable*, *Enable* | A system's view: *Disable*, *Enable* | `POST /api/agent/pause` |
@@ -45,6 +45,7 @@ and what waits for you, the records (*History*, *Evidence*, *Audit*) and the set
 | `map` | Maps the system again; `--show` shows the flows and maps | Flows: *Map again*; the map on Now | A system's view: *Map again* | `POST /api/map/start`, `GET /api/map` |
 | `watch` | Its watch on or off | Controls: *Switch the watch off/on* | A system's view: *Watch off*, *Watch on* | `POST /api/watch` |
 | `relearn` | The counters' rates learned again | Controls: *Learn the rates again* | | `POST /api/detection` |
+| `notify` | The notification channels, or a test through each (FINAL-03) | Controls: *Notifications*, *Send a test* | | `GET /api/notify`, `POST /api/notify/test` |
 | `incidents` | The incidents, or one with its timeline, steps and times | System panel: *Incidents*; History; an incident's drawer | | `GET /api/incidents` |
 | `report` | An incident's report, as Markdown or JSON (USE-3) | An incident's drawer: *Report (Markdown)*, *Report (JSON)* | | `GET /api/incidents/{incident_id}/report` |
 | `trends` | Over days: flags by rule and series, how requests ended, the times, the follow-ups, the model's use (USE-6) | Trends | A system's view: *The last 7 days* | `GET /api/trends` |

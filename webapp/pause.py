@@ -55,6 +55,8 @@ class Pause(Stage):
             withdrawn = self.revoke_authority("the instance is disabled")
             self.watch.note("agent", f"disabled{where}: nothing is scanned, analyzed or sent until you enable it"
                             + (f"; withdrawn: {', '.join(withdrawn)}" if withdrawn else ""))
+            self.notify("disabled", f"The instance was disabled{where}: nothing is scanned, analyzed or sent until "
+                        "a person enables it.")  # FINAL-03
         else:
             self.watch.set_enabled(True)
             self.watch.resume_note = True  # its first scan says what retention lost meanwhile

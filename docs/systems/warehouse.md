@@ -6,7 +6,7 @@ folder of [bounded-response-docker](https://github.com/andrewhe6/bounded-respons
 repository holds no lab code; tests run a vendored copy in process
 (`tests/fixtures/warehouse_lab/`).
 
-Its mission is order processing. Its API is version 3 (contract 3.2.0), vendored as
+Its mission is order processing. Its API is version 3 (contract 3.5.0), vendored as
 [the lab's contract](../../integrations/warehouse/contract/README.md) with its
 `SOURCE.json`. [demo.md](../guides/demo.md#the-warehouse-lab) starts it.
 

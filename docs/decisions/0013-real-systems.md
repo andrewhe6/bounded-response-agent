@@ -1,7 +1,8 @@
 # 0013: Real systems' safeguards
 
-**Status: proposed, 2026-12-06 (decision D78), for Person A (D56) to accept by merging the pull request that builds
-task REAL-1 (the safeguards)** in [CHECKLIST.md](../../CHECKLIST.md). D58 planned real systems and said the safety boundaries hold as
+**Status: accepted, 2026-12-06 (decision D78), when Person A (D56) merged the pull request that builds task REAL-1
+(the safeguards, #43); D84 ([0016](0016-revision-17.md)) then offered real systems as experimental.** It was
+proposed the same day, for that merge to accept, in [CHECKLIST.md](../../CHECKLIST.md). D58 planned real systems and said the safety boundaries hold as
 written until REAL-1; this decision says how a system is known to be synthetic or real, how a real one earns its
 authority, what of its data leaves this computer, and how the boundaries read once it is built. REAL-2 to REAL-6
 (the systems themselves) still need it merged first.

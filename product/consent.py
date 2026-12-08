@@ -48,6 +48,9 @@ FILE, KEY = "consent.json", "lock.key"
 VERSION = 1
 SYNTHETIC, REAL, UNKNOWN = "synthetic", "real", "unknown"
 OBSERVATION_DAYS = 7
+# FINAL-07 (D84): what every place a person meets real-system support says first.
+EXPERIMENTAL = ("Real-system support is experimental: it is tested offline and on one drill on a copy, never on a real "
+                "system. Drill each action on a copy with synthetic data first (docs/guides/real-systems.md).")
 MAX_BYTES = 256 * 1024
 MAX_STEPS = 50
 SYSTEM = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
@@ -240,7 +243,8 @@ def judge(system: str, entry: Any, secret: bytes | None, *, lab_manifest: bool) 
     problem = shape(entry)
     if problem is None and secret is None:
         problem = "the local lock's key is missing, so it can't be checked"
-    if problem is None and not hmac.compare_digest(str(entry["signature"]), sign(secret or b"", system, entry)):
+    if problem is None and not hmac.compare_digest(str(entry["signature"]).encode("utf-8", "surrogatepass"),
+                                                   sign(secret or b"", system, entry).encode()):
         problem = "it doesn't verify: it was changed outside bounded-agent consent, or copied"
     if problem is not None:
         return Standing(UNKNOWN, OBSERVE, f"{system}'s consent record can't be used ({problem}): Bounded Response "

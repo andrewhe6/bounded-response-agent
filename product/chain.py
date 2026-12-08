@@ -77,7 +77,8 @@ def sealed(secret: bytes | None, label: str, head: dict[str, Any]) -> bool | Non
     if secret is None:
         return None
     expected = seal(secret, label, head)
-    return type(head.get("seal")) is str and expected is not None and hmac.compare_digest(head["seal"], expected)
+    return (type(head.get("seal")) is str and expected is not None
+            and hmac.compare_digest(head["seal"].encode("utf-8", "surrogatepass"), expected.encode()))
 
 
 @dataclass(frozen=True)

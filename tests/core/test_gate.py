@@ -98,6 +98,36 @@ def test_the_policy_limits_are_reviewed_data_with_a_shape():
     assert gate.matches("demo-bob", ["demo-*"], "identifier") and not gate.matches("demo-bob", ["demo-*"], "ip_address")
 
 
+@pytest.mark.parametrize("operation,target,parameters,duration", [
+    ("rate_limit_logins", "::ffff:127.0.0.1", {"per_minute": 3}, 300),  # the health checker, as a dual-stack app logs it
+    ("disable_account", "Admin", {}, None),
+    ("disable_account", "ADMIN", {}, None),
+])
+def test_a_protected_target_written_another_way_is_still_denied(tmp_path, operation, target, parameters, duration):
+    """FINAL-08: the format check takes `::ffff:127.0.0.1` and `Admin` as they are, so the gate reads a protection in
+    every spelling the system may read the same."""
+    result = judged(connect(tmp_path), operation, target, parameters, duration)
+    assert result["outcome"] == "denied" and "is a protected" in result["reason"], result
+
+
+def test_another_spelling_is_protected_but_never_made_automatic():
+    assert gate.is_protected("::ffff:192.0.2.10", ["192.0.2.0/24"], "ip_address")
+    assert gate.is_protected("svc-Monitor", ["SVC-*"], "identifier")
+    assert gate.is_protected("192.0.2.10", ["192.0.2.10"], "ip_address")
+    assert not gate.is_protected("::ffff:198.51.100.7", ["192.0.2.0/24"], "ip_address")
+    assert not gate.is_protected("2001:db8::1", ["192.0.2.0/24"], "ip_address")       # IPv6, and not a mapped IPv4
+    assert not gate.is_protected("198.51.100.7", ["192.0.2.0/24"], "ip_address")       # IPv4 that isn't protected
+    assert not gate.is_protected("not-an-address", ["192.0.2.0/24"], "ip_address")
+    assert not gate.is_protected("Admin", ["admin"], None)                             # a format the gate doesn't read
+    # An automatic target still matches exactly: a mapped address in the test range waits for a person.
+    assert not gate.matches("::ffff:198.51.100.7", ["198.51.100.0/24"], "ip_address")
+
+
+def test_an_eligible_client_written_another_way_waits_for_a_person(tmp_path):
+    result = judged(connect(tmp_path), "rate_limit_logins", f"::ffff:{ATTACKER}", {"per_minute": 3}, 300)
+    assert result["outcome"] == "approval" and any("eligible clients" in reason for reason in result["reasons"]), result
+
+
 # ----- the connector -----
 
 def test_the_comparison_aims_each_targeted_action_at_what_the_evidence_names(tmp_path):

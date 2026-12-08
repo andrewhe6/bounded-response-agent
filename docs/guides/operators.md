@@ -3,7 +3,9 @@
 Bounded Response starts with one person: whoever uses this computer answers its requests, from the dashboard, the
 terminal or the hub. When a small team shares it, list each person as an operator. Every dashboard and the hub then
 ask who you are, each answer and change records who made it, and each person can do only what their role allows
-(TRUST-1, decision [D77](../decisions/0012-trust.md)).
+(TRUST-1, decision [D77](../decisions/0012-trust.md)). List them on a computer that more than one account uses, too:
+with no one listed, anyone who can reach this computer's `127.0.0.1` can open the page and answer
+([T82](../reference/threat-model.md)).
 
 ## 1. List the operators
 

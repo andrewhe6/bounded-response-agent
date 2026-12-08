@@ -92,7 +92,8 @@ def test_a_real_system_earns_its_authority_one_recorded_step_at_a_time(tmp_path)
     assert consent.line(gone) == "real: consent withdrawn, observes only"
 
 
-@pytest.mark.parametrize("change", ["edited", "copied", "unsigned", "no key", "unreadable", "bad step", "out of order"])
+@pytest.mark.parametrize("change", ["edited", "copied", "unsigned", "no key", "unreadable", "bad step", "out of order",
+                                    "not ascii", "lone surrogate"])
 def test_a_record_that_doesnt_verify_observes_only_even_with_a_synthetic_manifest(tmp_path, change):
     entry = {"kind": "synthetic", "steps": [{"step": "recorded", "at": at(1), "by": "person"}]}
     written(tmp_path, {"other" if change == "copied" else "shop": entry}, sign=change != "unsigned")
@@ -103,6 +104,8 @@ def test_a_record_that_doesnt_verify_observes_only_even_with_a_synthetic_manifes
         data["systems"]["shop"] = data["systems"].pop("other")
     if change == "bad step":
         data["systems"]["shop"]["steps"].append({"step": "automatic", "at": at(0), "by": "x", "kind": "isolate_host"})
+    if change in ("not ascii", "lone surrogate"):  # FINAL-08: refused like any other signature, never an error
+        data["systems"]["shop"]["signature"] = "é" * 64 if change == "not ascii" else "\ud800" * 64
     if change == "out of order":
         data["systems"]["shop"] = real_entry({"step": "withdrawn", "at": at(20), "by": "x"})
         data["systems"]["shop"]["signature"] = consent.sign(bytes.fromhex(KEY), "shop", data["systems"]["shop"])

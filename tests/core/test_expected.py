@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from product import agent_store, expected
+from product import agent_store, expected, paths
 from product.detection.rules import RulePack
 from product.reference_store import _detection_rules
 
@@ -95,7 +95,10 @@ def test_a_rule_whose_flags_are_mostly_marked_is_named():
     assert expected.mostly_expected({"R4": 4, "S2": 10, "R1": 1}, {"R4": 3, "S2": 5, "R1": 1}) == ["R4"]
 
 
-def test_marks_are_on_the_decision_historys_chain(tmp_path):
+def test_marks_are_on_the_decision_historys_chain(tmp_path, monkeypatch):
+    private = tmp_path / "private"  # a private folder of its own, to seal the chain with its key, as an instance's
+    private.mkdir()
+    monkeypatch.setenv(paths.ENV, str(private))
     path = tmp_path / "agent.sqlite3"
     store = agent_store.AgentStore(path)
     (first,) = marked(event(1))

@@ -190,6 +190,15 @@ const actions = {
     if (!ok) return;
     await post('/api/detection', { relearn: true });
   }),
+  // FINAL-03: one test notification through each channel; the reply says what each did
+  notifyTest: () => act(async () => {
+    const ok = await confirmDialog({ title: 'Send a test notification?', confirm: 'Send',
+      body: [h('p', null, 'One test notification goes through each channel set up in the [notify] table. It says '
+        + 'that nothing happened, and it counts toward the hour\'s limit.')] });
+    if (!ok) return;
+    const reply = await post('/api/notify/test', {});
+    return reply.message;
+  }),
   pause: (paused) => act(async () => {
     const ok = await confirmDialog({ title: paused ? 'Disable this instance?' : 'Enable this instance?',
       confirm: paused ? 'Disable' : 'Enable',

@@ -20,7 +20,7 @@ from typing import Any, Iterable, Mapping, Sequence
 from product import operators
 from product.decision_history import LABEL_WORDS, SECRET
 from product.detection.rules import MAX_EXCEPT_FIELDS, lookup
-from product.gate import matches
+from product.gate import is_protected
 
 # The detail fields that name a flow, a client or an account in a system's events.
 IDENTIFYING = ("address", "client", "client_ip", "ip", "user", "username", "account", "host", "process",
@@ -75,7 +75,7 @@ def _protected(value: Any, protected: Mapping[str, Sequence[str]]) -> str | None
     except ValueError:
         kind = "identifier"
     for patterns in protected.values():
-        if matches(value, [str(item) for item in patterns or []], kind):
+        if is_protected(value, [str(item) for item in patterns or []], kind):  # FINAL-08: any spelling
             return value
     return None
 

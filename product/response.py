@@ -333,6 +333,9 @@ class ResponseRunner:
                         + " It needs your approval.")
                 if selection.get("citations_added"):  # Y10: what trusted code cited for the model, in the trace
                     self._record({"stage": "citations_added", "reference_ids": selection["citations_added"]})
+                if selection.get("questions_dropped"):  # FINAL-05: the open questions past eight, dropped
+                    self._record({"stage": "questions_dropped", "kept": len(selection["open_questions"]),
+                                  "dropped": selection["questions_dropped"]})
                 self._record({"stage": "fixed_order_proposal" if fixed else "proposal_accepted", "proposal_id": proposal["proposal_id"],
                               "action": proposal["action"], "target": proposal["target"],
                               **({"selected_by": "application"} if application or fixed else {})})

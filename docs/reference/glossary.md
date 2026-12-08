@@ -189,6 +189,8 @@ An instance runs one loop. Each part of it is a **stage**.
 | **dashboard** | One system's page. |
 | **hub** | The page for every attached system: `bounded-agent dashboard`. |
 | **terminal** | The `bounded-agent` command. |
+| **notification** | A message by webhook, email or the desktop that something happened, with the dashboard's link (FINAL-03, D60). It only tells: it answers nothing, and carries no evidence or secret. |
+| **records out** | The audit journal and each closed incident's report, sent where an organization keeps its records: a webhook, a file or syslog (FINAL-06). |
 | **sign in**, **log in** | You sign in to an app; you log in to your computer. |
 | **private folder** | `~/.bounded-response-conf`: settings, keys and tokens. |
 | **runtime folder** | `~/.bounded-response-runtime/<system>`: the store, the journals and the log. |

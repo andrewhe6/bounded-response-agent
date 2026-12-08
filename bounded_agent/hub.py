@@ -20,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import json
 import secrets
+import threading
 import time
 import webbrowser
 from pathlib import Path
@@ -65,11 +66,13 @@ def describe(record: systems.Attached, agent: terminal.Agent | None) -> dict[str
                            "link": None, "problem": None, "notice": None, "expired": [],
                            "options": [], "undo": [], "analyzing": False, "mapping": False, "timing": None,
                            "watch": False, "autostart": autostarts(record.system), "blockers": [], "trends": None,
-                           "observing": None, "model_today": None}
+                           "observing": None, "model_today": None, "health": None, "unclean": False}
     from bounded_agent import why
     if agent is None:
         row["state"] = "disabled, not running" if paused(record) else "not running"
         row["blockers"] = [item.view() for item in why.blockers(record)]  # USE-2, from its files
+        # FINAL-04: its token is still there, so its last run ended without a clean stop
+        row["unclean"] = record.mode != "container" and (agents.runtime(record.system) / agents.TOKEN).exists()
         return row
     try:
         overview = agent.get("/api/overview?log_after=0")
@@ -78,6 +81,10 @@ def describe(record: systems.Attached, agent: terminal.Agent | None) -> dict[str
         return row
     row["blockers"] = [item.view() for item in why.blockers(record, overview=overview)]  # USE-2, in its own words
     row["model_today"] = (overview.get("budgets") or {}).get("day")  # FINAL-02: today's model use and its budget
+    try:  # FINAL-04: the instance's own health, behind the local API token
+        row["health"] = agent.get("/api/health")
+    except terminal.Unreachable:
+        row["health"] = None
     try:  # USE-6: the last week's trends, the numbers its dashboard and `trends` show
         found = agent.get("/api/trends?days=7")
         row["trends"] = found if found.get("available") else None
@@ -136,7 +143,7 @@ class Hub:
     def authorized(self, headers: Any, *, token: bool = True) -> bool:
         return (headers.get("host") in self.allowed_hosts
                 and ("origin" not in headers or headers["origin"] in self.allowed_origins)
-                and (not token or secrets.compare_digest(headers.get("x-hub-token", ""), self.token)))
+                and (not token or secrets.compare_digest(headers.get("x-hub-token", "").encode(), self.token.encode())))
 
     def agents(self) -> dict[str, tuple[systems.Attached, terminal.Agent | None]]:
         return {record.system: (record, self.connect(record)) for record in systems.attached()}
@@ -433,9 +440,11 @@ def create_app(hub: Hub) -> Any:
         return Response(path.read_bytes(), media_type=TYPES[path.suffix], headers=HEADERS)
 
     async def body(request: Request) -> Any:
-        raw = await request.body()
-        if len(raw) > 2048:
-            raise ValueError
+        raw = bytearray()
+        async for chunk in request.stream():  # FINAL-08: no more than the limit is ever held
+            raw.extend(chunk)
+            if len(raw) > 2048:
+                raise ValueError
         return json.loads(raw)
 
     async def listed(request: Request) -> Any:
@@ -504,10 +513,34 @@ def free_port() -> int:
     return next(port for port in PORTS if port not in taken and not localhost.listening(port))
 
 
+def look_at_instances(say: Callable[[str], None] = lambda _line: None) -> list[str]:
+    """FINAL-04: each attached system whose instance stopped without a clean stop, said once through its channels."""
+    said = []
+    for record in systems.attached():
+        try:
+            if agents.notice_unclean(record, say):
+                said.append(record.system)
+        except Exception:  # one system's trouble never stops the hub's look at the others
+            continue
+    return said
+
+
+def watch_instances(every: float = 60.0) -> threading.Thread:
+    """The hub's look at every attached system's instance, each minute while it runs."""
+    def run() -> None:
+        while True:
+            time.sleep(every)
+            look_at_instances()
+    thread = threading.Thread(target=run, name="instances", daemon=True)
+    thread.start()
+    return thread
+
+
 def main(port: int | None = None, *, open_page: Callable[[str], object] = webbrowser.open) -> int:
     import uvicorn
 
     hub = Hub(port or free_port())
+    watch_instances()  # FINAL-04: an instance that stopped without a clean stop is said, while the hub runs
     url = f"http://127.0.0.1:{hub.port}"
     print(f"Every attached system's instance: {url} (Ctrl+C stops this page; the instances go on)", flush=True)
     open_page(url)

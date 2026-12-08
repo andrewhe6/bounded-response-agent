@@ -213,3 +213,29 @@ def test_a_review_that_agrees_to_a_change_without_a_drill_records_nothing(home, 
     assert consent_command.review_step(record, asker(flags_reviewed=True, changes="none"), said.append,
                                        trends=no_trends) == 0
     assert "drill" not in entry()["steps"][-1]
+
+
+def test_real_system_support_is_said_to_be_experimental_first(home, capsys, monkeypatch):
+    """FINAL-07 (D84): what `attach --real` and `bounded-agent consent` print first for a real system."""
+    from bounded_agent import attach
+
+    record, said = attached(), []
+    consent_command.ask(record, asker(system_data="real", owner="the shop's owner", owner_agrees=True), said.append)
+    assert said[0] == consent.EXPERIMENTAL and "tested offline and on one drill" in said[0]
+    assert cli.main(["consent", "shop"]) == 0
+    assert capsys.readouterr().out.splitlines()[0] == consent.EXPERIMENTAL
+    assert cli.main(["consent", "shop", "record", "--answers", str(answers_file(
+        home, system_data="real", owner="the shop's owner", owner_agrees=True, replace=True))]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert out[0] == consent.EXPERIMENTAL and out.count(consent.EXPERIMENTAL) == 1
+    attached("lab")
+    assert cli.main(["consent", "lab", "--answers", str(answers_file(home, system_data="synthetic"))]) == 0
+    assert consent.EXPERIMENTAL not in capsys.readouterr().out  # a synthetic system's isn't
+    # attach --real says it before anything else
+    monkeypatch.setattr(attach, "setup_step", lambda asker, say: (_ for _ in ()).throw(attach.Stop("stopped here")))
+    said = []
+    assert attach.attach(None, Asker({"system_data": "real"}, interactive=False), say=said.append) == 1
+    assert said == [consent.EXPERIMENTAL, "stopped here"]
+    said = []
+    attach.attach(None, Asker({"system_data": "synthetic"}, interactive=False), say=said.append)
+    assert consent.EXPERIMENTAL not in said

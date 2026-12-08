@@ -91,6 +91,7 @@ class Watch(WatchScan, WatchSettle, WatchActivity, WatchRetries, WatchObserve, W
             await self._tick()
         finally:
             self._persist()
+            self.ticked_at = monotonic()  # FINAL-04: a watch that stops ticking is noticed (webapp/health.py)
 
     async def _tick(self) -> None:
         now = self.clock()
