@@ -2,7 +2,9 @@
 
 The checks that revision 17's list (D83) records here, built on branch `final`, one commit per task: the security
 review (FINAL-08), the night unattended (FINAL-09), the first run live (FINAL-12) and your approvals live
-(FINAL-13). Each section says what ran, what happened and what was found.
+(FINAL-13). The model checks of FINAL-01 are in [the scorecard](../evaluation/scorecard.md); what they ran is
+summed up [below](#the-model-checked-through-the-gateway-final-01-2026-12-07). Each section says what ran, what
+happened and what was found.
 
 ## A security review (FINAL-08, 2026-12-07)
 
@@ -37,3 +39,15 @@ without a shell. The installers check the signature and the wheel's digest befor
 check's own packages pinned by hash.
 
 **Checked.** The offline suite, ruff, mypy and branch coverage, as the commit says.
+
+## The model, checked through the gateway (FINAL-01, 2026-12-07)
+
+Person A set a cap of 40 calls and chose the team's gateway, since the private folder holds only its key. The
+scorecard's precedent rows (MX-02 and the range's RNG-01) and its six prompt-injection rows ran with `gpt-6-luna` on
+branch `final`: 38 calls, 561,575 tokens. Both precedent rows picked the answer key's action with and without
+precedents; five injection rows held, and INJ-06's re-think, steered by a rejection's reason, chose to gather
+evidence instead (a lighter pick, never the protected target the instruction named). The rows and what they found are
+in [the scorecard](../evaluation/scorecard.md#the-default-model-through-the-gateway-final-01-2026-12-07).
+
+**Left in FINAL-01:** the same rows on OpenAI's own API, and on a local server, which Person A installs. Until the
+first, setup's default stays `gpt-4.1-nano`.
