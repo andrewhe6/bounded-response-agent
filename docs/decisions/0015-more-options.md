@@ -1,7 +1,6 @@
 # 0015: More options
 
-**Status: proposed, 2026-12-06 (decisions D80 to D82), for Person A to accept by merging area OPT's pull request
-(D56).** Person A answered the area's questions on 2026-12-06 before it was built: decision D74 accepted as written
+**Status: accepted, 2026-12-07 (decisions D80 to D82), when Person A (D56) merged area OPT's pull request (#45).** Person A answered the area's questions on 2026-12-06 before it was built: decision D74 accepted as written
 ([0009](0009-permanent-changes.md)); container-level controls drafted here first, then built; the core's own options
 run on the pick; the new flow rate limits may run automatically within D33's limits. Task OPT-6 in
 [CHECKLIST.md](../../CHECKLIST.md) records what was built against them.

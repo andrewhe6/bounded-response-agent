@@ -1,7 +1,9 @@
 # 0014: Real systems, target by target
 
-**Status: proposed, 2026-12-06 (decision D79), for Person A (D56) to accept by merging the pull request that builds
-REAL-2 to REAL-6**, stacked on REAL-1's ([0013](0013-real-systems.md), D78). D58 named the targets in order: the
+**Status: accepted, 2026-12-06 (decision D79), when Person A (D56) merged the pull request that builds REAL-2 to
+REAL-6 (#44)**, stacked on REAL-1's ([0013](0013-real-systems.md), D78). D84 ([0016](0016-revision-17.md)) then
+amended it: real systems are experimental, and the templates past a Compose app are untested, for a drill on a
+copy only. D58 named the targets in order: the
 owner's own Compose apps on this computer, Linux hosts without containers, remote Docker hosts, then Kubernetes. This
 decision says how each is reached, with nothing more permissive than D78 allows a real system.
 

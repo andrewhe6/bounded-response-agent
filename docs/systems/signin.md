@@ -8,7 +8,7 @@ Two small systems that show how different sources attach the same way. Both live
 
 A small web app with synthetic accounts (`alice`, `bob`, `carol`, `dana` and `admin`). Every sign-in
 attempt is the agent contract's standard `login` event, with the account tried and the client's address.
-It serves agent contract 1.2.0 itself. Test clients use the documentation range `198.51.100.0/24`; nothing
+It serves agent contract 1.5.0 itself. Test clients use the documentation range `198.51.100.0/24`; nothing
 is a real address or account.
 
 | Item | Value |

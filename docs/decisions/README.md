@@ -12,13 +12,15 @@ Each file keeps the words of its time. A task that would cross a decision stops 
 | [0004](0004-connectable-systems.md) | Connectable systems (D18–D24) |
 | [0005](0005-revisions-8-to-14.md) | Revisions 8 to 14: attaching, the loop, the cleanup, reliability, the decision history, attack knowledge, the range and hardening (D25–D55) |
 | [0006](0006-revision-15.md) | Revision 15: from a lab tool to a product (D56–D62), the FIX tasks' choices (D63–D65), skills (D66) and a first run in one sitting (D67) |
-| [0007](0007-revision-16.md) | Revision 16: faster and clearer (D68–D71), and contain first, proposed |
+| [0007](0007-revision-16.md) | Revision 16: faster and clearer (D68–D71), and contain first, proposed there and accepted in 0008 |
 | [0008](0008-tier-2.md) | Tier 2's build: agent contract 1.4.0 (D72) and contain first (D73) |
+| [0009](0009-permanent-changes.md) | Changes with no undo: never automatic, ranked last (D74) |
 | [0010](0010-fix-gaps.md) | The FIX gaps: what a joined flag owes the person (D75) |
 | [0011](0011-everyday-use.md) | Everyday use: recipes and expected flags (D76) |
-| [0013](0013-real-systems.md) | Real systems' safeguards: consent, earned authority and real data (D78), proposed |
-| [0014](0014-real-targets.md) | Real systems, target by target (D79), proposed |
-| [0015](0015-more-options.md) | More options: container-level controls, flow rate limits, choices that change nothing (D80 to D82), proposed |
+| [0012](0012-trust.md) | Operators and their roles, signed releases, and a bill of materials (D77) |
+| [0013](0013-real-systems.md) | Real systems' safeguards: consent, earned authority and real data (D78) |
+| [0014](0014-real-targets.md) | Real systems, target by target (D79) |
+| [0015](0015-more-options.md) | More options: container-level controls, flow rate limits, choices that change nothing (D80 to D82) |
 | [0016](0016-revision-17.md) | Revision 17: a publishable product (D83–D86) |
 
 D1–D13 have their full text in [revision 7's checklist][rev7-decisions].

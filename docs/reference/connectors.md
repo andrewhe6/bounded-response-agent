@@ -89,8 +89,10 @@ unpinned manifest observes only.
 - The manifest's format is in `integrations/contract/manifest.py`. It states as data what a coded
   connector would compute: the units of suspicious activity, each action's effect and verification
   probe, the mission and each business function, plans (`requires`) and covering changes.
-- It reads systems on contract 1.0.0, 1.1.0 and 1.2.0 alike. 1.1.0 adds targeted and temporary controls,
-  standard events, and systems with no control. 1.2.0 adds declared protected targets.
+- It reads systems on contract 1.0.0 to 1.5.0 alike. 1.1.0 adds targeted and temporary controls, standard
+  events, and systems with no control; 1.2.0 declared protected targets; 1.3.0 four kinds that always need
+  approval; 1.4.0 a read of `/events` that waits; 1.5.0 changes with no undo
+  ([the contract's versions](../contracts/agent-contract-v1/README.md#versions)).
 - Its flows come from the same model (`flows.py`), so a flow that no unit covers isn't in the graph.
 - A pinned map beside the manifest reaches the comparison, the impact tool and the grant check alike.
 

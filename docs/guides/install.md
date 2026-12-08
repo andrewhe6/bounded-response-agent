@@ -17,6 +17,9 @@ whose owners agreed. Never attach it to a real system, account, firewall or host
 Without a model, Bounded Response watches and flags, but analyzes nothing. You don't need Python or
 pipx: the installer brings [uv](https://docs.astral.sh/uv/), and uv brings Python 3.14.
 
+Bounded Response is checked on Windows and Linux. macOS is expected to work, but untested: its installer, login
+entry and desktop notifications have run on no Mac.
+
 ## 2. Install
 
 ### With the one-line installer

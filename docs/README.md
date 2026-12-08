@@ -78,13 +78,13 @@ line for each decision in force.
 - [0007](decisions/0007-revision-16.md): faster and clearer: fewer areas, a decision only once the Response agent
   is done, the agents' steps on the page, and every action in both places
 - [0008](decisions/0008-tier-2.md): tier 2's build: agent contract 1.4.0, events as they arrive, and contain first
-- [0009](decisions/0009-permanent-changes.md): proposed: changes with no undo, never automatic, ranked last
+- [0009](decisions/0009-permanent-changes.md): changes with no undo, never automatic, ranked last
 - [0010](decisions/0010-fix-gaps.md): what a flag that joined a waiting request is owed: analyzed again if it is rejected or expires
 - [0011](decisions/0011-everyday-use.md): what a recipe for a well-known app and a flag marked expected may change
 - [0012](decisions/0012-trust.md): operators and their roles, signed releases, and a bill of materials
-- [0013](decisions/0013-real-systems.md): proposed: a real system's owner's consent, the authority it earns, and its data redacted
-- [0014](decisions/0014-real-targets.md): proposed: each kind of real target (own Compose apps, Linux hosts, remote Docker hosts, Kubernetes)
-- [0015](decisions/0015-more-options.md): proposed: container-level controls, flow rate limits that may run automatically, and the choices that change nothing
+- [0013](decisions/0013-real-systems.md): a real system's owner's consent, the authority it earns, and its data redacted
+- [0014](decisions/0014-real-targets.md): each kind of real target (own Compose apps, Linux hosts, remote Docker hosts, Kubernetes)
+- [0015](decisions/0015-more-options.md): container-level controls, flow rate limits that may run automatically, and the choices that change nothing
 - [0016](decisions/0016-revision-17.md): revision 17: a publishable product, its open work in priority order, real systems offered as experimental, and `v6.0.0`
 
 [CHECKLIST.md](../CHECKLIST.md) is the plan: open work only, by priority.

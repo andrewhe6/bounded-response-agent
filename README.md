@@ -29,7 +29,8 @@ curl -LsSf https://github.com/andrewhe6/bounded-response-agent/releases/latest/d
 ```
 
 The script brings the rest ([uv](https://docs.astral.sh/uv/), Python 3.14 and the program, in folders of their
-own) and needs no administrator rights. Before the release is public, or to read the code first, install from a
+own) and needs no administrator rights. It is checked on Windows and Linux; macOS is expected to work, but untested.
+Before the release is public, or to read the code first, install from a
 clone; [install.md](docs/guides/install.md) has that, a release's files and manual installs, how to upgrade and
 uninstall, and what to do when something goes wrong.
 
@@ -164,6 +165,15 @@ guide](docs/guides/attach.md) walks through each step.
 In the dashboard, **Stage** names the stage of the loop, the bar at the top says what the instance is doing, and **YOUR
 TURN** marks what needs you. **Mode** is **Bounded autonomy**, **Approval only** or **Observe only**; switch
 at any time. [commands.md](docs/reference/commands.md) lists every command.
+
+The dashboard of [the range](docs/guides/range.md) after a brute force, with a request waiting for you, and the
+hub. Synthetic data, with scripted Investigation and Response agents in place of a model:
+
+![The dashboard: what needs your decision, the stage of the loop, and the terminal of what each agent did](docs/images/dashboard.png)
+
+![A request waiting for your decision: what it does, to what, for how long, what it stops and leaves open, and why it waits for you](docs/images/request.png)
+
+![The hub: each attached system, what waits in it, its health and its mode](docs/images/hub.png)
 
 ## How it works: one loop
 
