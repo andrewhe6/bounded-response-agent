@@ -89,7 +89,10 @@ A policy is reviewed data in the system's reference. Its automatic part:
                                                   "operator_undo"]}}
 ```
 
-- A target pattern is exact, an address range (`198.51.100.0/24`) or a prefix ending in `*`.
+- A target pattern is exact, an address range (`198.51.100.0/24`) or a prefix ending in `*`. A protected one also
+  takes the other spellings a system may read the same: an IPv4 address in its IPv4-mapped IPv6 form
+  (`::ffff:127.0.0.1`), an account in any case (`Admin`). An automatic target matches exactly, so another spelling
+  waits for you.
 - The code allows two kinds to run automatically: `restrict_flow` (one exact flow) and `rate_limit` (one
   target, lifted by the system itself).
 - `hard` limits stop everyone, you included.

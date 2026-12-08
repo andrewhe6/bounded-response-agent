@@ -215,9 +215,10 @@ class Dashboard(Answers, SideBySide, Contain, Analysis, Review, Execution, Resto
         given, source = request.headers.get("x-dashboard-token", ""), request.headers.get("x-bounded-source")
         if source is not None and source not in SOURCES:
             return False
-        if secrets.compare_digest(given, self.token):
+        # As bytes: a header that isn't ASCII is refused like any wrong token, never an error (FINAL-08)
+        if secrets.compare_digest(given.encode(), self.token.encode()):
             return source in (None, "dashboard")       # the page's own token speaks for the page
-        return secrets.compare_digest(given, self.api_token) and source in ("terminal", "hub")
+        return secrets.compare_digest(given.encode(), self.api_token.encode()) and source in ("terminal", "hub")
 
     def mcp_authorized(self, request: Request) -> bool:
         """Whether a request may reach `/mcp` (Z3): the loopback Host, a same-origin Origin and the

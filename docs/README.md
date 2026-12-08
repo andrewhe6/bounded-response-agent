@@ -111,5 +111,6 @@ each old task ID went.
   [TRUST: operators, and releases you can check](releases/TRUST-checks.md),
   [REAL: the safeguards for real systems](releases/REAL-safeguards.md),
   [REAL: real systems, target by target](releases/REAL-targets.md),
-  [OPT: more options](releases/OPT-options.md)
+  [OPT: more options](releases/OPT-options.md),
+  [FINAL: the checks of a finished product](releases/FINAL-checks.md)
 - [The scorecard](evaluation/scorecard.md): decisions with and without precedents, and prompt injection

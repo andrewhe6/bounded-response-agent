@@ -143,7 +143,7 @@ class Hub:
     def authorized(self, headers: Any, *, token: bool = True) -> bool:
         return (headers.get("host") in self.allowed_hosts
                 and ("origin" not in headers or headers["origin"] in self.allowed_origins)
-                and (not token or secrets.compare_digest(headers.get("x-hub-token", ""), self.token)))
+                and (not token or secrets.compare_digest(headers.get("x-hub-token", "").encode(), self.token.encode())))
 
     def agents(self) -> dict[str, tuple[systems.Attached, terminal.Agent | None]]:
         return {record.system: (record, self.connect(record)) for record in systems.attached()}
@@ -440,9 +440,11 @@ def create_app(hub: Hub) -> Any:
         return Response(path.read_bytes(), media_type=TYPES[path.suffix], headers=HEADERS)
 
     async def body(request: Request) -> Any:
-        raw = await request.body()
-        if len(raw) > 2048:
-            raise ValueError
+        raw = bytearray()
+        async for chunk in request.stream():  # FINAL-08: no more than the limit is ever held
+            raw.extend(chunk)
+            if len(raw) > 2048:
+                raise ValueError
         return json.loads(raw)
 
     async def listed(request: Request) -> Any:

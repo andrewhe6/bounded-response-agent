@@ -117,6 +117,25 @@ def matches(target: str, patterns: Iterable[str], target_format: str | None) -> 
     return False
 
 
+def is_protected(target: str, patterns: Iterable[str], target_format: str | None) -> bool:
+    """Whether a protected pattern names `target`, written any way the system may read it the same (FINAL-08): an IPv4
+    address also as its IPv4-mapped IPv6 form (`::ffff:192.0.2.10`), and an identifier in any case (`Admin`). Only a
+    protection reads it so: an automatic target still matches exactly, so another spelling waits for a person."""
+    patterns = list(patterns)
+    if matches(target, patterns, target_format):
+        return True
+    if target_format == "ip_address":
+        try:
+            mapped = ipaddress.ip_address(target)
+        except ValueError:
+            return False
+        inner = mapped.ipv4_mapped if isinstance(mapped, ipaddress.IPv6Address) else None
+        return inner is not None and matches(str(inner), patterns, target_format)
+    if target_format == "identifier":
+        return matches(target.casefold(), [pattern.casefold() for pattern in patterns], target_format)
+    return False
+
+
 def _outcome(outcome: str, reasons: list[str], **fields: Any) -> dict[str, Any]:
     return {"outcome": outcome, "reason": reasons[0] if reasons else "", "reasons": reasons, **fields}
 
@@ -159,7 +178,7 @@ def judge(request: Mapping[str, Any], *, catalog: Any, policy: Any, history: Ite
     duration = request.get("duration_seconds")
     if targeting is not None:
         protected = (limits.get("protected") or {}).get(targeting["target_type"]) or []
-        if matches(target, protected, target_format):
+        if is_protected(target, protected, target_format):
             return _outcome("denied", [f"{target} is a protected {targeting['target_type']}"])
         declared = targeting["parameters"]
         if type(parameters) is not dict or set(parameters) != set(declared) or any(
@@ -251,8 +270,8 @@ def protected(policy: Any, entry: Any, target: str) -> bool:
     targeting = getattr(entry, "targeting", None)
     declared = policy.get("limits") if type(policy) is dict else None
     limits: dict[str, Any] = declared if type(declared) is dict else {}
-    return targeting is not None and matches(target, (limits.get("protected") or {}).get(targeting["target_type"]) or [],
-                                             targeting["target_format"])
+    return targeting is not None and is_protected(target, (limits.get("protected") or {}).get(targeting["target_type"])
+                                                  or [], targeting["target_format"])
 
 
 def why_waiting(proposal: Mapping[str, Any], judged: Any = None) -> list[str]:

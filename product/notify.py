@@ -320,7 +320,7 @@ def verify(key: bytes, body: bytes, header: str, *, now: float | None = None, to
     if abs((now if now is not None else time.time()) - stamp) > tolerance:
         return False
     expected = hmac.new(key, f"{stamp}.".encode("ascii") + body, hashlib.sha256).hexdigest()
-    return hmac.compare_digest(expected, parts.get("v1", ""))
+    return hmac.compare_digest(expected.encode(), parts.get("v1", "").encode("utf-8", "surrogatepass"))
 
 
 def read_secret(path: Path) -> str:

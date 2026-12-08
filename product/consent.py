@@ -243,7 +243,8 @@ def judge(system: str, entry: Any, secret: bytes | None, *, lab_manifest: bool) 
     problem = shape(entry)
     if problem is None and secret is None:
         problem = "the local lock's key is missing, so it can't be checked"
-    if problem is None and not hmac.compare_digest(str(entry["signature"]), sign(secret or b"", system, entry)):
+    if problem is None and not hmac.compare_digest(str(entry["signature"]).encode("utf-8", "surrogatepass"),
+                                                   sign(secret or b"", system, entry).encode()):
         problem = "it doesn't verify: it was changed outside bounded-agent consent, or copied"
     if problem is not None:
         return Standing(UNKNOWN, OBSERVE, f"{system}'s consent record can't be used ({problem}): Bounded Response "

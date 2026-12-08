@@ -173,6 +173,7 @@ def test_a_webhook_body_is_signed_and_a_receiver_can_check_it():
     assert not notify.verify(b"another key, sixteen+", body, header, now=1_000_100)  # a forger's key
     assert not notify.verify(KEY.encode(), body, header, now=1_000_000 + 301)        # a replay, later
     assert not notify.verify(KEY.encode(), body, "v1=00", now=1_000_000)
+    assert not notify.verify(KEY.encode(), body, "t=1000000,v1=café", now=1_000_000)  # FINAL-08: never an error
 
 
 class Receiver(BaseHTTPRequestHandler):
