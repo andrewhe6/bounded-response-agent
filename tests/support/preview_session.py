@@ -165,6 +165,7 @@ def attack_range(tmp_path, monkeypatch, pick, port):
     monkeypatch.setattr(deps, "RuntimeJournal", lambda: journal)
     app = create_app(port=port, watch_loop=True, connector=env.connector)
     app.state.watch.reader = env.connector.reader()
+    app.state.range_system, app.state.range_launcher = system, launcher  # the night (FINAL-09) launches and counts
     contract_tools.captures._captures.clear()
 
     def clock() -> None:  # the range's own clock: controls whose time is up are lifted, and ordinary work goes on

@@ -244,6 +244,7 @@ missing. Two rules shape the layout:
 | `dev/resilience.py` | An instance with one fault, for live runs |
 | `dev/timing.py` | Each stage's time on the vendored labs in process, with scripted or live models (SPEED-1) |
 | `dev/preview.py` | The dashboard over the vendored warehouse lab in process, with scripted agents and a lab console of its own, for working on the page (DASH-12) |
+| `dev/night.py` | A night unattended, recorded: the range in process with its ordinary work and a random launch every hour, behind the real dashboard app and a store on disk, with scripted agents, sampled every ten minutes into an hourly table (FINAL-09) |
 
 ## `tests/`
 
