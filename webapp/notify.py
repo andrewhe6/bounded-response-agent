@@ -7,14 +7,24 @@ the instance disabled, and, on its way out, stopped. A broken record chain is no
 records (`check_records`), with or without a dashboard open. Nothing here answers, holds a grant or carries evidence:
 a notification names an action by its catalog label and Bounded Response's identifiers only.
 
-`GET /api/notify` shows the channels (their kind and host, what was sent, what failed); `POST /api/notify/test` sends
-one test notification through each and answers with each channel's real outcome (`bounded-agent notify test`).
+`GET /api/notify` shows the channels (their kind and host, what was sent, what failed, each report's last); `POST
+/api/notify/test` sends one test notification through each and answers with each channel's real outcome
+(`bounded-agent notify <system> test`); `POST /api/notify/report` sends one report by hand, marked as a test, and leaves
+the schedule as it was (`bounded-agent notify <system> report <kind>`).
+
+The email channel's reports (`reports` in `[notify.email]`) go on a schedule this instance keeps in its store
+(`notify_reports`): for each kind, the day after the last period it settled, and the tries of the one due. Before a
+scan, at most every five minutes and only while this instance writes, a period that ended is built from the day's
+counts, sent on a thread, and settled: sent, or given up after three tries, which the view says. A kind the settings
+start to list begins with the period after the current one; a kind they no longer list is forgotten. After a time with
+no instance running, only the latest period that ended is sent.
 """
 
 from __future__ import annotations
 
 import asyncio
 import time
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 from starlette.requests import Request
@@ -26,6 +36,8 @@ from webapp.state import Stage
 
 NO_STORE = {"Cache-Control": "no-store"}
 RECORDS_EVERY = 300.0  # seconds between the watch's checks of the records' chains
+REPORTS_EVERY = 300.0  # seconds between the schedule's looks: a report goes within minutes of its period's end
+REPORTS_KEY = "notify_reports"
 
 
 class Notify(Stage):
@@ -37,6 +49,9 @@ class Notify(Stage):
         self.notifier = deps.notifier(settings, self.system_name(), f"http://127.0.0.1:{self.port}/")
         self.notifier.start()
         self.records_checked_at: float | None = None
+        self.reports_checked_at: float | None = None
+        self.report_task: asyncio.Task[None] | None = None
+        self.reports_settled: dict[str, str] = {}  # this run's settled periods, should the store refuse to keep one
 
     def notify(self, kind: str, words: str, *, incident_id: Any = None, key: Any = None) -> None:
         """Tell the channels; never stops the step that notifies."""
@@ -104,6 +119,108 @@ class Notify(Stage):
             self.notify("chain_broken", "The chain of " + ", ".join(names) + " is broken: something was edited "
                         "outside Bounded Response. Every action waits for a person until you look "
                         "(bounded-agent check).", key="|".join(names))
+
+    # ----- the email channel's reports -----
+
+    def report_due(self, *, now: float | None = None, today: date | None = None) -> None:
+        """Before a scan, at most every five minutes, while this instance writes: send the reports whose period ended,
+        one round at a time. A report never stops a scan."""
+        try:
+            now = time.monotonic() if now is None else now
+            if ((self.reports_checked_at is not None and now - self.reports_checked_at < REPORTS_EVERY)
+                    or (self.report_task is not None and not self.report_task.done())):
+                return
+            self.reports_checked_at = now
+            if not self.store.available or not self.lease.hold():
+                return
+            due = self.reports_schedule(today or datetime.now(timezone.utc).date())
+            if due:
+                self.report_task = asyncio.get_running_loop().create_task(self.report_round(due))
+        except Exception:  # noqa: BLE001 - a report never stops a scan
+            pass
+
+    def reports_kept(self) -> tuple[dict[str, str], dict[str, int]]:
+        """The schedule the store keeps: each kind's cursor (the day after its last settled period) and its tries."""
+        kept = self.store.get_setting(REPORTS_KEY, {})
+        kept = kept if type(kept) is dict else {}
+        cursors = {kind: day for kind, day in (kept.get("cursor") or {}).items()
+                   if kind in notifications.REPORTS and type(day) is str}
+        for kind, day in self.reports_settled.items():
+            cursors[kind] = max(cursors.get(kind, day), day)
+        tries = {kind: count for kind, count in (kept.get("tries") or {}).items() if type(count) is int}
+        return cursors, tries
+
+    def reports_schedule(self, today: date) -> list[tuple[str, date, date]]:
+        """Enrol each kind the settings list (its first report is of the period after the current one), forget each
+        they don't, and name the periods that are due: for each kind, only its latest that ended."""
+        kinds = self.notifier.report_kinds()
+        cursors, tries = self.reports_kept()
+        cursors = {kind: day for kind, day in cursors.items() if kind in kinds}
+        tries = {kind: count for kind, count in tries.items() if kind in cursors}
+        due = []
+        for kind in kinds:
+            start, end = notifications.period(kind, today)
+            if kind not in cursors:
+                cursors[kind] = end.isoformat()
+            elif cursors[kind] < end.isoformat():
+                due.append((kind, start, end))
+        kept = {"cursor": cursors, "tries": tries}
+        if kept != self.store.get_setting(REPORTS_KEY, {}):
+            self.store.set_setting(REPORTS_KEY, kept)
+        return due
+
+    async def report_round(self, due: list[tuple[str, date, date]]) -> None:
+        """Build each due report on the loop, from the day's counts; send it on a thread; settle it on the loop."""
+        for kind, start, end in due:
+            daily = self.store.daily(start.isoformat())
+            if daily is None:
+                continue  # the counts can't be read now: the next look tries again
+            subject, body = notifications.report_text(self.system_name(), self.notifier.link, kind, daily, start, end)
+            status, _said = await asyncio.to_thread(self.notifier.send_report, kind, subject, body,
+                                                    notifications.report_span(start, end))
+            if status != "held":  # a report the hour held waits for the next look, with no try spent
+                self.report_settle(kind, end, sent=status == "sent")
+
+    def report_settle(self, kind: str, end: date, *, sent: bool) -> None:
+        """A report went, or failed: once it went or failed three times, its period is settled."""
+        cursors, tries = self.reports_kept()
+        if sent or tries.get(kind, 0) + 1 >= notifications.MAX_TRIES:
+            cursors[kind] = end.isoformat()
+            tries.pop(kind, None)
+            self.reports_settled[kind] = end.isoformat()
+        else:
+            tries[kind] = tries.get(kind, 0) + 1
+        self.store.set_setting(REPORTS_KEY, {"cursor": cursors, "tries": tries})
+
+    async def notify_report(self, request: Request) -> Any:
+        """One report by hand, marked as a test: the latest period of its kind that ended, or with `current` today so
+        far. The schedule is unchanged."""
+        if not self.authorized(request):
+            return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
+        try:
+            data = await self.read_body(request, 256)
+            if (type(data) is not dict or set(data) - {"kind", "current"} or data.get("kind") not in notifications.REPORTS
+                    or type(data.get("current", False)) is not bool or (data.get("current") and data["kind"] != "daily")):
+                raise ValueError
+        except (ValueError, TypeError, UnicodeError):
+            return JSONResponse({"error": "Name a report: daily, weekly or monthly; current is for a daily one only."},
+                                status_code=400)
+        if "email" not in self.notifier.channels:
+            return JSONResponse({"error": "No email channel is set up: see the [notify] table."}, status_code=409)
+        moment = datetime.now(timezone.utc)
+        today = moment.date()
+        start, end = ((today, today + timedelta(days=1)) if data.get("current")
+                      else notifications.period(data["kind"], today))
+        daily = self.store.daily(start.isoformat()) if self.store.available else None
+        if daily is None:
+            return JSONResponse({"error": "The day's counts can't be read: nothing was sent."}, status_code=503)
+        subject, body = notifications.report_text(self.system_name(), self.notifier.link, data["kind"], daily, start,
+                                                  end, test=True, snapshot=moment if data.get("current") else None)
+        status, said = await asyncio.to_thread(self.notifier.send_report, data["kind"], subject, body,
+                                               notifications.report_span(start, end), test=True)
+        code = 200 if status == "sent" else 429 if status == "held" else 502
+        return JSONResponse({"sent": status == "sent", "message": said, **({"error": said} if code != 200 else {})},
+                            status_code=code, headers=NO_STORE)
 
     def end_notify(self) -> None:
         """The instance stops: say so, and send what is kept now."""

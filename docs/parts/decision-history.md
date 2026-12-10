@@ -65,7 +65,7 @@ it last.
 
 When people approved the same action at least five times, in at least three incidents, and each was verified, with
 nothing against it in 30 days, the dashboard's Policy view suggests a policy change: listing it as eligible to run
-automatically, with the decisions it rests on. An action whose kind the code doesn't let run automatically (D23) is
+automatically, with the decisions it rests on. An action whose kind the code doesn't let run automatically is
 shown as needing a decision. Only a person's approval counts, so activity alone can't build a suggestion, and
 nothing changes until a person edits the policy, reviews it and pins it.
 
@@ -131,4 +131,4 @@ keep the computer's clock synchronized.
 ## Related docs
 
 [Response](response.md) · [Policy Gate](policy-gate.md) · [Storage](storage.md) ·
-[Decision 0005](../decisions/0005-revisions-8-to-14.md#section-u-2026-11-24)
+[The policy's history](../reference/policy.md#history)

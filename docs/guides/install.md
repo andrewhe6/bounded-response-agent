@@ -40,7 +40,7 @@ curl -LsSf https://github.com/andrewhe6/bounded-response-agent/releases/latest/d
 
 ### From a clone
 
-Use this before the release is public, or to read the code first. You also need git.
+Use this to read the code first, or to run what is on `main`. You also need git.
 
 **Windows:**
 
@@ -67,11 +67,11 @@ Download `install.ps1` or `install.sh` and the wheel from the
 then give it the wheel:
 
 ```powershell
-powershell -ExecutionPolicy ByPass -File install.ps1 .\bounded_response_agent-5.0.0-py3-none-any.whl
+powershell -ExecutionPolicy ByPass -File install.ps1 .\bounded_response_agent-6.0.0-py3-none-any.whl
 ```
 
 ```sh
-sh install.sh ./bounded_response_agent-5.0.0-py3-none-any.whl
+sh install.sh ./bounded_response_agent-6.0.0-py3-none-any.whl
 ```
 
 `BRA_WHEEL` names a wheel (a file or a URL) the same way. `BRA_NO_SETUP=1` skips the setup. A wheel you name isn't
@@ -113,7 +113,7 @@ It needs no administrator rights and changes nothing outside your user's folders
 **Success looks like** uv's `Installed 1 executable: bounded-agent`, then:
 
 ```
-bounded-response-agent 5.0.0
+bounded-response-agent 6.0.0
 private folder: ~/.bounded-response-conf
 runtime folder: C:\Users\<you>\.bounded-response-runtime\default
 dependency lock: 33 packages, sha256 <the lock's digest>
@@ -123,7 +123,7 @@ release check: wheel sha256 <the wheel's digest>, signature verified with ed2551
 ### Check a release by hand
 
 Each release from `v5.1.0` on carries `SHA256SUMS`, the digest of each of its files, and `SHA256SUMS.sig`, the
-signature of it by the project's release key (Ed25519, decision D77). The installers check the wheel; to check the
+signature of it by the project's release key (Ed25519). The installers check the wheel; to check the
 installers themselves, or a wheel you were given, download the files into one folder and, with Python 3.14:
 
 ```sh
@@ -147,7 +147,7 @@ bounded-agent setup
 
 It creates the private folder outside every repository. Then it asks which model to use:
 
-1. **openai** (Enter takes it): OpenAI's API, with `gpt-4.1-nano` (`--model` names another). You paste the
+1. **openai** (Enter takes it): OpenAI's API, with `gpt-6-luna` (`--model` names another). You paste the
    API key, or, when `OPENAI_API_KEY` is set in your shell, answer yes to use it.
 2. **gateway**: another OpenAI-compatible gateway that serves the Responses API, or a local server on this computer
    that does. You give its base URL (HTTPS unless it is on `127.0.0.1` or `localhost`) and the model name. A gateway
@@ -181,7 +181,7 @@ On a first install, setup then names the running projects and, after one yes, go
 
 | Choice | Where an analysis's input goes | What you need |
 | --- | --- | --- |
-| **openai** | OpenAI's API | An OpenAI API key. Setup's model is `gpt-4.1-nano`; `--model` names another |
+| **openai** | OpenAI's API | An OpenAI API key. Setup's model is `gpt-6-luna`; `--model` names another |
 | **gateway**, off this computer | That gateway, over HTTPS, and whichever provider it sends it on to | Its base URL, the model's name and its key |
 | **gateway**, a local server | That server alone: nothing leaves this computer, unless the server sends it on (a proxy does) | A server that runs the model and serves the Responses API, the model's name as the server lists it, and a key only if it needs one |
 | **none** | Nowhere: nothing is analyzed | Nothing. Bounded Response watches, detects and flags |
@@ -205,6 +205,12 @@ attached with `--container` can't reach it, because there `127.0.0.1` is the con
 A server that serves only Chat Completions (`/v1/chat/completions`), or that can't keep a reply to the strict JSON
 schema, is **unsupported**: Bounded Response has no other client. Its replies are refused as malformed, so no analysis
 finishes ([when an analysis fails](../parts/investigation.md#when-an-analysis-fails)).
+
+**The default model.** `gpt-6-luna` is the model every live check, the [scorecard](../evaluation/scorecard.md)'s among
+them, ran on, through an OpenAI-compatible gateway. The same rows weren't run on OpenAI's own API or on a local
+server. Setup doesn't call the model: if OpenAI's API doesn't serve it to your key, the first analysis fails
+and says why ([when an analysis fails](../parts/investigation.md#when-an-analysis-fails)); `setup --model` names
+another, or edit the `model` line of `overrides.toml`.
 
 **Another model, other answers.** The model weighs the evidence and proposes; it decides nothing.
 [The scorecard](../evaluation/scorecard.md) records how the models it ran on decided. Another model may weigh the

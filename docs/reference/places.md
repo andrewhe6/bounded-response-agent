@@ -1,6 +1,6 @@
 # Every action in both places
 
-Decision D71 (task DASH-6): every per-system command has a dashboard control, every cross-system one a hub control,
+Every per-system command has a dashboard control, every cross-system one a hub control,
 and every view a command, over the same route with the same checks and record. Five stay in the terminal, and the
 page shows each one's exact command with the reason. `tests/repository/test_docs.py` fails when a command is missing
 here, or a row has no place.
@@ -32,8 +32,6 @@ and what waits for you, the records (*History*, *Evidence*, *Audit*) and the set
 | `consent` | Synthetic or real, its owner's consent, and each step a real system earns (REAL-1) | Terminal only: shown with why (Controls: *What keeps it from acting* names the next step) | Terminal only | none: the owner's consent is a person's statement, signed with the private folder's key at the terminal, as a review pins |
 | `operator` | The operators who sign in, and their roles (TRUST-1) | Terminal only: shown with why | Terminal only | none: a password is set only at a terminal; the pages sign in and out (`POST /api/sign-in`, `/api/sign-out`) |
 | `dashboard` | The hub | | The hub itself | |
-| `notify test <system>` | Sends a fixed test email through private SMTP settings | | A system's view: *Send test email* (admin) | hub `POST /api/notify/test` |
-| `notify status <system>` | Shows recent delivery outcomes and problems | | A system's view: *Email delivery status* | hub `POST /api/notify/status` |
 | `history` | Its decisions, one, or an export (`--export`, `--captures`) | History, with *Download the decisions*; a decision's record in its incident's drawer | | `GET /api/history`, `/api/history/export` |
 | `history --reseal` | A new chain, once you looked at what changed | Terminal only: shown with why | | none |
 | `requests` | What waits, what expired; `--dismiss`; `--details` | System panel: *Needs your decision*, *Dismiss*, *Dismiss all*, a request's *Details* | A system's view: *Waiting for you* | `GET /api/inbox`, `POST /api/inbox/dismiss`, `GET /api/response` |
@@ -47,7 +45,7 @@ and what waits for you, the records (*History*, *Evidence*, *Audit*) and the set
 | `map` | Maps the system again; `--show` shows the flows and maps | Flows: *Map again*; the map on Now | A system's view: *Map again* | `POST /api/map/start`, `GET /api/map` |
 | `watch` | Its watch on or off | Controls: *Switch the watch off/on* | A system's view: *Watch off*, *Watch on* | `POST /api/watch` |
 | `relearn` | The counters' rates learned again | Controls: *Learn the rates again* | | `POST /api/detection` |
-| `notify` | The notification channels, or a test through each (FINAL-03) | Controls: *Notifications*, *Send a test* | | `GET /api/notify`, `POST /api/notify/test` |
+| `notify` | The notification channels, a test through each, or a report by email | Controls: *Notifications*, *Send a test* | A system's view: *Notifications*, *Send a test notification* | `GET /api/notify`, `POST /api/notify/test`, `POST /api/notify/report`; hub `POST /api/notify/status`, `POST /api/notify/test` |
 | `incidents` | The incidents, or one with its timeline, steps and times | System panel: *Incidents*; History; an incident's drawer | | `GET /api/incidents` |
 | `report` | An incident's report, as Markdown or JSON (USE-3) | An incident's drawer: *Report (Markdown)*, *Report (JSON)* | | `GET /api/incidents/{incident_id}/report` |
 | `trends` | Over days: flags by rule and series, how requests ended, the times, the follow-ups, the model's use (USE-6) | Trends | A system's view: *The last 7 days* | `GET /api/trends` |

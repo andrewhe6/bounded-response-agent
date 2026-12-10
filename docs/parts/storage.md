@@ -97,7 +97,7 @@ So a line or a record that is edited, added or removed shows, and where:
 
 - `bounded-agent check <system>` checks both and says where a chain breaks; `status` and the dashboard's header
   say so too, and `history --export` says whether the history's chain holds.
-- **A break in the decision history counts as an unreadable history** (D49): nothing runs automatically until a
+- **A break in the decision history counts as an unreadable history**: nothing runs automatically until a
   person looks. Once you have, `bounded-agent history <system> --reseal` begins a new chain with the records as
   they are, and the audit records it.
 - Lines written before the chain began are counted, never a break. Without the private folder (a test), the chain

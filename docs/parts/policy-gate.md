@@ -97,7 +97,7 @@ A policy is reviewed data in the system's reference. Its automatic part:
   target, lifted by the system itself).
 - `hard` limits stop everyone, you included.
 - A request that trusted code or you chose always waits for your approval, whatever its limits, except trusted
-  code's pick for a flag of a rule the policy names in `autonomy.contain_first_rules` (D73, contain first: at most
+  code's pick for a flag of a rule the policy names in `autonomy.contain_first_rules` (contain first: at most
   eight rule IDs; none in any shipped policy), which the gate judges as any request.
 
 ## What it reads and what it produces
@@ -139,4 +139,4 @@ A policy is reviewed data in the system's reference. Its automatic part:
 ## Related docs
 
 [Action catalog](../reference/action-catalog.md) · [Modes and safety](modes-and-safety.md) ·
-[Decision 0002](../decisions/0002-autonomy-policy.md) · [Execution](execution.md)
+[Policy and model budget](../reference/policy.md) · [Execution](execution.md)

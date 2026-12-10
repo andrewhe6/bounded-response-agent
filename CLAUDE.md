@@ -9,13 +9,10 @@ Code session needs to work here; where they seem to differ, AGENTS.md wins.
 
 ### Before a task
 
-- Read the area of [CHECKLIST.md](CHECKLIST.md) that the branch works on (its tasks are named by area,
-  such as `RUN-1`), and the docs the task touches ([docs/README.md](docs/README.md) is the index). Read the
-  checklist by heading or line range, not whole. What is built, and where each old task ID went, is in
-  [docs/releases/README.md](docs/releases/README.md).
+- Read the docs the task touches ([docs/README.md](docs/README.md) is the index), by heading or line range for a
+  long one. A decision number (D11, D78, ...) or a task ID (such as `RUN-1`) names a record the repository's
+  history keeps ([AGENTS.md](AGENTS.md) links it).
 - Write with the words of [docs/reference/glossary.md](docs/reference/glossary.md).
-- The checklist is the plan of record. Tick a task's boxes in the commit that completes it, and add
-  an evidence link (pull request, release or doc) on the task line.
 - Ask before anything outward-facing: pushing, opening or merging a pull request, tagging, creating a
   release, live model calls. Approval for one of them doesn't carry over to the next task.
 
@@ -34,7 +31,7 @@ The examples are for Windows PowerShell; on bash use `.venv/bin/python`.
 | The suite on Linux (CODE-3), with Docker | `.venv\Scripts\python.exe dev\linux_suite.py` (a throwaway `python:3.14` image, no network for the suite, uid 1000); words after `--` go to pytest |
 | The release gate (SHIP-3, D62): every local check a release needs, stopping at the first failure | `.venv\Scripts\python.exe dev\release_check.py` (the suite once, under coverage.py, and its coverage; ruff; the types; the lock, its audit, the wheel installed in a scratch folder); `--linux` adds the suite on Linux; `--browser` the browser checks, which must run (DASH-1); `--labs ..\bounded-response-docker` adds each lab's tests and `verify.py` in process and `--local`; `--docker` adds each lab in Docker as its own project, taken down after (where another program holds 8767, set `$env:LAB_CONSOLE_PORT = "8768"` first) |
 | The `bounded-agent` command in the clone | `.venv\Scripts\python.exe -m pip install -e .`, then `bounded-agent ...` |
-| Setup check from a clone, without or with the lab | `.venv\Scripts\python.exe dev\check_setup.py --no-lab` |
+| Setup check from a clone, before or after the system starts | `.venv\Scripts\python.exe dev\check_setup.py --before-start` |
 | Warehouse lab and an instance together | `.venv\Scripts\python.exe dev\demo.py up`, then `status` and `down`; `up --fresh` gives the instance a new runtime folder, so no earlier run's decisions carry over |
 | The dashboard preview, for working on the page (DASH-12): the vendored warehouse lab in process, scripted agents, no Docker or model | `.venv\Scripts\python.exe dev\preview.py` (the page on 8790, its lab console on 8791; a static change shows on reload, a Python one needs a restart), `... stop` |
 | Attach, then let it act | `bounded-agent attach --yes`, `bounded-agent review <system>` |
@@ -65,7 +62,7 @@ the tests in `tests/js/`. Playwright is too (DASH-1): with it and its Chromium
   vendored contract. The reviewed reference, baseline and policy are in `reference/`, and their digests
   are pinned in code: an edit to the policy needs the pinned digest updated in the same commit, with a
   test that recomputes it. Shipped manifests are pinned in `manifests/lock.json` the same way.
-- The lab is a separate clone of `bounded-response-docker`, pinned at a `warehouse-v*` tag. The tests
+- The lab, an optional demo, is a separate clone of `bounded-response-docker`, pinned at a `warehouse-v*` tag. The tests
   run a vendored copy (`tests/fixtures/warehouse_lab/`, with `SOURCE.json` hashes) in process, so they
   need neither Docker nor the clone. Never edit a vendored file or `contract_kit/` for wording: their
   bytes are hashed, and the lab vendors the kit.
@@ -86,4 +83,4 @@ the tests in `tests/js/`. Playwright is too (DASH-1): with it and its Chromium
   answers stay out of evidence, prompts and traces.
 - Write commit messages and pull request descriptions without AI-tool attribution lines.
 - Live model calls need the user's explicit go-ahead and a cap; record each live check, its model
-  usage and its real outcome under `docs/releases/`.
+  usage and its real outcome in the pull request's description.

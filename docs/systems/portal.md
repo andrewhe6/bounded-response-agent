@@ -49,9 +49,9 @@ own probe: denied while applied, allowed once lifted.
 | `rate_limit_partner_sync` (1.3.0) | `partner_burst` |
 
 The controls on one document (`quarantine_document`, `suspend_share_link`, `purge_quarantined_file`) and `rotate_key`
-are verified by the portal's readback of `/controls`. `rate_limit_partner_sync` may run automatically for 300 seconds
-(D81); the portal lifts it by itself, and P5 doesn't flag that expiry. `purge_quarantined_file` and `rotate_key` have
-no undo (D74): each needs one more acknowledgement and holds only after `quarantine_document` or
+are verified by the portal's readback of `/controls`. `rate_limit_partner_sync` may run automatically for 300 seconds;
+the portal lifts it by itself, and P5 doesn't flag that expiry. `purge_quarantined_file` and `rotate_key` have
+no undo: each needs one more acknowledgement and holds only after `quarantine_document` or
 `revoke_reporting_key`. `suspend_share_link` takes its document only from a flagged share-link read (`target_when`),
 so a tainted upload never aims it.
 

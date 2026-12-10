@@ -8,7 +8,7 @@ no page open. No Docker, no model call, no private folder.
     python dev/night.py stop                     # end the night that runs now, with its last sample
 
 Each night writes `build/night/<UTC time>/` (ignored by git): `samples.jsonl`, `launches.json`, its runtime folder
-(the store and the journals) and, at the end, `summary.md`, the table `docs/releases/FINAL-checks.md` records.
+(the store and the journals) and, at the end, `summary.md`, the table a pull request's record of the night copies.
 """
 
 from __future__ import annotations

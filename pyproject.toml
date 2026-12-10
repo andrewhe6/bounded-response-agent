@@ -1,4 +1,4 @@
-# Bounded Response as an installable program (plan tasks N8, Q1; decisions D17, D26).
+# Bounded Response as an installable program (plan tasks N8, Q1).
 #
 # Install it like a program from the wheel on Bounded Response's GitHub release (docs/guides/install.md): the
 # release's installer (install/install.ps1, install/install.sh) runs, after fetching uv if needed,
@@ -20,18 +20,25 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "bounded-response-agent"
-version = "5.0.0"
+version = "6.0.0"
 description = "Watches a connected system, detects unusual activity and responds within reviewed limits; an educational lab program."
 readme = "README.md"
 requires-python = ">=3.14"
 license = "MIT"
 license-files = ["LICENSE"]
+authors = [{ name = "Andrew He" }, { name = "Raine Mendoza" }]
 dependencies = [
     "mcp==2.2.0",
     "openai==3.19.2",
     "starlette==1.7.0",
     "uvicorn==0.54.0",
 ]
+
+[project.urls]
+Homepage = "https://github.com/andrewhe6/bounded-response-agent"
+Documentation = "https://github.com/andrewhe6/bounded-response-agent/tree/main/docs"
+Issues = "https://github.com/andrewhe6/bounded-response-agent/issues"
+Security = "https://github.com/andrewhe6/bounded-response-agent/security/policy"
 
 [project.optional-dependencies]
 test = ["pytest==9.1.1", "setuptools==84.2.1", "ruff==0.17.6", "pip-audit==2.10.1", "mypy==2.4.1",

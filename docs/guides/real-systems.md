@@ -1,12 +1,11 @@
 # Real systems
 
 How to let Bounded Response watch, and later act on, a system run for real: one whose records are about real people,
-accounts or business. Every real system follows the same steps (decision D78), and each kind of target adds its own
-(D79). Until a target's live checks are recorded in [the records](../releases/README.md), treat its section as a
-drill on a copy, not a promise.
+accounts or business. Every real system follows the same steps, and each kind of target adds its own. Until a
+target's live checks are recorded in a release's notes, treat its section as a drill on a copy, not a promise.
 
-> **Experimental** (D84). Real-system support ships, tested offline and on one drill on a copy with synthetic data,
-> but never on a real system. `attach --real` and `bounded-agent consent` say so first. The helpers for Linux hosts
+> **Experimental**. Real-system support ships tested offline only: no drill on a copy with synthetic data has run,
+> and it has never run on a real system. `attach --real` and `bounded-agent consent` say so first. The helpers for Linux hosts
 > and Kubernetes, and the remote Docker host's steps, are untested: use them on a copy only, for a drill. Today a
 > real system means the owner's own Compose app on this computer, drilled on a copy first
 > ([AGENTS.md](../../AGENTS.md#safety-boundaries)).
@@ -52,7 +51,7 @@ app's output and calls only the admin API the adapter's `adapter.json` names.
 
 ## Linux hosts without containers
 
-*Untested: for a drill on a disposable virtual machine only (D84).* The second target (REAL-3). A host with no
+*Untested: for a drill on a disposable virtual machine only.* The second target (REAL-3). A host with no
 Compose project gets a small **host helper**
 ([templates/host/](../../templates/host/README.md)) that serves the agent contract on `127.0.0.1`, and Bounded
 Response is installed and attached on the same host.
@@ -77,7 +76,7 @@ bounded-agent attach http://127.0.0.1:8795 --real
 
 ## Remote Docker hosts
 
-*Untested: for a drill on a virtual machine with a lab system only (D84).* The third target (REAL-4). Bounded
+*Untested: for a drill on a virtual machine with a lab system only.* The third target (REAL-4). Bounded
 Response doesn't reach another computer's Docker engine: attach's commands run
 only on the engine of the computer they run on, and a remote engine (`DOCKER_HOST`, a remote context) is refused
 (threat model T21, T25). Instead, the instance runs **on the host itself**, and you reach its pages through an SSH
@@ -92,7 +91,7 @@ tunnel.
 
 | Question | The answer |
 | --- | --- |
-| Who can reach the host? | Whoever can sign in to it over SSH. Its instance and hub listen on its loopback only; a tunnel carries their pages, never a session or a token, and every page needs a sign-in once operators are listed (D77). Anyone with a shell on the host as the instance's user can read its tokens, as on this computer: give that account to no one else. |
+| Who can reach the host? | Whoever can sign in to it over SSH. Its instance and hub listen on its loopback only; a tunnel carries their pages, never a session or a token, and every page needs a sign-in once operators are listed. Anyone with a shell on the host as the instance's user can read its tokens, as on this computer: give that account to no one else. |
 | Where do the tokens live? | On the host: its private folder (the model key, the system's tokens, the lock and the consent record) and its runtime folder (the local API token, the store, the journals). Nothing is copied to your computer, and the hub on your computer doesn't reach a remote instance. |
 | What does a lost connection do to an operation in flight? | Nothing: the operations journal, the writer lease and every grant are on the host, so an operation completes, or is reconciled through the system's read-only lookup, there. An approval whose request didn't arrive was never given; the page reads the request again when the tunnel is back, and it is still waiting or has expired. Automatic actions go on within the standing's limits with no one watching, as they do on this computer. |
 | What does the host's owner agree to? | The same as for any real system (above): consent recorded on the host, its observation period, its review, a drill on a copy. |
@@ -102,7 +101,7 @@ Drill it on a remote lab first: a virtual machine with Docker and one of the lab
 
 ## Kubernetes
 
-*Untested: for a drill on a local cluster only (D84).* The fourth target (REAL-5). One namespace gets a small **Kubernetes helper**
+*Untested: for a drill on a local cluster only.* The fourth target (REAL-5). One namespace gets a small **Kubernetes helper**
 ([templates/kubernetes/](../../templates/kubernetes/README.md)) that runs in it under a service account of its own and
 serves the agent contract on its pod's loopback; you reach it with `kubectl port-forward` and attach it as any other
 system.

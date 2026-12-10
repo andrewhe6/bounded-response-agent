@@ -164,7 +164,7 @@ def test_a_map_that_agrees_with_the_reference_changes_no_portal_option(tmp_path,
 def test_the_pinned_warehouse_map_keeps_the_manifests_ranks(tmp_path, monkeypatch, activity):
     # The committed warehouse map (manifests/warehouse/map.json) agrees with the reviewed reference on
     # the two functions it names, so no option's business cost or rank changes. The live check found
-    # that an earlier ranking rule reordered them anyway (docs/releases/S-mapper.md).
+    # that an earlier ranking rule reordered them anyway.
     from warehouse_adapter_fixture import start_adapted_lab
     lab = start_adapted_lab(tmp_path, monkeypatch)
     run = lab.labs["orders"].reset()["run_id"]

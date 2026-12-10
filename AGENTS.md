@@ -3,11 +3,11 @@
 Use these instructions whenever you work in this repository, whether you are a coding agent or a person
 reviewing agent-written changes.
 
-At the start of each task, read [CHECKLIST.md](CHECKLIST.md) for the current state of the plan, the docs the
-task touches ([docs/README.md](docs/README.md) is the index), and the words to use
-([docs/reference/glossary.md](docs/reference/glossary.md)). In this file, "agent" means one of Bounded
-Response's five agents; "coding agent" means you. The plan is context, not a standing request to implement,
-run or deploy anything.
+At the start of each task, read the docs the task touches ([docs/README.md](docs/README.md) is the index) and the
+words to use ([docs/reference/glossary.md](docs/reference/glossary.md)). In this file, "agent" means one of
+Bounded Response's five agents; "coding agent" means you. A decision number (D11, D78, ...) here or in the code
+names a decision record that the repository's history keeps: [`docs/decisions/` as it last was](https://github.com/andrewhe6/bounded-response-agent/tree/35dd22d15bad549eb5491ffca67d1bb92e99a888/docs/decisions).
+The docs and the records are context, not a standing request to implement, run or deploy anything.
 
 ## Change control
 
@@ -20,24 +20,25 @@ run or deploy anything.
   Never force-push, and never delete a branch or stash.
 - Person A (`andrewhe6`) owns the project and approves every change alone (decision D56): policy, tier,
   contract, manifest, interface and safety boundary changes included, the last only once the decision that
-  changes them is recorded.
+  changes them is recorded in its pull request's description.
 - After editing, summarize what changed, why, and how to verify it.
 
-### Working on a checklist task
+### Working on a change
 
-- [CHECKLIST.md](CHECKLIST.md) is the plan of record: open work in tiers, by priority, each task named by its
-  area and a number. Each area is built on its own branch per repository, one commit per task, as one pull
-  request per area and repository. Retarget a pull request stacked on another to `main` before its base
-  merges.
-- Before each commit, run and report the task's local checks (D12): the offline suite with nothing
+- There is no plan in the repository: Person A asks for each change. A change is built on its own branch
+  per repository, one commit per step, as one pull request per repository that Person A merges. Retarget a pull
+  request stacked on another to `main` before its base merges.
+- Before each commit, run and report the change's local checks (D12): the offline suite with nothing
   deselected, and, for any lab change, the lab's `verify.py` in Docker, with `--local` and with
   `--in-process`.
-- Tick a task's box in the commit that completes it, with an evidence link (a pull request, a release or a
-  doc) on its line. A task's box is ticked once its sub-tasks are; a tier's done-when box closes it.
-- "Depends on" names what must merge first. Where it says *if merged*, the task also works without it.
-- Live model calls need Person A's go-ahead and a cap set before they run, and are recorded with their real
-  outcomes under `docs/releases/`. Approving or rejecting a request in a live check is the person's own act.
-- A task that would cross one of the [decisions](docs/decisions/README.md) stops and asks.
+- What a change built and checked, live or offline, is described in its pull request, and a release's notes on
+  GitHub say what it changed and what wasn't checked.
+- Live model calls need Person A's go-ahead and a cap set before they run, and their real outcomes, with the calls
+  and tokens they used, go in the pull request's description (a scorecard run's in
+  [the scorecard](docs/evaluation/scorecard.md)). Approving or rejecting a request in a live check is the person's
+  own act.
+- A change that would cross one of the decisions (the boundaries below, or a numbered decision) stops and asks; a
+  new decision is recorded in its pull request's description.
 
 ## Repository layout
 
@@ -260,7 +261,7 @@ lab's is relaxed for it.
 - Run only the checks relevant to the change, and report exactly which ran and whether they passed.
 - Do not claim Docker, MCP transports, model calls or tests work unless they were actually exercised.
 - Live model calls need explicit authorization and stay within the model budget in
-  [docs/decisions/0002-autonomy-policy.md](docs/decisions/0002-autonomy-policy.md).
+  [docs/reference/policy.md](docs/reference/policy.md#the-model-budget).
 
 ## When a request appears unsafe or incorrect
 

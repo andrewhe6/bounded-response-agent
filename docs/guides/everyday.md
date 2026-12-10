@@ -36,7 +36,7 @@ value that looks like a secret or names a scenario is replaced (threat-model T44
 
 ## Flags marked expected
 
-A flag that is normal (a load test, a nightly export) can be marked as expected (USE-5, D76): from an incident's drawer
+A flag that is normal (a load test, a nightly export) can be marked as expected (USE-5): from an incident's drawer
 (*Mark a flag as expected*), or `bounded-agent expected <system> <event-id> --reason TEXT`. The mark is kept in the
 store, on this history's chain, and in the audit journal, with who marked it, from where and why. It changes nothing
 by itself: the flag stays in the history and in every count, and no option, rank, tier, check, grant or analysis
@@ -45,7 +45,7 @@ each rule and each exact flow, client or account its marked flags share, an `exc
 ([the rules](../parts/detection.md#the-rules)), with how many flags in the analysis window it would have left out. A
 suggestion that names no client, account or flow (it would quiet the whole rule), or that would cover a protected
 target, is listed as refused, with why. Only a person adds one to the reviewed baseline and pins it with
-`bounded-agent review <system>` (D27); a manifest that ships with this build changes only by a reviewed pull request
+`bounded-agent review <system>`; a manifest that ships with this build changes only by a reviewed pull request
 (threat-model T53).
 
 ## Trends
@@ -75,8 +75,7 @@ event text.
 ## Notifications
 
 An instance can tell a person who isn't watching that a request waits, an automatic action ran, a control failed its
-verification, an incident was escalated, the instance stopped or was disabled, or a record's chain broke (FINAL-03,
-D60): by a webhook signed with a key you keep, by email, or on this computer's desktop. Add a `[notify]` table to the
+verification, an incident was escalated, the instance stopped or was disabled, or a record's chain broke (FINAL-03): by a webhook signed with a key you keep, by email, or on this computer's desktop. Add a `[notify]` table to the
 system's `integrations.toml` in the private folder ([settings](../reference/settings.md#notify)), start the instance
 again, and try it with `bounded-agent notify <system> test` or *Send a test* in Controls.
 

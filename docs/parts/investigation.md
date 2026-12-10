@@ -74,7 +74,7 @@ Every flag ends in an analysis, a proposal, or a line that says why there is non
 | What failed | What happens |
 | --- | --- |
 | The model can't be reached: a timeout, a server error, a rate limit | The flags are kept. It is tried again after 30 seconds, then 1, 2, 4, 8 and 15 minutes, until the flags leave the evidence window. A rate limit's `retry-after` (at most an hour) only lengthens the wait, and the line says so (RUN-6) |
-| The model answered badly (a reply cut off, not JSON, past the size cap), or its budget was spent | No report from it; one more analysis, after 30 seconds. Every call counts against the budget whatever came of it: the tokens the provider reports, or 25,000 as an accounting gap (decision 0002) |
+| The model answered badly (a reply cut off, not JSON, past the size cap), or its budget was spent | No report from it; one more analysis, after 30 seconds. Every call counts against the budget whatever came of it: the tokens the provider reports, or 25,000 as an accounting gap ([the model budget](../reference/policy.md#the-model-budget)) |
 | The system changed meanwhile | One more analysis, after 30 seconds |
 | No model is set up, or the capture failed | Tried every 30 seconds, until the flags leave the window |
 

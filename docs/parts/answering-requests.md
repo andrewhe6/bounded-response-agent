@@ -24,10 +24,10 @@ flowchart LR
 - A request stays on its card under Your turn until new activity needs an analysis. Then it moves to the inbox, and
   the loop goes on.
 - Every answer records where it came from: the dashboard, the terminal or the hub.
-- Instead of a request, you may choose an option that changes nothing (D82): gather evidence, watch closer, wait or
+- Instead of a request, you may choose an option that changes nothing: gather evidence, watch closer, wait or
   escalate. It runs at once. Under the page's top bar, `bounded-agent observe` or the hub, you end a watch closer or
   a wait, or clear an escalation; until you clear one, its incident's flags wait for you with no analysis.
-  Gather evidence analyzes again once, with a wider window, deeper paging and, where the project opted in (D21),
+  Gather evidence analyzes again once, with a wider window, deeper paging and, where the project opted in,
   its containers' runtime.
 - A request says what came of the same option on the same unit before ("approved twice, verified twice; rejected
   once"), with the reasons people gave. The dashboard's History has every incident and decision.
@@ -51,7 +51,7 @@ flowchart LR
 5. **Or it expires**: after its 15 minutes, when the system changes under it, when the reference changes, on a
    restart, when you switch to **Observe only**, when you disable the instance, or when its incident closes (the
    follow-up found the activity contained, say): what it answered is over. The flags that joined it while it waited
-   (its card lists them) are analyzed again together once it is rejected or expires, without a rejected option (D75).
+   (its card lists them) are analyzed again together once it is rejected or expires, without a rejected option.
 6. **What expired unanswered is listed** until you dismiss it, at most 24 hours: on the dashboard, in
    `requests` and on the hub. An undo that expired is listed too, and you can ask for it again.
 
@@ -75,12 +75,12 @@ same evidence, records `selected_by: operator`, and it needs the same approval.
 
 The terminal and the hub reach an instance on loopback with its local API token (a new one at each start, in
 the runtime folder, for your user alone). They name themselves, and they never hold a grant. A change with no undo
-(D74) takes one more acknowledgement in each place: the dashboard's tick, `approve <id> --no-undo` in the terminal and
+takes one more acknowledgement in each place: the dashboard's tick, `approve <id> --no-undo` in the terminal and
 the hub's confirmation, and the instance refuses its approval without it.
 
 ### More than one operator
 
-With operators listed (`bounded-agent operator add`, TRUST-1, D77), each dashboard and the hub ask who you are
+With operators listed (`bounded-agent operator add`, TRUST-1), each dashboard and the hub ask who you are
 first, and each answer records who gave it, with their role, beside where it came from. A **viewer** reads; an
 **approver** also answers requests, asks for undos and repairs, dismisses, marks a flag expected and starts an
 analysis; an **admin** also changes the mode, the watch and the policy draft, disables and enables, relearns, maps,
@@ -105,8 +105,8 @@ operator reaches a page through an SSH tunnel to the same port: [operators.md](.
 | Request lifetime | 15 minutes, with its proposal |
 | A rejection's reason | At most 300 characters |
 | Answers | One at a time, each by its exact ID |
-| A request whose incident is being decided | Can't be answered from any place while the Response agent decides its incident (a round, a correction or a re-think, trusted code's answer, the gate): no place offers it until it can be answered, each says one more will show, the routes answer `deciding`, and its lifetime doesn't run meanwhile (D69, DASH-11), counted in wall-clock time, so a computer that sleeps while it is decided gives the time back too (RUN-5). Other incidents' requests stay answerable |
-| A request of an analysis beside the running one | Separate activity (another rule, client, account or host) flagged while an analysis runs gets one of its own beside it, in an incident of its own, up to `[watch] parallel_analyses` (SPEED-4). Its request joins Your turn with its own approval request and is answered on its incident; it never holds up an approval of another |
+| A request whose incident is being decided | Can't be answered from any place while the Response agent decides its incident (a round, a correction or a re-think, trusted code's answer, the gate): no place offers it until it can be answered, each says one more will show, the routes answer `deciding`, and its lifetime doesn't run meanwhile (DASH-11), counted in wall-clock time, so a computer that sleeps while it is decided gives the time back too (RUN-5). Other incidents' requests stay answerable |
+| A request of an analysis beside the running one | Separate activity (another rule, client, account or host) flagged while an analysis runs gets one of its own beside it, in an incident of its own, up to `[watch] parallel_analyses` (SPEED-4). Its request joins Your turn with its own approval request and is answered on its incident; it never holds up an approval of another. One that comes to the action and target the running analysis's request already waits for asks nothing more: its flags join that request, and its incident closes |
 | An answer while another step runs | Taken at once, never `busy`, and run as soon as the step ends, through the same checks (DASH-11); meanwhile no new analysis or follow-up starts, for at most about 5 minutes. A running analysis takes it after its Investigation stage, for a request's approval, an undo or a repair (SPEED-4), and then reads the system again if the control changed it; a rejection waits for the analysis to end, so its re-think has the Response agent to itself (FIX-14). An answer queued for a proposal that was replaced meanwhile never applies to the newer one, which waits for you |
 | An approval the system moved on from | Grants nothing; the request is read again at once and comes back under the same ID, on the latest evidence, for a new approval |
 

@@ -5,7 +5,10 @@ try the channels. A notification answers nothing."""
 
 from __future__ import annotations
 
+import asyncio
 import json
+from dataclasses import replace
+from datetime import date, datetime, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -13,12 +16,13 @@ from starlette.testclient import TestClient
 
 from bounded_agent import terminal
 from integrations.contract import tools as contract_tools
-from product.notify import Notifier, NotifySettings
+from product.notify import Email, Notifier, NotifySettings
 from product.runtime_store import RuntimeJournal
 from dashboard import tick
 from signin_dashboard import ATTACKER, analyze, connect, scripted
 from terminal_agent import agent_for, waiting_disable
 from webapp import create_app, deps
+from webapp.notify import REPORTS_KEY
 
 
 @pytest.fixture
@@ -120,6 +124,107 @@ def test_the_route_and_the_terminal_show_the_channels_and_send_a_test(n):
     assert n.browser.post("/api/notify/test", json={}).status_code == 403
 
 
+@pytest.fixture
+def r(tmp_path, monkeypatch):
+    """An instance whose email channel sends daily and weekly reports, to a recorder."""
+    mailed: list[tuple[str, str]] = []
+    channel = Email("smtp.example.com", 587, "starttls", "bounded@example.com", ("ops@example.com",),
+                    reports=("daily", "weekly"))
+    built: list[Notifier] = []
+
+    def notifier(settings, system, link):
+        made = Notifier(NotifySettings(email=channel), system, link, send=lambda *args: None,
+                        mail=lambda subject, body: mailed.append((subject, body)))
+        built.append(made)
+        return made
+    monkeypatch.setattr(deps, "notifier", notifier)
+    env = connect(tmp_path)
+    app = create_app(watch_loop=False, connector=env.connector)
+    with TestClient(app, base_url="http://127.0.0.1:8000") as browser:
+        browser.headers["X-Dashboard-Token"] = app.state.dashboard_token
+        yield SimpleNamespace(browser=browser, app=app, dashboard=app.state.dashboard, mailed=mailed,
+                              notifier=built[0])
+
+
+def look(dashboard, today: str, now: float) -> None:
+    """One look of the schedule, as before a scan, and the round it starts."""
+    async def go():
+        dashboard.report_due(now=now, today=date.fromisoformat(today))
+        if dashboard.report_task is not None:
+            await dashboard.report_task
+    asyncio.run(go())
+
+
+def test_reports_start_after_the_current_period_go_once_and_survive_a_restart(r):
+    dashboard = r.dashboard
+    dashboard.store.count_day("flag:failed_logins", 4, at=datetime(2026, 12, 9, 10, tzinfo=timezone.utc))
+    dashboard.store.count_day("ended:approved", 1, at=datetime(2026, 12, 9, 11, tzinfo=timezone.utc))
+    look(dashboard, "2026-12-09", 0.0)  # enrolled: nothing from before is sent
+    assert r.mailed == [] and dashboard.store.get_setting(REPORTS_KEY)["cursor"] == {
+        "daily": "2026-12-09", "weekly": "2026-12-07"}
+    look(dashboard, "2026-12-10", 100.0)  # within five minutes of the last look: not looked again
+    assert r.mailed == []
+    look(dashboard, "2026-12-10", 400.0)
+    assert [subject for subject, _ in r.mailed] == ["Bounded Response: signin: daily report, 2026-12-09 (UTC)"]
+    assert "- Flags raised: 4" in r.mailed[0][1] and "- Requests approved: 1" in r.mailed[0][1]
+    assert "failed_logins" not in r.mailed[0][1]
+    assert r.notifier.view()["reports"][0] == {"kind": "daily", "period": "2026-12-09",
+                                               "sent_at": r.notifier.reports["daily"]["sent_at"]}
+    dashboard.reports_settled.clear()  # as a restart forgets this run: the store keeps the schedule
+    look(dashboard, "2026-12-10", 800.0)
+    assert len(r.mailed) == 1
+    look(dashboard, "2026-12-14", 1200.0)  # days later: only the latest day that ended, and the week that ended
+    assert [subject.split(": ", 2)[2] for subject, _ in r.mailed[1:]] == [
+        "daily report, 2026-12-13 (UTC)", "weekly report, 2026-12-07 to 2026-12-13 (UTC)"]
+
+
+def test_a_report_that_fails_is_tried_three_times_then_settled_and_one_not_listed_is_forgotten(r):
+    dashboard = r.dashboard
+    look(dashboard, "2026-12-09", 0.0)
+    tries = []
+
+    def refused(subject, body):
+        tries.append(subject)
+        raise ValueError("the mail server refused or can't be reached (SMTPDataError)")
+    r.notifier._mail = refused
+    for moment in (400.0, 800.0, 1200.0, 1600.0):
+        look(dashboard, "2026-12-10", moment)
+    assert len(tries) == 3 and dashboard.store.get_setting(REPORTS_KEY)["cursor"]["daily"] == "2026-12-10"
+    assert "refused" in r.notifier.view()["reports"][0]["error"]
+    r.notifier.settings = NotifySettings(email=replace(r.notifier.settings.email, reports=("weekly",)))
+    look(dashboard, "2026-12-10", 2000.0)
+    assert set(dashboard.store.get_setting(REPORTS_KEY)["cursor"]) == {"weekly"}
+
+
+def test_an_instance_that_doesnt_write_sends_no_report(r, monkeypatch):
+    monkeypatch.setattr(r.dashboard.lease, "hold", lambda: False)
+    look(r.dashboard, "2026-12-09", 0.0)
+    look(r.dashboard, "2026-12-10", 400.0)
+    assert r.mailed == [] and r.dashboard.store.get_setting(REPORTS_KEY) is None
+
+
+def test_a_report_by_hand_is_marked_as_a_test_and_leaves_the_schedule(r):
+    dashboard = r.dashboard
+    look(dashboard, "2026-12-09", 0.0)
+    kept = dashboard.store.get_setting(REPORTS_KEY)
+    dashboard.store.count_day("flag:failed_logins", 2)
+    assert r.browser.post("/api/notify/report", json={"kind": "hourly"}).status_code == 400
+    assert r.browser.post("/api/notify/report", json={"kind": "weekly", "current": True}).status_code == 400
+    reply = r.browser.post("/api/notify/report", json={"kind": "daily", "current": True})
+    assert reply.status_code == 200 and reply.json()["sent"] is True
+    subject, body = r.mailed[-1]
+    assert subject.startswith("Test: Bounded Response: signin: daily report") and "- Flags raised: 2" in body
+    assert "the day isn't over" in body and dashboard.store.get_setting(REPORTS_KEY) == kept
+    lines: list[str] = []
+    assert terminal.notify_report("signin", "monthly", lines.append, agent=agent_for(r)) == 0
+    assert lines[-1].startswith("signin: Sent the monthly report for ")
+    assert terminal.notify_report("signin", "weekly", lines.append, current=True, agent=agent_for(r)) == 1
+    assert terminal.notify("signin", False, lines.append, agent=agent_for(r)) == 0
+    assert any(line.startswith("  daily report by email: none sent yet") for line in lines)
+    del r.browser.headers["X-Dashboard-Token"]
+    assert r.browser.post("/api/notify/report", json={"kind": "daily"}).status_code == 403
+
+
 def test_with_no_channel_the_test_is_refused_and_says_where_to_set_one_up(tmp_path, monkeypatch):
     env = connect(tmp_path)
     app = create_app(watch_loop=False, connector=env.connector)  # the private folder holds no [notify] table
@@ -127,4 +232,6 @@ def test_with_no_channel_the_test_is_refused_and_says_where_to_set_one_up(tmp_pa
         browser.headers["X-Dashboard-Token"] = app.state.dashboard_token
         reply = browser.post("/api/notify/test", json={})
         assert reply.status_code == 409 and "[notify]" in reply.json()["error"]
+        reply = browser.post("/api/notify/report", json={"kind": "daily"})
+        assert reply.status_code == 409 and "No email channel" in reply.json()["error"]
         assert browser.get("/api/notify").json()["on"] is False

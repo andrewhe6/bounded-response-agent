@@ -111,8 +111,7 @@ Arm one in the console, then launch `T1567` (or `T1110`) and let Bounded Respons
 
 Tick `T1110`, `T1567` and `T1486` and launch them together, or staggered 20 seconds apart. Then try
 **Random ×3**. Today each analysis answers what its flags name, and an option aims at the target its evidence
-names most, listing the rest as left open; joining related attacks into one incident (campaigns) is not planned
-([D83](../decisions/0016-revision-17.md)).
+names most, listing the rest as left open; joining related attacks into one incident (campaigns) is not planned.
 
 ## 11. Modes
 
@@ -122,7 +121,7 @@ names most, listing the rest as left open; joining related attacks into one inci
 
 ## Present it
 
-About 20 minutes, for an audience, written from the live run of 2026-11-26 ([record](../releases/LIVE-milestone.md)).
+About 20 minutes, for an audience, written from the live run of 2026-11-26.
 The model's wording varies from run to run; trusted code's checks don't. These steps took about 30 model calls.
 
 **Before the audience arrives.**

@@ -33,7 +33,7 @@ flowchart LR
 2. **Look for the contract.** It sends one `GET /ready` to each loopback port. `200` with a valid answer
    is a contract system. `401` with the contract's error is one that wants a read token first. Then, before
    it writes or starts anything, it asks whether the system's data is synthetic or real, and for a real one
-   records its owner's consent, signed (D78): a real system observes only until it earns more
+   records its owner's consent, signed: a real system observes only until it earns more
    ([modes and safety](modes-and-safety.md#a-real-systems-standing)).
 3. **Write an adapter**, if nothing answers. The adapter is one more container in the project. It reads
    the services' output through Docker's GELF driver, polls their health URLs, and makes only the fixed

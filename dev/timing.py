@@ -10,7 +10,7 @@ every `[watch] scan_seconds` from here instead, as SPEED-1's baseline did), with
 serves agent contract 1.4.0 the loop waits for the next event between scans (SPEED-2). `--contain-first` lets each
 flag's rule contain first (D73), as a reviewed policy that named it would. The scripted models answer after `--delay` seconds a round, with what the
 instructions ask for; `--live` calls the model of the private settings instead, never more than `--cap` calls in
-all (Person A's go-ahead first, and the record in docs/releases/SPEED-timing.md). A run ends at the decision: a
+all (Person A's go-ahead first, and the record in the pull request's description). A run ends at the decision: a
 verified automatic action, or a request that waits for a person, which is never answered here. Each stage's
 median and slowest come from the incidents' own stage times (product/timing.py), as the dashboard shows them; the
 time from the activity to its flag is measured here, from the moment the scenario started it, since an in-process

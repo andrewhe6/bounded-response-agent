@@ -221,7 +221,7 @@ def test_real_system_support_is_said_to_be_experimental_first(home, capsys, monk
 
     record, said = attached(), []
     consent_command.ask(record, asker(system_data="real", owner="the shop's owner", owner_agrees=True), said.append)
-    assert said[0] == consent.EXPERIMENTAL and "tested offline and on one drill" in said[0]
+    assert said[0] == consent.EXPERIMENTAL and "tested offline only" in said[0]
     assert cli.main(["consent", "shop"]) == 0
     assert capsys.readouterr().out.splitlines()[0] == consent.EXPERIMENTAL
     assert cli.main(["consent", "shop", "record", "--answers", str(answers_file(

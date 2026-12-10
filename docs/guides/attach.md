@@ -102,7 +102,7 @@ other has no default, so `--yes` alone stops there: add `--synthetic` or `--real
 
 For a real system attach asks who its owner is and whether they agreed that Bounded Response may read what attach
 found and propose changes to it. That answer has no default: a person gives it. The owner's consent is recorded,
-signed, in the private folder (`consent.json`), and the system then moves up one step at a time (D78):
+signed, in the private folder (`consent.json`), and the system then moves up one step at a time:
 
 1. **Observe only, for seven days.** It watches, analyzes and proposes; nothing runs. `bounded-agent status` says
    `real: observing, day 3 of 7`.
@@ -288,7 +288,7 @@ A system the contract can't describe needs a Python connector of its own:
 ## Recipes for well-known apps
 
 Bounded Response ships reviewed recipes for nginx, Apache httpd, Gitea, Keycloak and WordPress
-([recipes/](../../recipes/README.md), USE-4, D76). When a service's image is one a recipe names (`nginx:1.27`,
+([recipes/](../../recipes/README.md), USE-4). When a service's image is one a recipe names (`nginx:1.27`,
 `quay.io/keycloak/keycloak:26.0`), attach reads its last lines, counts how many the recipe's format reads, and says
 that it uses the recipe: the adapter then reads the service as the recipe says, polls its health URL when its own
 health check names none, and the draft gets the recipe's rules and its protected targets (its health checker's

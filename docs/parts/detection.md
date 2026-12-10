@@ -38,9 +38,9 @@ flowchart LR
 4. **Judge the counters.** Each series' volume over the last minute; its normal rate and peak are learned in a
    warm-up, then judged. A series first seen after the warm-up is learned for as long, then judged too.
 5. **Skip echoes, and join what waits.** An echo, or a flag on a unit a waiting request's analysis weighed, by its
-   rules and techniques, starts no analysis; if that request is rejected or expires, it is analyzed again (D75).
+   rules and techniques, starts no analysis; if that request is rejected or expires, it is analyzed again.
 6. **Let it settle.** At the first scan with no new event, or once no flag came for `[watch] settle_seconds`; a
-   rule the manifest lists in `analyze_at_once` doesn't wait. Contract 1.4.0's waiting read flags within a second (D72).
+   rule the manifest lists in `analyze_at_once` doesn't wait. Contract 1.4.0's waiting read flags within a second.
 7. **Start one analysis** with the flags and their anomalies; separate activity flagged while one runs gets its own
    beside it (SPEED-4). While the mission is down, flags wait, and the failed service's repair is proposed instead.
 
@@ -70,7 +70,7 @@ A rule is reviewed data in the reference's baseline (`detection_rules`) or the m
 | S2 | `success_after_failures` | A sign-in that succeeds after three failures of the same account or address within 10 minutes | T1110, T1078 |
 | S3 | `one_account_many_addresses` | One account's failed sign-ins from four addresses within 5 minutes, which S1 can't see | T1110 |
 | S4 | `repeated_refused_requests` | Twenty refused or failed web requests (`http_request`) from one client within 60 seconds | T1595.003, T1190, T1110 |
-- `except` (D76): exact matches never flagged, added in the review ([why](../guides/everyday.md#flags-marked-expected)).
+- `except`: exact matches never flagged, added in the review ([why](../guides/everyday.md#flags-marked-expected)).
 - `techniques` lists the ATT&CK techniques a match is consistent with, from the
   [vetted subset](../../reference/attack/NOTICE.md), or `[]` for none: `"techniques": ["T1041", "T1567"]`. A
   standard rule carries its own (S1: `T1110`, Brute Force). A counted series in the manifest

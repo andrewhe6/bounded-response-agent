@@ -20,7 +20,8 @@ from warehouse_e2e import approve, sent_controls
 from webapp import deps
 from integrations.warehouse import deps as warehouse_deps
 
-# The tools table under "Course description coverage" in CHECKLIST.md, one row per capability.
+# The tools table under "Course description coverage" in revision 7's checklist (the records index links it), one
+# row per capability.
 DESCRIPTION_TOOLS = {
     "get_investigation_findings", "get_mission_dependencies", "get_response_policy", "verify_system_state",
     "analyze_mission_impact", "simulate_response", "request_operator_approval", "get_audit_log",

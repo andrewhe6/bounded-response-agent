@@ -6,12 +6,14 @@ applies a control only after you approve it, or automatically where the policy y
 
 Attach it to your own Docker lab, another team's lab, or an off-the-shelf app with synthetic data. A real system
 only with its owner's consent, recorded when you attach it: it then observes only for a week, needs your approval
-for each change its owner agreed to after a review, and acts on its own only for a kind its owner opted into
-([0013](docs/decisions/0013-real-systems.md)). Never a firewall, account or host that a system doesn't declare.
-Real-system support is **experimental**: it is tested offline and on one drill on a copy, never on a real system
-([real systems](docs/guides/real-systems.md)).
+for each change its owner agreed to after a review, and acts on its own only for a kind its owner opted into.
+Never a firewall, account or host that a system doesn't declare.
+Real-system support is **experimental**: it is tested offline only, never on a copy of a real system or on a real
+system ([real systems](docs/guides/real-systems.md)).
 
-Every term is in the [glossary](docs/reference/glossary.md), and every doc in the [index](docs/README.md).
+To reproduce the warehouse demo from scratch, follow the [user guide](GUIDE.md); to maintain or extend Bounded
+Response, read the [software design](DESIGN.md). Every term is in the [glossary](docs/reference/glossary.md), and
+every doc in the [index](docs/README.md).
 
 ## Install
 
@@ -30,7 +32,7 @@ curl -LsSf https://github.com/andrewhe6/bounded-response-agent/releases/latest/d
 
 The script brings the rest ([uv](https://docs.astral.sh/uv/), Python 3.14 and the program, in folders of their
 own) and needs no administrator rights. It is checked on Windows and Linux; macOS is expected to work, but untested.
-Before the release is public, or to read the code first, install from a
+To read the code first, or to run what is on `main`, install from a
 clone; [install.md](docs/guides/install.md) has that, a release's files and manual installs, how to upgrade and
 uninstall, and what to do when something goes wrong.
 
@@ -57,7 +59,7 @@ flowchart LR
 
 One sitting. For a system that says how it attaches, four answers, and Enter takes the default of each:
 
-1. **Which model?** OpenAI with `gpt-4.1-nano`; another OpenAI-compatible gateway, or a local server that keeps the
+1. **Which model?** OpenAI with `gpt-6-luna`; another OpenAI-compatible gateway, or a local server that keeps the
    evidence on this computer; or none for now (it watches and flags, but analyzes nothing).
    [Choosing a model](docs/guides/install.md#choosing-a-model) says what each choice sends where.
 2. **The key**, pasted and never shown, or a yes to the `OPENAI_API_KEY` your shell has. A local server needs none
@@ -68,7 +70,7 @@ One sitting. For a system that says how it attaches, four answers, and Enter tak
    five-minute automatic limit, each with its default. Until you say yes it only watches, and refuses every
    control. After your yes it restarts your project once with its tokens, when you confirm.
 
-**Success looks like** `bounded-response-agent 5.0.0`, `5 check(s) passed.`, `Setup OK.`, and at the end
+**Success looks like** `bounded-response-agent 6.0.0`, `5 check(s) passed.`, `Setup OK.`, and at the end
 `Pinned <system> in the local lock` and the dashboard's link.
 
 ### The first run, as it appears
@@ -244,4 +246,6 @@ The [demos](docs/guides/demo.md) use the
 [bounded-response-docker](https://github.com/andrewhe6/bounded-response-docker) labs: a sign-in app, a
 warehouse and a document portal. The offline tests run from a clone with
 `.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider`: no model, no Docker, no private settings.
-[CHECKLIST.md](CHECKLIST.md) is the plan, and [AGENTS.md](AGENTS.md) the rules for agents and reviewers.
+[AGENTS.md](AGENTS.md) holds the rules for agents and reviewers, each
+[release](https://github.com/andrewhe6/bounded-response-agent/releases) says what changed and what was checked, and
+[SECURITY.md](SECURITY.md) says how to report a vulnerability privately.

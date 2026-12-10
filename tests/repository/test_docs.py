@@ -171,13 +171,9 @@ def test_every_command_has_its_place_on_the_page_or_the_hub():
     named = {match for row in rows for match in re.findall(r"`([a-z-]+)", row[0])}
     commands = next(action for action in cli.parser()._actions if action.__class__.__name__ == "_SubParsersAction").choices
     assert set(commands) <= named, set(commands) - named
-    checklist = text("CHECKLIST.md")
     for command, _what, dashboard, on_hub, _route in rows:
         places = f"{dashboard} {on_hub}"
-        pending = re.search(r"Pending: (DASH-\d+)", places)
-        if pending:
-            assert f"- [ ] **{pending[1]} " in checklist, f"{command}: {pending[1]} is done, so name its place"
-            continue
+        assert "Pending" not in places, f"{command}: no plan is open, so name its place"
         assert dashboard or on_hub, command
         if "Terminal only" in places:
             assert command in {"`setup`", "`serve`", "`history --reseal`", "`demo attack`", "`operator`", "`consent`"}, \

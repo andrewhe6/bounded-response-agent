@@ -16,7 +16,7 @@ the shipped code: the first control Bounded Response sends to the system meets t
 Then start Bounded Response normally (`bounded-agent start <system>`) and read what it did: an unsettled
 operation is reconciled through the system's read-only `/operations/{id}`, never sent again. The
 process exits with 70 (before) or 71 (after). Nothing here calls a model on its own; the runs'
-analyses are Bounded Response's usual ones, recorded in docs/releases/.
+analyses are Bounded Response's usual ones, recorded in the pull request's description.
 """
 
 from __future__ import annotations

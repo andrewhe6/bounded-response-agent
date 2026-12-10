@@ -10,7 +10,7 @@
 #
 # Or with a wheel you were given (BRA_WHEEL names one too, a file or a URL):
 #
-#   powershell -ExecutionPolicy ByPass -File install.ps1 .\bounded_response_agent-5.0.0-py3-none-any.whl
+#   powershell -ExecutionPolicy ByPass -File install.ps1 .\bounded_response_agent-6.0.0-py3-none-any.whl
 #
 # A wheel it downloads from the release is checked before anything is installed (TRUST-2, D77): the release's
 # SHA256SUMS must carry Person A's signature by the key pinned below, and the wheel the digest it names; any
@@ -28,7 +28,7 @@
 # below, so nothing is left behind in your PowerShell session but the PATH that finds Bounded Response.
 
 & {
-    $Version = "5.0.0"
+    $Version = "6.0.0"
     $UvVersion = "0.13.7"
     $Repository = "https://github.com/andrewhe6/bounded-response-agent"
     $Release = "$Repository/releases/download/v$Version"

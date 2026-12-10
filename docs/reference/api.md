@@ -11,7 +11,7 @@ names every route.
   at each start), or the runtime folder's `agent.token` with `X-Bounded-Source: terminal` or `hub`.
 - `/mcp` needs `agent.token` too, as `Authorization: Bearer ...` or in `X-Dashboard-Token`. The page's token
   doesn't open it. The agents call MCP in process and never use this route.
-- With operators listed (TRUST-1, D77), every `/api/` route but `GET /api/agent` and the three below also needs who
+- With operators listed (TRUST-1), every `/api/` route but `GET /api/agent` and the three below also needs who
   it acts for: the page's session cookie (`bra_session_<port>`), the terminal's own operator (with `agent.token` and
   `X-Bounded-Source: terminal`), or the operator the hub names in `X-Bounded-Operator` (with `agent.token` and
   `X-Bounded-Source: hub`). A read needs a viewer; a change needs the role its row in `webapp/routes.py`'s `ROLES`
@@ -42,7 +42,7 @@ names every route.
 | `GET /api/audit` | The audit journal |
 | `GET /api/model-use` | Today's model use against the system's daily budget (`today`), the model ledger, and the ledger of automatic actions |
 | `GET /api/investigation`, `POST /api/analysis/start` | The Investigation agent's state; start an analysis |
-| `GET /api/response`, `POST /api/response/review`, `/api/response/choose` | The proposal, with `no_undo` (why its change can't be undone, or null); approve or reject it, with `acknowledged: true` to approve a change with no undo (D74); choose another option |
+| `GET /api/response`, `POST /api/response/review`, `/api/response/choose` | The proposal, with `no_undo` (why its change can't be undone, or null); approve or reject it, with `acknowledged: true` to approve a change with no undo; choose another option |
 | `POST /api/observe` | End a watch closer or a wait, or clear an escalation (OPT-5): `end` is `end_closer`, `end_wait` or `clear_escalation`, with an optional `incident` |
 | `GET /api/inbox`, `POST /api/inbox/review`, `/api/inbox/dismiss` | The inbox (each request with its `no_undo`), and what expired unanswered; answer a request in it (`acknowledged: true` for a change with no undo); take an expired one off the list |
 | `GET /api/executor`, `POST /api/executor/start` | The Execution agent's state; run an approved control |
@@ -51,7 +51,8 @@ names every route.
 | `GET /api/autonomy`, `POST /api/autonomy` | The mode, the budget and the cooldown; change the mode |
 | `GET /api/detection`, `POST /api/detection` | The anomaly detector; learn the rates again |
 | `GET /api/map`, `POST /api/map/start` | The flow graph, the pinned map and the drift; map again |
-| `GET /api/notify`, `POST /api/notify/test` | The notification channels, by kind and host, with what each sent and what failed; one test notification through each (`{}`), answered with each channel's outcome: `200` when one went, `409` with no channel, `502` when none went (FINAL-03) |
+| `GET /api/notify`, `POST /api/notify/test` | The notification channels, by kind and host, with what each sent and what failed, and each email report's last; one test notification through each (`{}`), answered with each channel's outcome: `200` when one went, `409` with no channel, `502` when none went (FINAL-03) |
+| `POST /api/notify/report` | One report by email now, marked as a test: `{"kind": "daily"\|"weekly"\|"monthly", "current": false}` (`current`: today so far, daily only). `200` once it went, `409` with no email channel, `429` when the hour's messages are spent, `502` when it failed, `503` when the day's counts can't be read; the schedule is unchanged |
 | `GET /api/health` | The instance's own health, for the terminal and the hub, with the local API token only: its version and uptime, its last scan and how long ago, its last analysis, today's model budget, whether its store can be written, its journals' sizes, its records' chains, its notification channels, and the problems among them (FINAL-04); and `forward`, how far each destination of its records took them (FINAL-06) |
 | `/mcp` | The MCP server, on loopback, with the local API token |
 
@@ -76,8 +77,7 @@ names every route.
 | `POST /api/detach` | Detach one system, with the page's answers to detach's two questions |
 | `POST /api/demo` | Start or stop the built-in demo |
 | `POST /api/check` | The system check, read-only: its lines as the terminal prints them |
-| `POST /api/notify/test` | Admin only: fixed SMTP test for the attached `system`; no other input fields, credentials or recipients accepted |
-| `POST /api/notify/status` | Viewer: recent email delivery status for the attached `system`, read from its store |
+| `POST /api/notify/status`, `/api/notify/test` | One running instance's notification channels, as `notify <system>` prints them (a viewer); one test notification through each (an approver) |
 | `POST /api/attach` | `attach`, with the page's answers; it returns what attach said and the next question it needs (DASH-7) |
 | `POST /api/review` | `review <system>`, with the page's answers: its five parts, and with `act` the one confirmation that pins it |
 

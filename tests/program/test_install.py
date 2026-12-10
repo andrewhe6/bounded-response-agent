@@ -53,7 +53,7 @@ def wheel(tmp_path_factory) -> Path:
 
 def test_the_wheel_carries_everything_the_agent_reads_at_run_time(wheel):
     names = set(zipfile.ZipFile(wheel).namelist())
-    assert wheel.name == "bounded_response_agent-5.0.0-py3-none-any.whl"
+    assert wheel.name == "bounded_response_agent-6.0.0-py3-none-any.whl"
     expected = set()
     for name in PACKAGES + DATA:
         expected |= tree_files(REPO / name)
@@ -137,7 +137,7 @@ def test_setup_makes_the_private_folder_once_and_never_prints_the_key(tmp_path, 
     assert 'base_url = "https://gateway.example.test/v1"' in overrides and f'model = "{firstrun.DEFAULT_MODEL}"' in overrides
     assert overrides.startswith("# Written by bounded-agent setup") and "Copy this file" not in overrides
     assert (folder / "llm_gateway_key.txt").read_text(encoding="utf-8") == KEY + "\n"
-    assert asked == ["The model name [gpt-4.1-nano]: ", "The model's API key (not shown): "]
+    assert asked == ["The model name [gpt-6-luna]: ", "The model's API key (not shown): "]
     from product import investigation
     settings = investigation.load_settings(folder / "overrides.toml")  # the file the Investigation agent reads, valid
     assert investigation.load_api_key(settings.api_key_file) == KEY

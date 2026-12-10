@@ -1,10 +1,10 @@
 # The host helper
 
-> **Untested** (D84): this helper has never run on a real host. Use it on a disposable virtual machine with
+> **Untested**: this helper has never run on a real host. Use it on a disposable virtual machine with
 > synthetic data only, for a drill; real-system support is experimental.
 
 A small program that lets Bounded Response watch a Linux host without containers, and refuse one client address at
-its firewall for a while (REAL-3, decision [D79](../../docs/decisions/0014-real-targets.md)). It serves the agent
+its firewall for a while (REAL-3). It serves the agent
 contract on `127.0.0.1` only, so the instance runs on the host too
 ([real systems](../../docs/guides/real-systems.md#linux-hosts-without-containers)).
 

@@ -27,7 +27,7 @@ names is unsupported, and its replies are refused.
 
 ## The skills each call reads
 
-Skills (D66) are reviewed files in [`skills/`](../../skills/README.md), pinned by digest. Trusted code picks a call's
+Skills are reviewed files in [`skills/`](../../skills/README.md), pinned by digest. Trusted code picks a call's
 skills from what its input holds; the model never chooses one and is offered no tool to read one. The trace names
 each skill and its digest. A skill that is missing, changed or malformed calls no model: the analysis stops as it
 does when the model can't be reached. The playbooks are picked from the tactics of the techniques the reviewed rules
@@ -68,7 +68,7 @@ account name and document name in an agent's input with a stable alias for that 
 Policy Gate, the grants and the dashboard see real targets only, and a reply naming an alias it never gave out is
 refused. Hosts, processes, destinations and IDs stay as they are. `dev/scorecard.py --aliases` compares the picks.
 
-**A real system's evidence (D78).** For a system whose data isn't known to be synthetic (a real system, or one
+**A real system's evidence.** For a system whose data isn't known to be synthetic (a real system, or one
 nobody recorded), the aliases are on whatever `aliases` says. When the model's base URL isn't loopback, trusted code
 then redacts the input (`product/redact.py`): a private key's block, a JSON Web Token, `Bearer`, `Basic` and
 `Token` credentials, a value beside a name that says it is secret (`password=`, `"api_key": "..."`, `token:`,
@@ -99,7 +99,7 @@ In the order the request sends them (SPEED-3b): what doesn't change between call
 | `events` | The capture's events in the window (up to 100 a page): each event's ID, time, type, source, outcome and detail, which holds what the system reports, such as client addresses, account names, hosts, processes, destinations, file and document names; and `made_by_bounded_response`, the IDs among them of Bounded Response's own controls' events and the Execution agent's probes, with a limitation that says they are no activity (FIX-15) |
 | `reference_catalog` | The reviewed reference's record IDs and digest |
 | `reference_records` | Every reviewed reference record: assets, baselines (the approved flows, processes, accounts and their ordinary use), behavior guides, response policies |
-| `environment` | The system's name, mission, health, controls in effect, the counters' anomalies, what the capture covers of its window, and the business functions' dependencies; after a gather of evidence (OPT-5a), where the project opted in (D21), its containers' state, health, restarts, traffic counters and networks (`container_runtime`) |
+| `environment` | The system's name, mission, health, controls in effect, the counters' anomalies, what the capture covers of its window, and the business functions' dependencies; after a gather of evidence (OPT-5a), where the project opted in, its containers' state, health, restarts, traffic counters and networks (`container_runtime`) |
 | `techniques` | The ATT&CK techniques the reviewed rules tagged, as evidence |
 | `vetted_techniques` | The vetted subset's techniques, which a hypothesis may name |
 | `follow_up` | *On a follow-up only:* the control applied, its target and when, and the IDs of the events Bounded Response made itself (`made_by_bounded_response`: its controls' events and the Execution agent's probes) |

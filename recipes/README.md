@@ -1,6 +1,6 @@
 # Recipes
 
-Reviewed attach recipes for well-known apps (task USE-4, decision D76). Each file names one app: the images it
+Reviewed attach recipes for well-known apps (task USE-4). Each file names one app: the images it
 matches (a repository, without a registry or a tag), how the adapter reads its output (`log`: web access lines,
 the app's own request line forms, its sign-in lines), its health URL, the standard rules its events feed, its own
 reviewed rules (without IDs: the draft gives them) and the targets to protect.
