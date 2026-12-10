@@ -3,7 +3,7 @@
 Plan task P2.1a; `bounded-agent check` runs it, and so does `dev/check_setup.py` in a clone:
 
     bounded-agent check            # everything, once the system is up
-    bounded-agent check --no-lab   # before the system is started
+    bounded-agent check --before-start   # before the system is started (--no-lab, the older name, works too)
 
 Each check prints OK, WARN or FAIL, and every failure says how to fix it. The exit code is 1 if
 any check failed. It reads the two private files in the private folder (`BRA_CONFIG_DIR`,
@@ -371,8 +371,8 @@ def report(results: list[Result], *, quiet: bool = False) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Check this computer's setup; prints no secret.")
-    parser.add_argument("--no-lab", action="store_true",
-                        help="skip the connected system's live checks, before it is started")
+    parser.add_argument("--before-start", "--no-lab", dest="no_lab", action="store_true",
+                        help="skip the system's live checks, before it is started (--no-lab is the older name)")
     args = parser.parse_args(argv)
     return report(checks(lab=not args.no_lab))
 

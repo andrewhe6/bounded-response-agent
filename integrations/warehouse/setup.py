@@ -134,7 +134,7 @@ def check_lab_ports(lab_answers: bool | None) -> Check:
         return Check("OK", name, "free for the lab")
     if lab_answers is None:
         return Check("WARN", name, f"{busy} in use: is the lab already running?",
-                     "Run this again without --no-lab to check the lab.")
+                     "Run this again without --before-start to check the lab.")
     return Check("FAIL", name, f"{busy} in use, but the lab doesn't answer",
                  "Stop whatever holds them, then start the lab (README step 4).")
 
@@ -164,7 +164,7 @@ def check_console_port(lab_answers: bool | None) -> Check:
            "then run the launcher or docker compose up from the same window.")
     if lab_answers is None:
         return Check("WARN", name, "in use: is the lab already running?",
-                     "Run this again without --no-lab to check the lab. If the lab isn't running: " + fix)
+                     "Run this again without --before-start to check the lab. If the lab isn't running: " + fix)
     return Check("FAIL", name, "in use, but the lab doesn't answer", fix)
 
 

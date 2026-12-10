@@ -11,7 +11,7 @@ Every command but `list` and `version` takes `--config-dir DIR` (the private fol
 | Command | What it does |
 | --- | --- |
 | `setup` | Creates the private folder, asks for a model (OpenAI's API, another gateway, or a local server, which takes no key unless it needs one), and checks this computer. Options: `--base-url`, `--model`, `--key-file FILE`, `--no-model`, `--offer-attach` |
-| `check [<system>]` | Checks this computer's setup, or one system's. It prints no secret, and says how to fix each problem. With a system, it ends with what keeps its instance from watching, analyzing or acting (USE-2), each with the one command that fixes it, and whether its project runs with its tokens mounted. `--no-lab` skips the live checks; `--runtime-dir DIR` |
+| `check [<system>]` | Checks this computer's setup, or one system's. It prints no secret, and says how to fix each problem. With a system, it ends with what keeps its instance from watching, analyzing or acting (USE-2), each with the one command that fixes it, and whether its project runs with its tokens mounted. `--before-start` skips the system's live checks, for before it is started (`--no-lab` is its older name); `--runtime-dir DIR` |
 | `version` | Prints the version, the private folder, the runtime folder, the dependency lock's digest and what the installer checked (the wheel's digest and its signature, TRUST-2) |
 | `demo [attack\|stop]` | Try it with no Docker: runs a synthetic copy of the lab's sign-in app on loopback (127.0.0.1:8771, its web app on 8773), attaches to it with the manifest this build ships, and opens the dashboard. `attack` sends failed sign-ins from a test client; `stop` detaches it, stops the app and removes what the demo wrote |
 

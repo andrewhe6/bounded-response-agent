@@ -32,7 +32,7 @@
     bounded-agent follow SYSTEM [--no-ask]      one line per stage of its loop; asks when a request waits
     bounded-agent status                        one line per attached system (Q22b)
     bounded-agent dashboard [--port N]          the hub: every attached system on one page (Q22a)
-    bounded-agent check [SYSTEM] [--no-lab]     this computer's setup, printing no secret
+    bounded-agent check [SYSTEM] [--before-start]  this computer's setup, printing no secret
     bounded-agent serve [SYSTEM] [--port N]     the dashboard and its MCP endpoint, on loopback, in this terminal
     bounded-agent version                       the version and the folders
 
@@ -315,8 +315,8 @@ def parser() -> argparse.ArgumentParser:
 
     checking = commands.add_parser("check", help="check this computer's setup; prints no secret")
     checking.add_argument("system", nargs="?", help="an attached system (default: the single-system settings)")
-    checking.add_argument("--no-lab", action="store_true",
-                          help="skip the connected system's live checks, before it is started")
+    checking.add_argument("--before-start", "--no-lab", dest="no_lab", action="store_true",
+                          help="skip the system's live checks, before it is started (--no-lab is the older name)")
     folder_options(checking)
     serving = commands.add_parser("serve", help="run an instance in this terminal: its dashboard and MCP endpoint")
     serving.add_argument("system", nargs="?", help="an attached system (default: the single-system settings)")
