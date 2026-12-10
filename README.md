@@ -11,7 +11,9 @@ Never a firewall, account or host that a system doesn't declare.
 Real-system support is **experimental**: it is tested offline only, never on a copy of a real system or on a real
 system ([real systems](docs/guides/real-systems.md)).
 
-Every term is in the [glossary](docs/reference/glossary.md), and every doc in the [index](docs/README.md).
+To reproduce the warehouse demo from scratch, follow the [user guide](GUIDE.md); to maintain or extend Bounded
+Response, read the [software design](DESIGN.md). Every term is in the [glossary](docs/reference/glossary.md), and
+every doc in the [index](docs/README.md).
 
 ## Install
 

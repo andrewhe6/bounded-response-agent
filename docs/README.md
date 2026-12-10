@@ -7,6 +7,8 @@ Start with the [README](../README.md). Every word used here is in the
 
 | Doc | For |
 | --- | --- |
+| [User guide](../GUIDE.md) | Reproduce the warehouse demo from scratch: what to install, configure, run and expect, and what to do when it fails |
+| [Software design](../DESIGN.md) | For a developer: the architecture, one request traced through the code, the MCP tools, the design choices and the testing |
 | [Install](guides/install.md) | Install, upgrade and uninstall Bounded Response |
 | [Attach a system](guides/attach.md) | Connect a system, review it, and let Bounded Response act |
 | [Everyday use](guides/everyday.md) | Why an instance isn't acting, incident reports, flags marked expected, and trends |
