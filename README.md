@@ -8,8 +8,8 @@ Attach it to your own Docker lab, another team's lab, or an off-the-shelf app wi
 only with its owner's consent, recorded when you attach it: it then observes only for a week, needs your approval
 for each change its owner agreed to after a review, and acts on its own only for a kind its owner opted into.
 Never a firewall, account or host that a system doesn't declare.
-Real-system support is **experimental**: it is tested offline and on one drill on a copy, never on a real system
-([real systems](docs/guides/real-systems.md)).
+Real-system support is **experimental**: it is tested offline only, never on a copy of a real system or on a real
+system ([real systems](docs/guides/real-systems.md)).
 
 Every term is in the [glossary](docs/reference/glossary.md), and every doc in the [index](docs/README.md).
 

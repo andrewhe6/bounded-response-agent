@@ -4,8 +4,8 @@ How to let Bounded Response watch, and later act on, a system run for real: one 
 accounts or business. Every real system follows the same steps, and each kind of target adds its own. Until a
 target's live checks are recorded in a release's notes, treat its section as a drill on a copy, not a promise.
 
-> **Experimental**. Real-system support ships, tested offline and on one drill on a copy with synthetic data,
-> but never on a real system. `attach --real` and `bounded-agent consent` say so first. The helpers for Linux hosts
+> **Experimental**. Real-system support ships tested offline only: no drill on a copy with synthetic data has run,
+> and it has never run on a real system. `attach --real` and `bounded-agent consent` say so first. The helpers for Linux hosts
 > and Kubernetes, and the remote Docker host's steps, are untested: use them on a copy only, for a drill. Today a
 > real system means the owner's own Compose app on this computer, drilled on a copy first
 > ([AGENTS.md](../../AGENTS.md#safety-boundaries)).
