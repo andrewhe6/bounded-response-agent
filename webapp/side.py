@@ -6,7 +6,8 @@ model budget, every one within decision 0002's cap and all of them within the ho
 calls. Writes still go one at a time, under the writer lease and through the operations journal: an automatic action
 of one waits for nothing and passes the same automatic checks, which refuse it while another control runs, and never
 act on a target another running analysis proposes for (threat-model T58). A request it ends in joins the inbox, under
-Your turn, as any other. It never holds an approval up: an approval waits only for the primary analysis (FIX-10,
+Your turn, as any other, unless the page's request already waits for that action and target: then its flags join that
+one (`joins_the_page_request`). It never holds an approval up: an approval waits only for the primary analysis (FIX-10,
 SPEED-4's boundary). When it can't finish (the model can't be reached, the system changed), its flags go back to the
 watch, which analyzes them as before.
 """

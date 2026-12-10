@@ -395,8 +395,6 @@ This stops the dashboard, then the lab. `down --volumes` also deletes the lab's 
 - **An analysis needs an open dashboard** from a clone, unless `analyze_headless` is on.
 - **Caution lasts a day.** A control that was undone, rejected or rolled back waits for a person on the same target
   for 24 hours, across restarts.
-- **Two incidents may propose the same control.** Activity flagged while another analysis runs opens an incident of
-  its own, and both may propose the same block (seen with `stager`). Answer one; reject the other if it still waits.
 - **The warehouse offers six controls** through its own connector: restrict one flow, block one destination, disable
   one account, isolate the workstation, move order intake to the backup, and restart the order service as a repair.
   Narrower ones (quarantine one export, end one account's sessions) need the lab attached through its adapter

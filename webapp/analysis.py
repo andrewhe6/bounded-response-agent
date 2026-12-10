@@ -212,10 +212,11 @@ class Analysis(Stage):
                 self.step("response", words)
         self.no_retry(self.response_state)
         self.note_response_outcome()
-        # FIX-7: what it answers, for the flags that follow; nothing asked for a control that holds there now; and a
-        # request for the same action and target keeps its ID.
+        # FIX-7: what it answers, for the flags that follow; nothing asked for a control that holds there now, or, beside
+        # the page's analysis, for the request the page's already waits for; and a request for the same action and
+        # target keeps its ID.
         self.remember_answered()
-        if self.already_held():
+        if self.already_held() or self.joins_the_page_request():
             return
         self.keep_waiting_id()
         # Q11 (D34): one policy gate judges the request first; a denied one or a recommendation stops here.

@@ -335,7 +335,11 @@ for tests. The agents receive the same knowledge in their input from trusted cod
 | Attaching a system, pinning its manifest, map and policy | A draft never counts until a person reviews and pins it |
 
 Requests can be answered from the dashboard, the terminal (`bounded-agent approve`, `reject`) or the hub, through the
-same gate and record; they expire after 15 minutes or when the system changes under them.
+same gate and record; they expire after 15 minutes or when the system changes under them. A person answers one
+request for one control: a newer proposal of the same action and target replaces a waiting one (under its ID when
+the values are the same too), and an
+analysis beside the running one that comes to the request that one already waits for asks nothing more; its flags
+join that request (`webapp/inbox.py`).
 
 ### Incomplete results
 
@@ -392,8 +396,6 @@ after a restart and never sent twice ([execution](docs/parts/execution.md)).
   lighter option, which the code enforces.
 - **Reading aliases** instead of names (`aliases = true`) changed picks in live rows, so it stays off by default.
 - **One model, one gateway.** Nothing live ran on OpenAI's own API or a local server.
-- **Side-by-side incidents.** Activity flagged while another analysis runs opens its own incident, and both can
-  propose the same control (seen with `stager` in the traced run).
 - **Latency.** A model round takes 15–35 s with `gpt-6-luna`; a slow gateway delays every decision, and a round past
   90 s fails and is retried.
 - **Real systems** are tested offline only ([real systems](docs/guides/real-systems.md)); macOS is untested.

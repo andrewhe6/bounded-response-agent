@@ -42,7 +42,7 @@ from product.detection.rules import lookup
 from product.timeutil import timestamp
 from webapp import deps, permanence
 from webapp.review import RENEWING, clean_reason
-from webapp.state import Stage
+from webapp.state import SLOT, Stage
 
 MAX_WAITING = 5
 MAX_JOINED = 64  # FIX-13: the flags kept that joined one request
@@ -185,9 +185,13 @@ class Inbox(Stage):
         units = sorted({unit for item in items for unit in self.named_units(item)})
         rules = sorted({str(item["rule"]) for item in items if item.get("rule")})
         shown = ", ".join(units[:8]) + (f" and {len(units) - 8} more" if len(units) > 8 else "")
+        beside = sum(1 for item in items if item.get("beside"))  # analyzed beside the page's, to this same request
+        how = ("they started no analysis" if not beside else
+               "they were analyzed beside it and came to this same request" if beside == len(items) else
+               f"{beside} of them were analyzed beside it and came to this same request; the rest started no analysis")
         return {"count": len(items), "units": units[:24], "rules": rules,
                 "line": f"{len(items)} flagged event(s) joined it since, by {', '.join(rules) or 'the same rules'}"
-                        + (f", on {shown}" if shown else "") + ": they started no analysis. If you reject it, or it "
+                        + (f", on {shown}" if shown else "") + f": {how}. If you reject it, or it "
                         "expires, they are analyzed again together."}
 
     def reraise_joined(self, proposal: dict[str, Any], state: str, reason: str | None = None) -> None:
@@ -251,6 +255,41 @@ class Inbox(Stage):
         self.inbox.remove(same)
         self.watch.note("agent", f"{proposal['action']} -> {proposal['target']} still waits as {proposal['action_id']}, "
                                  "now on newer evidence")
+
+    def joins_the_page_request(self) -> bool:
+        """An analysis beside the page's whose proposal is the action and target the page's own request already waits
+        for asks nothing more (found live: the same activity, flagged by its counters and then by rules, made two
+        requests to block one destination). Its flags join that request, as flags that need no analysis do (FIX-7), so
+        they are analyzed again together if it is rejected or expires (D75); its incident says so, and closes. The
+        inbox needs no such check: a request there keeps its ID (`keep_waiting_id`) or is replaced (`park_waiting`).
+        True when it joined."""
+        slot, proposal = self.slot(), self.response_state.get("proposal")
+        if (not slot.side or self.response_state["status"] != "completed" or not proposal
+                or option_kinds.changes_nothing(proposal["action"], self.connector.catalog) or not proposal.get("target")):
+            return False
+        token = SLOT.set(None)  # the page's own analysis
+        try:
+            waiting = self.response_state.get("proposal") if self.waiting_now() else None
+        finally:
+            SLOT.reset(token)
+        key = (proposal["action"], proposal["target"])
+        if waiting is None or (waiting["action"], waiting["target"]) != key:
+            return False
+        kept = self.joined.setdefault(key, [])
+        kept.extend({**{name: item[name] for name in ("id", "event", "anomaly", "rule", "techniques", "at") if name in item},
+                     "beside": True} for item in slot.flags)
+        del kept[:-MAX_JOINED]
+        seen = self.covered.setdefault(key, {"rules": set(), "techniques": set(), "units": set()})
+        seen["rules"].update(str(item["rule"]) for item in slot.flags if item.get("rule"))
+        seen["techniques"].update(str(tag) for item in slot.flags for tag in item.get("techniques") or ())
+        words = (f"{proposal['action']} -> {proposal['target']} already waits for your approval as "
+                 f"{waiting.get('action_id') or waiting['proposal_id']}: this analysis asks nothing more, and its "
+                 f"{len(slot.flags)} flagged event(s) join that request")
+        self.watch.note("agent", words)
+        self.incident("joined", words, refs={"proposals": [proposal["proposal_id"]]})
+        self.proposal_evidence = None
+        self.clear_response(f"Joined the request that already waits: {proposal['action']} -> {proposal['target']}.")
+        return True
 
     def expire_with_incident(self, incident: dict[str, Any]) -> int:
         """FIX-9: when an incident closes, the requests it made that still wait expire with it, in the inbox and on

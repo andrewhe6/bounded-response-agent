@@ -207,6 +207,43 @@ def test_an_analysis_beside_never_holds_up_an_approval(s, monkeypatch):
     s.browser.portal.call(lambda: started[0].task)
 
 
+def test_an_analysis_beside_that_comes_to_the_waiting_request_joins_it(s, monkeypatch):
+    """Found live (stager): the same activity, flagged by its counters and then by rules, was analyzed beside the page's
+    analysis, and both asked to block the same destination: two requests for one control. The one beside asks nothing
+    more; its flags join the page's request, and are analyzed again if it is rejected."""
+    side_gate = threading.Event()
+    gate, started = hold_the_primary(s, monkeypatch, side_gate=side_gate), started_beside(s)
+    dashboard, watch = s.app.state.dashboard, s.app.state.watch
+    primary = primary_running(s)
+    s.system.failures(OTHER, 6, user="carol")
+    scan(s)
+    scan(s)
+    assert len(started) == 1
+    s.choice.update(action="disable_account", target="dana")  # what both analyses come to
+    finish(s, gate, primary)
+    waits = s.browser.get("/api/response").json()["proposal"]
+    assert (waits["action"], waits["target"]) == ("disable_account", "dana")
+    side_gate.set()
+    s.browser.portal.call(lambda: started[0].task)
+    assert s.browser.get("/api/inbox").json()["waiting"] == []  # no second request
+    still = s.browser.get("/api/response").json()
+    assert still["proposal"]["proposal_id"] == waits["proposal_id"]  # the page's request, untouched
+    assert "analyzed beside it and came to this same request" in still["joined"]["line"]
+    flagged = {item["id"] for item in started[0].flags}
+    assert flagged <= {item["id"] for item in dashboard.joined[("disable_account", "dana")]}
+    side_incident = started[0].analysis_incident
+    timeline = s.browser.get(f"/api/incidents/{side_incident}").json()["timeline"]
+    assert any(item["kind"] == "joined" and "already waits for your approval" in item["text"] for item in timeline)
+    tick(s.browser, s.app)  # nothing of it waits: it closes
+    assert s.browser.get(f"/api/incidents/{side_incident}").json()["status"] == "closed"
+
+    s.app.state.analysis_budget = None  # no model call left for a re-think
+    exact = {key: waits[key] for key in ("proposal_id", "action", "target")}
+    reply = s.browser.post("/api/response/review", json={**exact, "choice": "reject", "reason": "dana is on call"})
+    assert reply.status_code == 200, reply.text
+    assert flagged <= {item["id"] for item in watch.pending if item.get("reraised")}  # analyzed again, together
+
+
 class Running:
     def done(self):
         return False
