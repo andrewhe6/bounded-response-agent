@@ -57,7 +57,7 @@ flowchart LR
 
 One sitting. For a system that says how it attaches, four answers, and Enter takes the default of each:
 
-1. **Which model?** OpenAI with `gpt-4.1-nano`; another OpenAI-compatible gateway, or a local server that keeps the
+1. **Which model?** OpenAI with `gpt-6-luna`; another OpenAI-compatible gateway, or a local server that keeps the
    evidence on this computer; or none for now (it watches and flags, but analyzes nothing).
    [Choosing a model](docs/guides/install.md#choosing-a-model) says what each choice sends where.
 2. **The key**, pasted and never shown, or a yes to the `OPENAI_API_KEY` your shell has. A local server needs none

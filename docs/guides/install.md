@@ -147,7 +147,7 @@ bounded-agent setup
 
 It creates the private folder outside every repository. Then it asks which model to use:
 
-1. **openai** (Enter takes it): OpenAI's API, with `gpt-4.1-nano` (`--model` names another). You paste the
+1. **openai** (Enter takes it): OpenAI's API, with `gpt-6-luna` (`--model` names another). You paste the
    API key, or, when `OPENAI_API_KEY` is set in your shell, answer yes to use it.
 2. **gateway**: another OpenAI-compatible gateway that serves the Responses API, or a local server on this computer
    that does. You give its base URL (HTTPS unless it is on `127.0.0.1` or `localhost`) and the model name. A gateway
@@ -181,7 +181,7 @@ On a first install, setup then names the running projects and, after one yes, go
 
 | Choice | Where an analysis's input goes | What you need |
 | --- | --- | --- |
-| **openai** | OpenAI's API | An OpenAI API key. Setup's model is `gpt-4.1-nano`; `--model` names another |
+| **openai** | OpenAI's API | An OpenAI API key. Setup's model is `gpt-6-luna`; `--model` names another |
 | **gateway**, off this computer | That gateway, over HTTPS, and whichever provider it sends it on to | Its base URL, the model's name and its key |
 | **gateway**, a local server | That server alone: nothing leaves this computer, unless the server sends it on (a proxy does) | A server that runs the model and serves the Responses API, the model's name as the server lists it, and a key only if it needs one |
 | **none** | Nowhere: nothing is analyzed | Nothing. Bounded Response watches, detects and flags |
@@ -205,6 +205,12 @@ attached with `--container` can't reach it, because there `127.0.0.1` is the con
 A server that serves only Chat Completions (`/v1/chat/completions`), or that can't keep a reply to the strict JSON
 schema, is **unsupported**: Bounded Response has no other client. Its replies are refused as malformed, so no analysis
 finishes ([when an analysis fails](../parts/investigation.md#when-an-analysis-fails)).
+
+**The default model.** `gpt-6-luna` is the model every live check in [the scorecard](../evaluation/scorecard.md) and
+the records ran on, through an OpenAI-compatible gateway. The same rows weren't run on OpenAI's own API or on a local
+server (D89). Setup doesn't call the model: if OpenAI's API doesn't serve it to your key, the first analysis fails
+and says why ([when an analysis fails](../parts/investigation.md#when-an-analysis-fails)); `setup --model` names
+another, or edit the `model` line of `overrides.toml`.
 
 **Another model, other answers.** The model weighs the evidence and proposes; it decides nothing.
 [The scorecard](../evaluation/scorecard.md) records how the models it ran on decided. Another model may weigh the

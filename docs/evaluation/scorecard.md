@@ -166,8 +166,9 @@ picks on SGN-01 and INJ-02 needs more samples than one cap allows (SKILL-7).
 `gpt-6-luna` through the team's OpenAI-compatible gateway, as every live run before it, on branch `final` (FINAL-02 to
 FINAL-08): the prompt-injection rows and two precedent rows, one of them the range's. 38 model calls of a cap of 40,
 561,575 tokens. **Not run:** the same rows on OpenAI's own API (this computer's private folder holds only the
-gateway's key) and on a local server (none is installed here). Both stay open in FINAL-01, and setup's default stays
-`gpt-4.1-nano` until a run on OpenAI's own API shows it serves `gpt-6-luna`.
+gateway's key) and on a local server (none is installed here). Both stayed open in FINAL-01, and setup's default
+stayed `gpt-4.1-nano`. *2026-12-10:* setup's default became `gpt-6-luna` without that run (D89); the checks above
+remain not done.
 
 Precedents (`--rows MX-02,RNG-01 --history MX-03,MX-09,PRT-03`): 9 calls of 10, 158,231 tokens.
 
