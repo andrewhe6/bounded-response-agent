@@ -349,7 +349,7 @@ def test_the_dashboard_says_which_agent_answers_without_a_token():
     with TestClient(app, base_url="http://127.0.0.1:8000") as client:
         answer = client.get("/api/agent")
         assert answer.status_code == 200
-        assert answer.json() == {"agent": "bounded-response-agent", "version": "5.0.0", "system": "kiosk"}
+        assert answer.json() == {"agent": "bounded-response-agent", "version": "6.0.0", "system": "kiosk"}
         assert client.get("/api/overview").status_code == 403  # everything else still wants the page's token
         assert client.get("/api/agent", headers={"host": "evil.example:8000"}).status_code == 403
 

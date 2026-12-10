@@ -68,7 +68,7 @@ One sitting. For a system that says how it attaches, four answers, and Enter tak
    five-minute automatic limit, each with its default. Until you say yes it only watches, and refuses every
    control. After your yes it restarts your project once with its tokens, when you confirm.
 
-**Success looks like** `bounded-response-agent 5.0.0`, `5 check(s) passed.`, `Setup OK.`, and at the end
+**Success looks like** `bounded-response-agent 6.0.0`, `5 check(s) passed.`, `Setup OK.`, and at the end
 `Pinned <system> in the local lock` and the dashboard's link.
 
 ### The first run, as it appears

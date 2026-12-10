@@ -66,7 +66,7 @@ password_file = "secrets/smtp-password.txt"
 `POST` with `Content-Type: application/json`:
 
 ```json
-{"source": "bounded-response", "version": "5.0.0", "system": "signin",
+{"source": "bounded-response", "version": "6.0.0", "system": "signin",
  "sent_at": "2026-12-07T21:40:02+00:00", "link": "http://127.0.0.1:8001/",
  "notifications": [{"kind": "request_waiting", "title": "A request waits for a person",
                     "words": "Disable an account waits for a person's approval (OP-3F2A9C1B04D7).",

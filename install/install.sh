@@ -9,7 +9,7 @@
 #
 # Or with a wheel you were given (BRA_WHEEL names one too, a file or a URL):
 #
-#   sh install.sh ./bounded_response_agent-5.0.0-py3-none-any.whl
+#   sh install.sh ./bounded_response_agent-6.0.0-py3-none-any.whl
 #
 # A wheel it downloads from the release is checked before anything is installed (TRUST-2, D77): the release's
 # SHA256SUMS must carry Person A's signature by the key pinned below, and the wheel the digest it names; any
@@ -28,7 +28,7 @@
 
 set -eu
 
-VERSION="5.0.0"
+VERSION="6.0.0"
 UV_VERSION="0.13.7"
 REPOSITORY="https://github.com/andrewhe6/bounded-response-agent"
 RELEASE="${BRA_RELEASE:-$REPOSITORY/releases/download/v$VERSION}"

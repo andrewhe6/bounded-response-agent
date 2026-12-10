@@ -113,5 +113,6 @@ each old task ID went.
   [REAL: the safeguards for real systems](releases/REAL-safeguards.md),
   [REAL: real systems, target by target](releases/REAL-targets.md),
   [OPT: more options](releases/OPT-options.md),
-  [FINAL: the checks of a finished product](releases/FINAL-checks.md)
+  [FINAL: the checks of a finished product](releases/FINAL-checks.md),
+  [v6.0.0: the release before going public](releases/FINAL-v6.md)
 - [The scorecard](evaluation/scorecard.md): decisions with and without precedents, and prompt injection

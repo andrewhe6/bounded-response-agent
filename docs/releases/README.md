@@ -60,13 +60,16 @@ D77–D82) are in [its last checklist][rev16-last], which revision 17 replaced (
 | `v3.0.0` | Would have been section O's, after its live checks | Never tagged (D57) |
 | `v4.0.0` | Would have been section X's merge, `a1bfabd` | Never tagged (D57). The version in the code is still `4.0.0` |
 | `v5.0.0` | `main`, with sections N to H | Tagged and released by task SHIP-4: [SHIP-v5.md](SHIP-v5.md) |
+| `v6.0.0` | `main`, with every area since `v5.0.0` (D90) | Prepared; its tag and release are the maintainer's steps: [FINAL-v6.md](FINAL-v6.md) |
 
 Nothing is published to a registry (D24). The lab's releases are listed in its repository, one changelog per app.
 
 ## Where the old task IDs went
 
 Revision 17 (D83) kept only what a publishable product needs and nothing that runs for more than a day, and named
-the open work FINAL-01 to FINAL-15, in priority order. [Revision 16's last checklist][rev16-last] has the old tasks as
+the open work FINAL-01 to FINAL-15, in priority order. When the repositories went public (D87), the FINAL tasks not
+done were dropped: FINAL-01's runs on OpenAI's own API and on a local server, FINAL-10, FINAL-12, FINAL-13 and
+FINAL-15 ([what `v6.0.0` didn't check](FINAL-v6.md#not-checked)). [Revision 16's last checklist][rev16-last] has the old tasks as
 they were written.
 
 | Old ID | New ID |

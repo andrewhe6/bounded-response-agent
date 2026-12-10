@@ -53,7 +53,7 @@ def wheel(tmp_path_factory) -> Path:
 
 def test_the_wheel_carries_everything_the_agent_reads_at_run_time(wheel):
     names = set(zipfile.ZipFile(wheel).namelist())
-    assert wheel.name == "bounded_response_agent-5.0.0-py3-none-any.whl"
+    assert wheel.name == "bounded_response_agent-6.0.0-py3-none-any.whl"
     expected = set()
     for name in PACKAGES + DATA:
         expected |= tree_files(REPO / name)

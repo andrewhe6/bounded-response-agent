@@ -54,7 +54,7 @@ key_file = "secrets/splunk-hec.token"
 Every destination takes the same lines, one record each:
 
 ```json
-{"source": "bounded-response", "version": "5.0.0", "system": "signin", "stream": "9c1e4b07", "seq": 42,
+{"source": "bounded-response", "version": "6.0.0", "system": "signin", "stream": "9c1e4b07", "seq": 42,
  "type": "audit", "at": "2026-12-07T21:39:31+00:00", "redacted": false, "repeat": false,
  "record": {"audit_id": "AUD-3F2A9C1B04D7", "created_at": "2026-12-07T21:39:31+00:00",
             "event_type": "response_proposed", "subject_id": "DEC-6B0E2D", "details": "..."},
