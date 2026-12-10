@@ -244,5 +244,5 @@ The [demos](docs/guides/demo.md) use the
 [bounded-response-docker](https://github.com/andrewhe6/bounded-response-docker) labs: a sign-in app, a
 warehouse and a document portal. The offline tests run from a clone with
 `.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider`: no model, no Docker, no private settings.
-[AGENTS.md](AGENTS.md) holds the rules for agents and reviewers, and [the records](docs/releases/README.md) say what
-is built and what was checked.
+[AGENTS.md](AGENTS.md) holds the rules for agents and reviewers, [the records](docs/releases/README.md) say what is
+built and what was checked, and [SECURITY.md](SECURITY.md) says how to report a vulnerability privately.
