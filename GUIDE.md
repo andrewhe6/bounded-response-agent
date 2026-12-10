@@ -397,9 +397,6 @@ This stops the dashboard, then the lab. `down --volumes` also deletes the lab's 
   for 24 hours, across restarts.
 - **Two incidents may propose the same control.** Activity flagged while another analysis runs opens an incident of
   its own, and both may propose the same block (seen with `stager`). Answer one; reject the other if it still waits.
-- **The incident report's "Still in effect" names the undo's action** (for example `allow_network_flow`) where it
-  should name the control in effect (`restrict_network_flow`). The control, its target and its undo command are
-  right.
 - **The warehouse offers six controls** through its own connector: restrict one flow, block one destination, disable
   one account, isolate the workstation, move order intake to the backup, and restart the order service as a repair.
   Narrower ones (quarantine one export, end one account's sessions) need the lab attached through its adapter

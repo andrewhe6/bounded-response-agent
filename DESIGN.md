@@ -394,8 +394,6 @@ after a restart and never sent twice ([execution](docs/parts/execution.md)).
 - **One model, one gateway.** Nothing live ran on OpenAI's own API or a local server.
 - **Side-by-side incidents.** Activity flagged while another analysis runs opens its own incident, and both can
   propose the same control (seen with `stager` in the traced run).
-- **The incident report's "Still in effect"** names the undo's action where it should name the control in effect;
-  found in the traced run, not yet fixed.
 - **Latency.** A model round takes 15–35 s with `gpt-6-luna`; a slow gateway delays every decision, and a round past
   90 s fails and is retried.
 - **Real systems** are tested offline only ([real systems](docs/guides/real-systems.md)); macOS is untested.

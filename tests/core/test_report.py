@@ -53,9 +53,14 @@ def built(**options):
     return report.build(INCIDENT, [DECISION], system="signin", now=NOW, reports=[FINDING], reviewed_map=MAP, **options)
 
 
+# The undo the connector offers for DECISION's block, as `restore_candidates` lists it: its action is the undo's.
+UNDO = {"key": "evt-000110", "kind": "rollback", "origin": "agent", "proposal_id": "DEC-000000000001",
+        "action": "unblock_client", "target": "198.51.100.20", "reverses": "block_client",
+        "ends_at": "2026-12-04T11:15:30+00:00"}
+
+
 def test_the_report_holds_every_part_the_task_names():
-    found = built(candidates=[{"key": "evt-000110", "kind": "undo", "proposal_id": "DEC-000000000001",
-                               "action": "block_client", "target": "198.51.100.20", "ends_at": "2026-12-04T11:15:30+00:00"}])
+    found = built(candidates=[UNDO])
     assert found["flagged"] == {"events": ["evt-000101", "evt-000102"], "rules": ["S2"], "flags": {"S2": 6},
                                 "anomalies": [], "techniques": ["T1110"]}
     assert [item["label"] for item in found["functions"]["functions"]] == ["Staff sign-in"]
@@ -69,7 +74,7 @@ def test_the_report_holds_every_part_the_task_names():
     assert decided["outcome"]["status"] == "verified" and decided["follow_up"]["finding"] == "contained"
     assert found["executed"][0]["text"] == "block_client verified"
     (effect,) = found["in_effect"]
-    assert effect["undo"] == "bounded-agent undo signin evt-000110"
+    assert effect["action"] == "block_client" and effect["undo"] == "bounded-agent undo signin evt-000110"
     assert any("no longer kept" in line for line in found["limitations"])  # REP-GONE
 
 
@@ -95,3 +100,14 @@ def test_the_markdown_reads_as_the_record_does():
     assert "Answer: approved by a person from the terminal" in text
     assert "| block_client | 198.51.100.20 | 2 | hold | yes | yes |" in text
     assert json.loads(report.as_json(built()))["report_version"] == report.REPORT_VERSION
+
+
+def test_still_in_effect_names_the_control_never_its_undo():
+    """Found live: the undo's action (allow_network_flow) was listed as what holds, not the restriction."""
+    text = report.markdown(built(candidates=[UNDO]))
+    held = text.split("## Still in effect")[1].split("## Timeline")[0]
+    assert "- block_client on `198.51.100.20`" in held and "unblock_client" not in held
+    assert "undo: `bounded-agent undo signin evt-000110`" in held
+    # A candidate that doesn't say what it reverses still lists the decision's own control.
+    unnamed = {key: value for key, value in UNDO.items() if key != "reverses"}
+    assert [entry["action"] for entry in built(candidates=[unnamed])["in_effect"]] == ["block_client"]

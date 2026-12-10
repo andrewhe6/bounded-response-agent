@@ -115,11 +115,14 @@ def in_effect(decisions: Sequence[Mapping[str, Any]], candidates: Iterable[Mappi
               now: datetime) -> list[dict[str, Any]]:
     """The incident's controls still in effect: each one the system can still undo, and each verified one whose time
     hasn't run out, with the command that undoes it."""
-    mine = {item.get("decision_id") for item in decisions}
+    mine = {item.get("decision_id"): item for item in decisions}
     found: list[dict[str, Any]] = []
     for item in candidates:
         if item.get("proposal_id") in mine and item.get("kind") != "repair":
-            found.append({"action": clean(item.get("action"), 40), "target": clean(item.get("target")),
+            # A candidate is the undo of a control: its `action` is the undo's own (an unblock), and `reverses`
+            # the control in effect (the block), which is what this lists.
+            held = item.get("reverses") or mine[item["proposal_id"]].get("action")
+            found.append({"action": clean(held, 40), "target": clean(item.get("target")),
                           "ends_at": clean(item.get("ends_at"), 40), "decision_id": clean(item.get("proposal_id"), 60),
                           "undo": f"bounded-agent undo {system} {item.get('key')}" if item.get("key") else None})
     listed = {entry["decision_id"] for entry in found}
