@@ -32,6 +32,8 @@ and what waits for you, the records (*History*, *Evidence*, *Audit*) and the set
 | `consent` | Synthetic or real, its owner's consent, and each step a real system earns (REAL-1) | Terminal only: shown with why (Controls: *What keeps it from acting* names the next step) | Terminal only | none: the owner's consent is a person's statement, signed with the private folder's key at the terminal, as a review pins |
 | `operator` | The operators who sign in, and their roles (TRUST-1) | Terminal only: shown with why | Terminal only | none: a password is set only at a terminal; the pages sign in and out (`POST /api/sign-in`, `/api/sign-out`) |
 | `dashboard` | The hub | | The hub itself | |
+| `notify test <system>` | Sends a fixed test email through private SMTP settings | | A system's view: *Send test email* (admin) | hub `POST /api/notify/test` |
+| `notify status <system>` | Shows recent delivery outcomes and problems | | A system's view: *Email delivery status* | hub `POST /api/notify/status` |
 | `history` | Its decisions, one, or an export (`--export`, `--captures`) | History, with *Download the decisions*; a decision's record in its incident's drawer | | `GET /api/history`, `/api/history/export` |
 | `history --reseal` | A new chain, once you looked at what changed | Terminal only: shown with why | | none |
 | `requests` | What waits, what expired; `--dismiss`; `--details` | System panel: *Needs your decision*, *Dismiss*, *Dismiss all*, a request's *Details* | A system's view: *Waiting for you* | `GET /api/inbox`, `POST /api/inbox/dismiss`, `GET /api/response` |

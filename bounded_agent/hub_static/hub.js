@@ -176,6 +176,8 @@ function lifecycle(row, running) {
     h('button', { type: 'button', class: 'ghost', onclick: () => post('/api/autostart', { system: name, on: !row.autostart }) },
       row.autostart ? 'Don\u2019t start at log-in' : 'Start at log-in'),
     h('button', { type: 'button', class: 'ghost', onclick: () => check(name) }, 'Check'),
+    h('button', { type: 'button', class: 'ghost', onclick: () => post('/api/notify/test', { system: name }) }, 'Send test email'),
+    h('button', { type: 'button', class: 'ghost', onclick: () => post('/api/notify/status', { system: name }) }, 'Email delivery status'),
     keptNode(`check-${name}`, () => h('pre', { class: 'check', hidden: '' })));
 }
 

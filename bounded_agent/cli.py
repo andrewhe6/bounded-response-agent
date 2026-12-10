@@ -143,6 +143,12 @@ def parser() -> argparse.ArgumentParser:
     folder_options(trying, runtime=False)
 
     commands.add_parser("list", help="the attached systems, their instances and their pin state")
+    notifying = commands.add_parser("notify", help="send a fixed test email using private SMTP settings")
+    notifying.add_argument("action", choices=["test", "status", "report"])
+    notifying.add_argument("system")
+    notifying.add_argument("cadence", nargs="?", choices=["daily", "weekly", "monthly"])
+    notifying.add_argument("--current", action="store_true", help="daily report for the current UTC day so far")
+    folder_options(notifying, runtime=False)
     for verb, text in (("start", "start a system's instance in the background"), ("stop", "stop a system's instance"),
                        ("identities", "make a system's tokens and the override that mounts them"),
                        ("review", "let a system's instance act: review its draft, pin it in the local lock, make its "
@@ -372,6 +378,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     folders(args)
     command = args.command
+    if command == "notify":
+        from bounded_agent import notify
+        if args.action == "report":
+            return notify.report(args.system, args.cadence, current=args.current)
+        if args.cadence is not None or args.current:
+            print("A cadence is only valid with notify report.")
+            return 1
+        return notify.test(args.system) if args.action == "test" else notify.status(args.system)
     if command == "setup":
         from bounded_agent import firstrun
         return firstrun.main(base_url=args.base_url, model=args.model, key_file=args.key_file,
