@@ -1,0 +1,15 @@
+# Copy to the private folder's systems/<system>/notifications.toml, outside every repository.
+# Enable only after replacing the example server and mailboxes.
+[smtp]
+enabled = false
+host = "smtp.example.com"
+security = "starttls" # mandatory STARTTLS; use "tls" for TLS from connection start
+port = 587           # usually 465 with security = "tls"
+sender = "bounded-response@example.com"
+recipients = ["operator@example.com"]
+username = "bounded-response@example.com"
+# Password: systems/<system>/secrets/smtp_password.txt in the private folder, one line.
+# Omit username (or set it to "") only for a TLS relay that needs no authentication.
+timeout_seconds = 10
+decisions = false    # email when a request needs the operator's decision
+reports = []         # enable any of ["daily", "weekly", "monthly"]; completed UTC calendar periods

@@ -76,6 +76,8 @@ names every route.
 | `POST /api/detach` | Detach one system, with the page's answers to detach's two questions |
 | `POST /api/demo` | Start or stop the built-in demo |
 | `POST /api/check` | The system check, read-only: its lines as the terminal prints them |
+| `POST /api/notify/test` | Admin only: fixed SMTP test for the attached `system`; no other input fields, credentials or recipients accepted |
+| `POST /api/notify/status` | Viewer: recent email delivery status for the attached `system`, read from its store |
 | `POST /api/attach` | `attach`, with the page's answers; it returns what attach said and the next question it needs (DASH-7) |
 | `POST /api/review` | `review <system>`, with the page's answers: its five parts, and with `act` the one confirmation that pins it |
 

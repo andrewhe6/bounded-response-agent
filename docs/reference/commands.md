@@ -17,6 +17,11 @@ Every command but `list` and `version` takes `--config-dir DIR` (the private fol
 
 ## Attach a system
 
+`notify test <system>` sends one fixed test email using the system's private SMTP settings. It reads no incident
+evidence and approves nothing. Exit code 0 means SMTP accepted it for every recipient; other outcomes return 1.
+`notify status <system>` shows the newest delivery outcomes, attempts and processing problems.
+See [SMTP settings](settings.md#smtp-test-emails) to enable decision emails and calendar reports.
+
 | Command | What it does |
 | --- | --- |
 | `attach [<location>]` | Attaches a system: a Compose project, its folder, a loopback contract URL, or an attached system to go on with. With no location, every labeled project. Before it starts or changes anything it asks whether the system's data is synthetic or real, and for a real one who owns it and whether they agree (REAL-1a, D78): a system attached with the manifest this build ships is synthetic unless you say otherwise; any other has no default, so `--yes` stops there. Options: `--yes`, `--synthetic` or `--real` (the answer to that question), `--name NAME`, `--port N`, `--container`, `--answers FILE` |
@@ -111,3 +116,11 @@ matrix row's decision with and without precedents, with fake models or, capped, 
 
 [Settings](settings.md) · [Install](../guides/install.md) · [Attach](../guides/attach.md) ·
 [Answering requests](../parts/answering-requests.md)
+
+Manual report test: `bounded-agent notify report <system> daily|weekly|monthly` sends one email labeled TEST
+for the most recently completed UTC period, using the scheduled report format. It reads activity without
+changing the store or schedule, sends once without automatic retry, and is not listed in delivery status.
+SMTP must be enabled; the selected cadence need not be enabled in the automatic schedule.
+
+Use `bounded-agent notify report <system> daily --current` to email the current UTC day so far.
+The TEST email states its snapshot time and that the period is incomplete. `--current` applies only to daily reports.

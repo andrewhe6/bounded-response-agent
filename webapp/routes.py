@@ -115,9 +115,32 @@ class Dashboard(Answers, SideBySide, Contain, Analysis, Review, Execution, Resto
         self.init_forward()  # FINAL-06
         self.static = static_files()
         self.signin = SignIn(port, "X-Dashboard-Token")
+        from product import paths
+        from product.email_worker import EmailWorker
+        email_system = paths.system()
+        self.email_worker = (EmailWorker(self.store, email_system, port, self.email_waiting, self.lease.hold)
+                             if email_system else None)
         # Test seams for Investigation alone and Response alone; no route reaches them.
         app.state.investigation_only = self.investigation_only
         app.state.response_only = self.response_only
+
+    def email_waiting(self) -> list[dict[str, Any]]:
+        """Only requests that the operator can currently answer, across cards and the inbox."""
+        from product import autonomy
+        if self.autonomy_mode == autonomy.OBSERVE or self.paused:
+            return []
+        self.check_authority()
+        self.expire_inbox()
+        states = [self.response_state, *(slot.response_state for slot in self.side_slots.values())]
+        proposals = [state["proposal"] for state in states if state.get("status") == "completed"
+                     and state.get("proposal") and state["proposal"].get("approval_required")
+                     and state.get("operator_choice") is None]
+        proposals.extend(entry["proposal"] for entry in self.inbox)
+        if self.rollback_state.get("status") == "proposed" and self.rollback_state.get("proposal"):
+            proposals.append(self.rollback_state["proposal"])
+        answering = {item["id"] for item in self.answering_view()}
+        return [proposal for proposal in proposals if proposal.get("action_id") not in answering
+                and not self.deciding_for(proposal)]
 
     def routes(self) -> list[Route]:
         table = [Route("/", self.home),
@@ -332,9 +355,14 @@ def create_app(*, port: int = 8000, watch_loop: bool = True, connector: Any = No
         """The MCP session manager's lifespan, plus N7's: reconcile at startup, release the lease at the end."""
         async with original(scope_app) as state:
             await dashboard.startup()
+            if dashboard.email_worker is not None:
+                import asyncio
+                dashboard.email_worker.task = asyncio.create_task(dashboard.email_worker.run())
             try:
                 yield state
             finally:
+                if dashboard.email_worker is not None:
+                    await dashboard.email_worker.stop()
                 dashboard.shutdown()
     app.router.lifespan_context = lifespan
     return app

@@ -101,3 +101,4 @@ def test_the_hub_checks_each_role_and_names_the_operator_to_the_instance(page):
     assert headers["X-Bounded-Source"] == "hub" and headers["X-Bounded-Operator"] == "bo"
     assert client.post("/api/mode", json={"system": "beta", "mode": "observe_only"}).status_code == 403
     assert client.post("/api/lifecycle", json={"system": "beta", "act": "stop"}).status_code == 403
+    assert client.post("/api/notify/test", json={"system": "beta"}).status_code == 403
