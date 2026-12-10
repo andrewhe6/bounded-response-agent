@@ -1,7 +1,7 @@
 # 0010: What a joined flag owes the person
 
 **Status: accepted, 2026-12-04 (decision D75), by Person A (D56)**, before task FIX-13 was built. FIX-13 in
-[CHECKLIST.md](../../CHECKLIST.md) asked for this decision first: found live in the FIX checks
+[CHECKLIST.md](https://github.com/andrewhe6/bounded-response-agent/blob/b35d2a705d98d3aac5260431ddcf1127fb929958/CHECKLIST.md) asked for this decision first: found live in the FIX checks
 ([record](../releases/FIX-checks.md#what-the-checks-found)), the sign-in app's S2 flagged carol's sign-ins from one
 address after another while `block_client -> 198.51.100.20` waited for approval; each flag named carol and a new
 address, not the request's target, so each started an analysis that proposed the same block again, about three

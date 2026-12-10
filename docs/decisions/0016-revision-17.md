@@ -2,7 +2,7 @@
 
 **Status: accepted, 2026-12-07 (decisions D83–D86).** Person A decided alone (D56), after answering questions about
 what a finished Bounded Response needs: who it is for, which open tasks are essential, which model and notification
-choices a team gets, how real systems are offered, and what the next release is. [CHECKLIST.md](../../CHECKLIST.md)
+choices a team gets, how real systems are offered, and what the next release is. [CHECKLIST.md](https://github.com/andrewhe6/bounded-response-agent/blob/b35d2a705d98d3aac5260431ddcf1127fb929958/CHECKLIST.md)
 is the plan that follows. None of these decisions changes a safety boundary in
 [AGENTS.md](../../AGENTS.md#safety-boundaries): each holds as written.
 

@@ -3,7 +3,7 @@
 **Status: accepted, 2026-12-02 (decisions D68–D71).** Person A decided alone (D56), after answering questions about
 how to clean up the checklist and what to add to it: faster detection, investigation and response, and a dashboard
 that shows what the agents are doing, asks for a decision only once there is one to make, and does what the
-terminal does. [CHECKLIST.md](../../CHECKLIST.md) is the plan that follows. None of these decisions changes a
+terminal does. [CHECKLIST.md](https://github.com/andrewhe6/bounded-response-agent/blob/b35d2a705d98d3aac5260431ddcf1127fb929958/CHECKLIST.md) is the plan that follows. None of these decisions changes a
 safety boundary in [AGENTS.md](../../AGENTS.md#safety-boundaries); the proposal at the end would, and is not in
 force.
 

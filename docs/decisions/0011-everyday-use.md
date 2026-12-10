@@ -1,7 +1,7 @@
 # 0011: Recipes and expected flags
 
 **Status: accepted, 2026-12-04 (decision D76), by Person A (D56)**, before the USE area was built. Tasks USE-4
-(recipes for well-known apps) and USE-5 (quiet what is known to be normal) in [CHECKLIST.md](../../CHECKLIST.md) each
+(recipes for well-known apps) and USE-5 (quiet what is known to be normal) in [CHECKLIST.md](https://github.com/andrewhe6/bounded-response-agent/blob/b35d2a705d98d3aac5260431ddcf1127fb929958/CHECKLIST.md) each
 add something a person's review used to be the only source of: a recipe tells attach how a service attaches, which
 only a Compose label (D38, D67) or the person's answers did, and a flag marked expected is a new record of an
 operator's judgment beside the decision history (D49). This decision says what each may change, so that neither

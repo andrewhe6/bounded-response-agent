@@ -2,7 +2,7 @@
 
 > **Untested on a real system.** Merged on the offline suite alone: no drill has run, no real system has been attached, and no live model call was made. Treat it as untested until the drills and live checks below are recorded here.
 
-Tasks REAL-2 to REAL-6 of [the checklist](../../CHECKLIST.md), built on branch `real-systems`, stacked on REAL-1's
+Tasks REAL-2 to REAL-6 of [the checklist](https://github.com/andrewhe6/bounded-response-agent/blob/b35d2a705d98d3aac5260431ddcf1127fb929958/CHECKLIST.md), built on branch `real-systems`, stacked on REAL-1's
 `real` (decision [D79](../decisions/0014-real-targets.md), proposed), one commit per task. Each section says what was
 built, what checks it, and what is still to run. A task's box is ticked only once its drill and live checks are
 recorded here.

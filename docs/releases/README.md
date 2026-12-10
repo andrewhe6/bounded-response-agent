@@ -1,8 +1,9 @@
 # Release records
 
 What is built, section by section, and where each record is. A record says what ran, what happened and what
-was found, live and offline, and keeps the words of its time. [CHECKLIST.md](../../CHECKLIST.md) lists only
-open work.
+was found, live and offline, and keeps the words of its time. The plan these sections were built from was retired
+when the repositories went public ([0017](../decisions/0017-going-public.md)); its last version is at
+[its permanent address](https://github.com/andrewhe6/bounded-response-agent/blob/b35d2a705d98d3aac5260431ddcf1127fb929958/CHECKLIST.md).
 
 ## Sections
 

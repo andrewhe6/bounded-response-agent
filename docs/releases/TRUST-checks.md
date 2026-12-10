@@ -1,6 +1,6 @@
 # TRUST: operators, and releases you can check
 
-The TRUST area of [the checklist](../../CHECKLIST.md), built on branch `trust` (decision
+The TRUST area of [the checklist](https://github.com/andrewhe6/bounded-response-agent/blob/b35d2a705d98d3aac5260431ddcf1127fb929958/CHECKLIST.md), built on branch `trust` (decision
 [D77](../decisions/0012-trust.md)), one commit per task. Each section says what was built, what checks it, and what
 ran beyond the offline suite.
 

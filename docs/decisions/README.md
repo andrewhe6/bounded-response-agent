@@ -22,6 +22,7 @@ Each file keeps the words of its time. A task that would cross a decision stops 
 | [0014](0014-real-targets.md) | Real systems, target by target (D79) |
 | [0015](0015-more-options.md) | More options: container-level controls, flow rate limits, choices that change nothing (D80 to D82) |
 | [0016](0016-revision-17.md) | Revision 17: a publishable product (D83–D86) |
+| [0017](0017-going-public.md) | Going public: no plan in the repository, one email channel, `gpt-6-luna` by default, and `v6.0.0` first (D87–D90) |
 
 D1–D13 have their full text in [revision 7's checklist][rev7-decisions].
 
@@ -224,5 +225,18 @@ Full text: [0016](0016-revision-17.md).
   system instead of the month cap.
 - **D86. Version 6.0.0, then public.** Amends D61: `v6.0.0` checked on Windows and Linux, macOS said to be untested;
   someone outside the team installs it while the repositories are private; public when Person A chooses, after it.
+
+## Going public (2026-12-10)
+
+Full text: [0017](0017-going-public.md).
+
+- **D87. No plan in the repository.** Amends D83: `CHECKLIST.md` is removed and its open work dropped; the records
+  say what is built and what wasn't checked.
+- **D88. One email channel.** Amends D60: the second way to send email folds into the `[notify]` table's email
+  channel, with daily, weekly and monthly reports by email on a schedule the instance keeps.
+- **D89. `gpt-6-luna` by default.** Amends D85: the model the live checks ran on, through the team's gateway; OpenAI's
+  own API wasn't checked, and the install guide says so.
+- **D90. `v6.0.0` first, then public.** Amends D86: released once the full release gate passes, with the live checks
+  that weren't done said in its notes; the lab repository is an optional demo; a security policy.
 
 [rev7-decisions]: https://github.com/andrewhe6/bounded-response-agent/blob/053760a535d6e67d204eb9e0458b2e7701b3d830/CHECKLIST.md#decisions-already-made-2026-11-09

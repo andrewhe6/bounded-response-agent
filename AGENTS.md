@@ -3,10 +3,10 @@
 Use these instructions whenever you work in this repository, whether you are a coding agent or a person
 reviewing agent-written changes.
 
-At the start of each task, read [CHECKLIST.md](CHECKLIST.md) for the current state of the plan, the docs the
-task touches ([docs/README.md](docs/README.md) is the index), and the words to use
+At the start of each task, read the docs the task touches ([docs/README.md](docs/README.md) is the index), what is
+built and what was checked ([docs/releases/README.md](docs/releases/README.md)), and the words to use
 ([docs/reference/glossary.md](docs/reference/glossary.md)). In this file, "agent" means one of Bounded
-Response's five agents; "coding agent" means you. The plan is context, not a standing request to implement,
+Response's five agents; "coding agent" means you. The records are context, not a standing request to implement,
 run or deploy anything.
 
 ## Change control
@@ -23,21 +23,19 @@ run or deploy anything.
   changes them is recorded.
 - After editing, summarize what changed, why, and how to verify it.
 
-### Working on a checklist task
+### Working on a change
 
-- [CHECKLIST.md](CHECKLIST.md) is the plan of record: open work in tiers, by priority, each task named by its
-  area and a number. Each area is built on its own branch per repository, one commit per task, as one pull
-  request per area and repository. Retarget a pull request stacked on another to `main` before its base
-  merges.
-- Before each commit, run and report the task's local checks (D12): the offline suite with nothing
+- There is no plan in the repository (D87): Person A asks for each change. A change is built on its own branch
+  per repository, one commit per step, as one pull request per repository that Person A merges. Retarget a pull
+  request stacked on another to `main` before its base merges.
+- Before each commit, run and report the change's local checks (D12): the offline suite with nothing
   deselected, and, for any lab change, the lab's `verify.py` in Docker, with `--local` and with
   `--in-process`.
-- Tick a task's box in the commit that completes it, with an evidence link (a pull request, a release or a
-  doc) on its line. A task's box is ticked once its sub-tasks are; a tier's done-when box closes it.
-- "Depends on" names what must merge first. Where it says *if merged*, the task also works without it.
+- What a change built and checked, live or offline, is recorded under `docs/releases/`, and
+  [the records index](docs/releases/README.md) lists it.
 - Live model calls need Person A's go-ahead and a cap set before they run, and are recorded with their real
   outcomes under `docs/releases/`. Approving or rejecting a request in a live check is the person's own act.
-- A task that would cross one of the [decisions](docs/decisions/README.md) stops and asks.
+- A change that would cross one of the [decisions](docs/decisions/README.md) stops and asks.
 
 ## Repository layout
 

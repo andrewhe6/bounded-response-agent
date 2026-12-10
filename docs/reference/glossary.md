@@ -7,7 +7,7 @@ hub, the model's instructions and the code's comments use these words.
 - **Retired words** are listed [at the end](#retired-words). A test
   (`tests/repository/test_terms.py`) fails when one comes back.
 - **History keeps its words.** The release records (`docs/releases/`), the decisions
-  (`docs/decisions/`) and the checklist's decisions use the words of their time.
+  (`docs/decisions/`) and the retired checklists' decisions use the words of their time.
 - **Names stay.** A name that code, a file, a route or another repository uses doesn't change when
   a word does. [Names that stay](#names-that-stay) lists them.
 

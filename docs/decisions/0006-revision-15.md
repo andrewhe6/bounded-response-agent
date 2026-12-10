@@ -3,7 +3,7 @@
 **Status: accepted, 2026-11-25 (decisions D56–D62).** Person A decided alone (D56), after answering questions about
 where the plan should go. The goal: a program that attaches to a system, identifies suspicious activity and handles
 it with bounded autonomy, finished to the point where a small team that self-hosts its apps could install it, trust
-it and keep it running for weeks. [CHECKLIST.md](../../CHECKLIST.md) is the plan that follows from these decisions.
+it and keep it running for weeks. [CHECKLIST.md](https://github.com/andrewhe6/bounded-response-agent/blob/b35d2a705d98d3aac5260431ddcf1127fb929958/CHECKLIST.md) is the plan that follows from these decisions.
 The safety boundaries in [AGENTS.md](../../AGENTS.md#safety-boundaries) change only with task REAL-1.
 
 - **D56. Change control: Person A alone.** Person B (`rainemendoza`) no longer works on the project. Person A

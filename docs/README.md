@@ -87,7 +87,8 @@ line for each decision in force.
 - [0015](decisions/0015-more-options.md): container-level controls, flow rate limits that may run automatically, and the choices that change nothing
 - [0016](decisions/0016-revision-17.md): revision 17: a publishable product, its open work in priority order, real systems offered as experimental, and `v6.0.0`
 
-[CHECKLIST.md](../CHECKLIST.md) is the plan: open work only, by priority.
+- [0017](decisions/0017-going-public.md): going public: no plan in the repository, one email channel, `gpt-6-luna`
+  by default, and `v6.0.0` first
 
 ## History
 

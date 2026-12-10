@@ -82,7 +82,7 @@ GitHub metadata alone does not restore a license file to the working tree.
 
 **A:** Person A renamed the warehouse repository from `warehouse-lab` to
 `bounded-response-docker`. Every reference to the warehouse lab repository in
-this record, the warehouse v1 contract, [CHECKLIST.md](../../CHECKLIST.md) and
+this record, the warehouse v1 contract, [CHECKLIST.md](https://github.com/andrewhe6/bounded-response-agent/blob/b35d2a705d98d3aac5260431ddcf1127fb929958/CHECKLIST.md) and
 later work uses the new name. Earlier rows that record read-only queries keep the
 name that was actually queried. A read-only `GET` on 2026-11-10 with Person A's
 credential found `andrewhe6/bounded-response-docker`: private, default branch
@@ -91,7 +91,7 @@ collaborator. Person B confirms this amendment by approving the P1.1 pull reques
 
 ## Amendment, 2026-11-10: CI without billing
 
-*Superseded 2026-11-15 by decision D12 in [CHECKLIST.md](../../CHECKLIST.md):
+*Superseded 2026-11-15 by decision D12 in [CHECKLIST.md](https://github.com/andrewhe6/bounded-response-agent/blob/b35d2a705d98d3aac5260431ddcf1127fb929958/CHECKLIST.md):
 neither repository has CI any more, Actions is disabled in both, and every check
 runs locally. The CI rows and steps below are history.*
 

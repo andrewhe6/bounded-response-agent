@@ -9,13 +9,10 @@ Code session needs to work here; where they seem to differ, AGENTS.md wins.
 
 ### Before a task
 
-- Read the area of [CHECKLIST.md](CHECKLIST.md) that the branch works on (its tasks are named by area,
-  such as `RUN-1`), and the docs the task touches ([docs/README.md](docs/README.md) is the index). Read the
-  checklist by heading or line range, not whole. What is built, and where each old task ID went, is in
+- Read the docs the task touches ([docs/README.md](docs/README.md) is the index), by heading or line range for a
+  long one. What is built, what was checked, and where each old task ID (such as `RUN-1`) went, is in
   [docs/releases/README.md](docs/releases/README.md).
 - Write with the words of [docs/reference/glossary.md](docs/reference/glossary.md).
-- The checklist is the plan of record. Tick a task's boxes in the commit that completes it, and add
-  an evidence link (pull request, release or doc) on the task line.
 - Ask before anything outward-facing: pushing, opening or merging a pull request, tagging, creating a
   release, live model calls. Approval for one of them doesn't carry over to the next task.
 
@@ -65,7 +62,7 @@ the tests in `tests/js/`. Playwright is too (DASH-1): with it and its Chromium
   vendored contract. The reviewed reference, baseline and policy are in `reference/`, and their digests
   are pinned in code: an edit to the policy needs the pinned digest updated in the same commit, with a
   test that recomputes it. Shipped manifests are pinned in `manifests/lock.json` the same way.
-- The lab is a separate clone of `bounded-response-docker`, pinned at a `warehouse-v*` tag. The tests
+- The lab, an optional demo, is a separate clone of `bounded-response-docker`, pinned at a `warehouse-v*` tag. The tests
   run a vendored copy (`tests/fixtures/warehouse_lab/`, with `SOURCE.json` hashes) in process, so they
   need neither Docker nor the clone. Never edit a vendored file or `contract_kit/` for wording: their
   bytes are hashed, and the lab vendors the kit.

@@ -11,7 +11,7 @@ action is denied, whatever its owner agreed to.
 DASH-12 marks what is already true (a repair has no reversal; an undo the system no longer allows). Offering new
 changes with no undo crosses D31 ("every new action gets a reversal, or the reason it has none") as the code reads
 it today, where the manifest loader and the agent contract allow a missing reversal for a repair alone. Task OPT-7
-in [CHECKLIST.md](../../CHECKLIST.md) builds it only once this is accepted.
+in [CHECKLIST.md](https://github.com/andrewhe6/bounded-response-agent/blob/b35d2a705d98d3aac5260431ddcf1127fb929958/CHECKLIST.md) builds it only once this is accepted.
 
 ## Proposed: D74, permanent actions
 

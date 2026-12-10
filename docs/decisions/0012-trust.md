@@ -2,7 +2,7 @@
 
 **Status: accepted, 2026-12-05 (decision D77), by Person A (D56)**, before the TRUST area was built. Tasks TRUST-1
 (operators and sign-in), TRUST-2 (signed releases) and TRUST-3 (a bill of materials) in
-[CHECKLIST.md](../../CHECKLIST.md) build what D59 and D61 left for later. D59 said that several operators sign in and
+[CHECKLIST.md](https://github.com/andrewhe6/bounded-response-agent/blob/b35d2a705d98d3aac5260431ddcf1127fb929958/CHECKLIST.md) build what D59 and D61 left for later. D59 said that several operators sign in and
 are named in the record, and that the hub stays on loopback; this decision says how they sign in, what each role may
 do and how a release can be checked before it is installed.
 
