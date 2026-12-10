@@ -99,6 +99,26 @@ one and how many more. On Windows it is a toast through Windows PowerShell; on L
 `osascript` (expected to work, untested, D86). Each is a fixed command: a notification's words reach it as data, never
 as code. Neither can be signed, so the operator opens the dashboard themselves.
 
+## Reports
+
+The email channel can also send a report of each complete UTC period: add `reports = ["daily", "weekly", "monthly"]`
+(any of them) to `[notify.email]`. A day runs 00:00 to 24:00 UTC, a week Monday to Sunday, a month the calendar month.
+A report says, for its period, how many flags were raised and anomalies seen, how the requests ended (automatically,
+approved, rejected, expired unanswered, a recommendation, denied by the Policy Gate), and the model's calls and tokens.
+It comes from the day's counts only, the ones [trends](../guides/everyday.md) shows: no rule's name, no target, no
+event's text, no secret. A day the instance didn't run counts nothing, and the report says that a zero doesn't prove
+that nothing happened.
+
+- **When**: within about five minutes after a period ends, while the instance runs and holds the writer lease. A kind
+  starts with the period after the current one, so turning reports on never sends old ones. After a time with no
+  instance running, only the latest period that ended is sent.
+- **Kept**: the schedule is in the instance's store, so a restart neither skips a period nor sends one twice. A report
+  counts against `per_hour` like any message; one the hour holds waits for the next look. One that fails is tried
+  again at the next looks, three times at most; `notify <system>` says each kind's last report, or why it failed.
+- **By hand**: `bounded-agent notify <system> report daily` (or `weekly`, `monthly`) sends one now, marked as a test,
+  of the latest period of its kind that ended; `--current` sends today so far, and says the day isn't over. The
+  schedule is unchanged.
+
 ## The instance's health
 
 What a person should hear when the watcher itself stops working (FINAL-04). An instance looks at itself every 30

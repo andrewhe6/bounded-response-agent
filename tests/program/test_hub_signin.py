@@ -92,6 +92,7 @@ def test_the_hub_checks_each_role_and_names_the_operator_to_the_instance(page):
     sign_in(client, "cy")
     refused = client.post("/api/dismiss", json={"system": "beta", "id": "OP-0000000000CC"})
     assert refused.status_code == 403 and "cy (viewer)" in refused.json()["error"]
+    assert client.post("/api/notify/test", json={"system": "beta"}).status_code == 403  # a test needs an approver
     assert not [call for call in stand_in.calls if call[0] == "POST"]
     client.post("/api/sign-out", json={})
     sign_in(client, "bo")
@@ -101,4 +102,3 @@ def test_the_hub_checks_each_role_and_names_the_operator_to_the_instance(page):
     assert headers["X-Bounded-Source"] == "hub" and headers["X-Bounded-Operator"] == "bo"
     assert client.post("/api/mode", json={"system": "beta", "mode": "observe_only"}).status_code == 403
     assert client.post("/api/lifecycle", json={"system": "beta", "act": "stop"}).status_code == 403
-    assert client.post("/api/notify/test", json={"system": "beta"}).status_code == 403

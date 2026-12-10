@@ -242,6 +242,28 @@ class Hub:
             return 400, {"error": "Name a listed system."}
         return self.send(data["system"], "/api/map/start", {"map": True}, "A mapping started.")
 
+    def notify(self, data: Any, test: bool) -> tuple[int, dict[str, Any]]:
+        """`notify <system> [test]`: the channels and what each sent, or one test notification through each, with the
+        terminal's own lines."""
+        if not self.named(data):
+            return 400, {"error": "Name a listed system."}
+        found = self.agents().get(data["system"])
+        if found is None or found[1] is None:
+            return 404, {"error": "No running instance of that name is listed."}
+        said: list[str] = []
+        try:
+            code = terminal.notify(data["system"], test, said.append, agent=found[1])
+        except terminal.Unreachable as problem:
+            return 502, {"error": str(problem)}
+        return (200 if code == 0 else 409), {"system": data["system"],
+                                             ("message" if code == 0 else "error"): "\n".join(said)[-1200:]}
+
+    def notify_test(self, data: Any) -> tuple[int, dict[str, Any]]:
+        return self.notify(data, True)
+
+    def notify_status(self, data: Any) -> tuple[int, dict[str, Any]]:
+        return self.notify(data, False)
+
     def send(self, system: str, path: str, body: dict[str, Any], message: str | None = None
              ) -> tuple[int, dict[str, Any]]:
         """One fixed request to one listed system's running instance, and its answer."""
@@ -325,28 +347,7 @@ class Hub:
             code = cli.main(["check", data["system"]])
         return 200, {"system": data["system"], "passed": code == 0, "lines": out.getvalue().splitlines()[-60:]}
 
-    @staticmethod
-    def notify_test(data: Any) -> tuple[int, dict[str, Any]]:
-        """Send only the fixed test email, with recipients taken from private settings."""
-        if (type(data) is not dict or set(data) != {"system"} or type(data["system"]) is not str
-                or not paths.SYSTEM_NAME.fullmatch(data["system"])):
-            return 400, {"error": "Name an attached system."}
-        from bounded_agent import notify
-        said: list[str] = []
-        code = notify.test(data["system"], said.append)
-        return (200 if code == 0 else 409), {"message" if code == 0 else "error": " ".join(said)}
-
     # ----- DASH-7: attach and review from the page, with the terminal's own flows, checks and questions -----
-
-    @staticmethod
-    def notify_status(data: Any) -> tuple[int, dict[str, Any]]:
-        if (type(data) is not dict or set(data) != {"system"} or type(data["system"]) is not str
-                or not paths.SYSTEM_NAME.fullmatch(data["system"])):
-            return 400, {"error": "Name an attached system."}
-        from bounded_agent import notify
-        said: list[str] = []
-        code = notify.status(data["system"], said.append)
-        return (200 if code == 0 else 409), {"message" if code == 0 else "error": "\n".join(said)}
 
     @staticmethod
     def page_answers(data: Any, *keys: str) -> dict[str, Any] | None:
@@ -426,7 +427,7 @@ ROLES = {"/api/answer": "approver", "/api/dismiss": "approver", "/api/choose": "
          "/api/analyze": "approver", "/api/check": "viewer", "/api/mode": "admin", "/api/map": "admin",
          "/api/watch": "admin", "/api/pause": "admin", "/api/lifecycle": "admin", "/api/autostart": "admin",
          "/api/detach": "admin", "/api/demo": "admin", "/api/attach": "admin", "/api/review": "admin",
-         "/api/observe": "approver", "/api/notify/test": "admin", "/api/notify/status": "viewer"}
+         "/api/observe": "approver", "/api/notify/test": "approver", "/api/notify/status": "viewer"}
 
 
 def create_app(hub: Hub) -> Any:
@@ -512,11 +513,12 @@ def create_app(hub: Hub) -> Any:
                              Route("/api/watch", posted(hub.watch, "/api/watch"), methods=["POST"]),
                              Route("/api/lifecycle", posted(hub.lifecycle, "/api/lifecycle"), methods=["POST"]),
                              Route("/api/autostart", posted(hub.autostart, "/api/autostart"), methods=["POST"]),
+                             Route("/api/notify/test", posted(hub.notify_test, "/api/notify/test"), methods=["POST"]),
+                             Route("/api/notify/status", posted(hub.notify_status, "/api/notify/status"),
+                                   methods=["POST"]),
                              Route("/api/detach", posted(hub.detach, "/api/detach"), methods=["POST"]),
                              Route("/api/demo", posted(hub.demo, "/api/demo"), methods=["POST"]),
                              Route("/api/check", posted(hub.check, "/api/check"), methods=["POST"]),
-                             Route("/api/notify/test", posted(hub.notify_test, "/api/notify/test"), methods=["POST"]),
-                             Route("/api/notify/status", posted(hub.notify_status, "/api/notify/status"), methods=["POST"]),
                              Route("/api/attach", posted(hub.attach_page, "/api/attach"), methods=["POST"]),
                              Route("/api/review", posted(hub.review_page, "/api/review"), methods=["POST"]),
                              Route("/api/dismiss", posted(hub.dismiss, "/api/dismiss"), methods=["POST"]),

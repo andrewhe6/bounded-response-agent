@@ -143,12 +143,6 @@ def parser() -> argparse.ArgumentParser:
     folder_options(trying, runtime=False)
 
     commands.add_parser("list", help="the attached systems, their instances and their pin state")
-    notifying = commands.add_parser("notify", help="send a fixed test email using private SMTP settings")
-    notifying.add_argument("action", choices=["test", "status", "report"])
-    notifying.add_argument("system")
-    notifying.add_argument("cadence", nargs="?", choices=["daily", "weekly", "monthly"])
-    notifying.add_argument("--current", action="store_true", help="daily report for the current UTC day so far")
-    folder_options(notifying, runtime=False)
     for verb, text in (("start", "start a system's instance in the background"), ("stop", "stop a system's instance"),
                        ("identities", "make a system's tokens and the override that mounts them"),
                        ("review", "let a system's instance act: review its draft, pin it in the local lock, make its "
@@ -284,10 +278,14 @@ def parser() -> argparse.ArgumentParser:
     moding.add_argument("--yes", action="store_true", help="answer without asking to confirm (for scripts)")
     answers_option(moding)
     folder_options(moding, runtime=False)
-    notifying = commands.add_parser("notify", help="the notification channels an instance sends through, or a test "
-                                                   "through each (FINAL-03)")
+    notifying = commands.add_parser("notify", help="the notification channels an instance sends through, a test "
+                                                   "through each, or one report by email")
     notifying.add_argument("system")
-    notifying.add_argument("test", nargs="?", choices=["test"], help="send one test notification through each channel")
+    notifying.add_argument("act", nargs="?", choices=["test", "report"], metavar="test|report",
+                           help="test: one test notification through each channel; report: one email report now")
+    notifying.add_argument("kind", nargs="?", choices=["daily", "weekly", "monthly"], metavar="daily|weekly|monthly",
+                           help="the report's period: the latest that ended")
+    notifying.add_argument("--current", action="store_true", help="a daily report of today so far")
     folder_options(notifying, runtime=False)
     watching = commands.add_parser("watch", help="whether an instance's watch is on, or switch it")
     watching.add_argument("system")
@@ -383,14 +381,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     folders(args)
     command = args.command
-    if command == "notify":
-        from bounded_agent import notify
-        if args.action == "report":
-            return notify.report(args.system, args.cadence, current=args.current)
-        if args.cadence is not None or args.current:
-            print("A cadence is only valid with notify report.")
-            return 1
-        return notify.test(args.system) if args.action == "test" else notify.status(args.system)
     if command == "setup":
         from bounded_agent import firstrun
         return firstrun.main(base_url=args.base_url, model=args.model, key_file=args.key_file,
@@ -485,6 +475,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             return terminal_views.evidence(args.system, args.event_id)
         return {"audit": terminal_views.audit, "usage": terminal_views.usage, "suggestions": terminal_views.suggestions,
                 "map": terminal_views.map_show}[command](args.system)
+    if command == "notify" and args.act != "report" and (args.kind or args.current):
+        print("A report's period, and --current, go with report: notify <system> report daily|weekly|monthly.")
+        return 1
     if command in {"mode", "choose", "analyze", "map", "watch", "relearn", "observe", "notify"}:
         from bounded_agent import terminal
         try:
@@ -494,7 +487,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "observe": lambda: terminal.observe(args.system, args.end, args.incident),
                     "map": lambda: terminal.map_again(args.system, asker_for(args)),
                     "watch": lambda: terminal.watch(args.system, args.switch),
-                    "notify": lambda: terminal.notify(args.system, args.test == "test"),
+                    "notify": lambda: (terminal.notify_report(args.system, args.kind, current=args.current)
+                                       if args.act == "report" else terminal.notify(args.system, args.act == "test")),
                     "relearn": lambda: terminal.relearn(args.system, asker_for(args))}[command]()
         except terminal.Unreachable as problem:
             print(problem)

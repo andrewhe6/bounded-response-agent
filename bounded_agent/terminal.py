@@ -439,7 +439,27 @@ def notify(system: str, test: bool, say: Callable[[str], None] = print, *, agent
                 else f"last sent {item['last_sent_at']}" if item.get("last_sent_at") else "nothing sent yet")
         say(f"  {item.get('channel')}: to {item.get('to')}; {item.get('sent', 0)} sent, {item.get('failed', 0)} failed"
             + (f", {item['dropped']} dropped" if item.get("dropped") else "") + f"; {last}")
+    for item in view.get("reports") or []:
+        last = (f"{item.get('period')}'s failed: {item.get('error')}" if item.get("error")
+                else f"{item.get('period')}'s sent {item.get('sent_at')}" if item.get("sent_at")
+                else "none sent yet: the first is of the period after the one under way")
+        say(f"  {item.get('kind')} report by email: {last}")
     return 0
+
+
+def notify_report(system: str, kind: str | None, say: Callable[[str], None] = print, *, current: bool = False,
+                  agent: Agent | None = None) -> int:
+    """`bounded-agent notify SYSTEM report daily|weekly|monthly [--current]`: one report by email now, marked as a test,
+    of the latest period that ended (or, with `--current`, of today so far); the schedule is unchanged."""
+    if kind not in {"daily", "weekly", "monthly"} or (current and kind != "daily"):
+        say("Name the report: daily, weekly or monthly; --current goes with daily only.")
+        return 1
+    agent = one(system, say, agent)
+    if agent is None:
+        return 1
+    status, reply = agent.call("POST", "/api/notify/report", {"kind": kind, "current": current})
+    say(f"{system}: {reply.get('message') or refusal(reply)}")
+    return 0 if status == 200 else 1
 
 
 def relearn(system: str, asker: Asker, say: Callable[[str], None] = print, *, agent: Agent | None = None) -> int:

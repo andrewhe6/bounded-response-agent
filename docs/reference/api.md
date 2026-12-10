@@ -51,7 +51,8 @@ names every route.
 | `GET /api/autonomy`, `POST /api/autonomy` | The mode, the budget and the cooldown; change the mode |
 | `GET /api/detection`, `POST /api/detection` | The anomaly detector; learn the rates again |
 | `GET /api/map`, `POST /api/map/start` | The flow graph, the pinned map and the drift; map again |
-| `GET /api/notify`, `POST /api/notify/test` | The notification channels, by kind and host, with what each sent and what failed; one test notification through each (`{}`), answered with each channel's outcome: `200` when one went, `409` with no channel, `502` when none went (FINAL-03) |
+| `GET /api/notify`, `POST /api/notify/test` | The notification channels, by kind and host, with what each sent and what failed, and each email report's last; one test notification through each (`{}`), answered with each channel's outcome: `200` when one went, `409` with no channel, `502` when none went (FINAL-03) |
+| `POST /api/notify/report` | One report by email now, marked as a test: `{"kind": "daily"\|"weekly"\|"monthly", "current": false}` (`current`: today so far, daily only). `200` once it went, `409` with no email channel, `429` when the hour's messages are spent, `502` when it failed, `503` when the day's counts can't be read; the schedule is unchanged |
 | `GET /api/health` | The instance's own health, for the terminal and the hub, with the local API token only: its version and uptime, its last scan and how long ago, its last analysis, today's model budget, whether its store can be written, its journals' sizes, its records' chains, its notification channels, and the problems among them (FINAL-04); and `forward`, how far each destination of its records took them (FINAL-06) |
 | `/mcp` | The MCP server, on loopback, with the local API token |
 
@@ -76,8 +77,7 @@ names every route.
 | `POST /api/detach` | Detach one system, with the page's answers to detach's two questions |
 | `POST /api/demo` | Start or stop the built-in demo |
 | `POST /api/check` | The system check, read-only: its lines as the terminal prints them |
-| `POST /api/notify/test` | Admin only: fixed SMTP test for the attached `system`; no other input fields, credentials or recipients accepted |
-| `POST /api/notify/status` | Viewer: recent email delivery status for the attached `system`, read from its store |
+| `POST /api/notify/status`, `/api/notify/test` | One running instance's notification channels, as `notify <system>` prints them (a viewer); one test notification through each (an approver) |
 | `POST /api/attach` | `attach`, with the page's answers; it returns what attach said and the next question it needs (DASH-7) |
 | `POST /api/review` | `review <system>`, with the page's answers: its five parts, and with `act` the one confirmation that pins it |
 

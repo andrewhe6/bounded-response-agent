@@ -96,6 +96,7 @@ log_files = 3
 # recipients = ["ops@example.com"]
 # user = "bounded-response"
 # password_file = "secrets/smtp-password.txt"
+# reports = ["daily", "weekly", "monthly"]   # a summary of each complete UTC period's counts, by email; none by default
 #
 # [notify.desktop]          # a desktop notification on this computer
 

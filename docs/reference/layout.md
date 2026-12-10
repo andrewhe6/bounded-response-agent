@@ -38,9 +38,6 @@ missing. Two rules shape the layout:
 | `registry.py` | Builds the connector the settings name |
 | `integration_settings.py` | Loads `integrations.toml` strictly |
 | `paths.py` | The private folder, the runtime folder and the system locks' folder |
-| `product/notifications.py` | Private SMTP settings, TLS transport and fixed test messages; no approval authority |
-| `product/email_worker.py` | Durable decision emails and UTC daily, weekly and monthly summaries |
-| `bounded_agent/notify.py` | The terminal and hub's shared SMTP test command |
 | `localhost.py` | Loopback ports and fixed local commands |
 | `events.py` | The common event format |
 | `watch.py` | The watch: every few seconds, a scan and then what comes of it |

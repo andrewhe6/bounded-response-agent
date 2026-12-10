@@ -22,6 +22,11 @@ Notifications are batched (`batch_seconds`: what happens close together goes in 
 to list). A send that fails is tried again at the next batch, at most three times, and the view says so. Every send
 has a timeout and runs on the notifier's own thread, so a slow channel never holds the watch.
 
+The email channel may also send reports (`reports` in `[notify.email]`): a daily, weekly or monthly summary of a
+complete UTC period, from the day's counts only (how many flags, anomalies and requests, how each request ended, and
+the model's calls and tokens), never a rule's name, a target or an event's text. webapp/notify.py keeps their schedule
+in the store, so a restart neither skips a period nor sends one twice.
+
 A forged notification, one that sends an operator elsewhere, is the threat this answers with: a webhook's body is
 signed (`X-Bounded-Signature: t=<unix seconds>,v1=<HMAC-SHA256 of "<t>.<body>">`, with the key only the receiver and
 this computer hold), every link is to `127.0.0.1`, and an operator answers only on a page they open themselves.
@@ -47,8 +52,9 @@ import urllib.error
 import urllib.request
 from collections import deque
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from email.message import EmailMessage
+from email.utils import formatdate, make_msgid
 from pathlib import Path
 from typing import Any, Callable, Mapping
 from urllib.parse import urlparse
@@ -83,6 +89,14 @@ ANSWER_NOTE = ("This notification answers nothing. Open your dashboard yourself,
                "request: Bounded Response's links are always to 127.0.0.1.")
 _ID = re.compile(r"^(?:INC|OP|DEC|AUD|RBK|RPR)-[A-Z0-9-]{1,40}$")
 _SAFE_NAME = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
+REPORTS = ("daily", "weekly", "monthly")
+# A report's lines: each a day's count (product/trends.py's names), summed over the period. Rules and series are summed
+# into one count each, so no rule's or series' name leaves in a report.
+REPORT_LINES = (("flags", "Flags raised"), ("anomalies", "Anomalies in the counters"),
+                ("ended:automatic", "Requests that ran automatically"), ("ended:approved", "Requests approved"),
+                ("ended:rejected", "Requests rejected"), ("ended:expired", "Requests expired unanswered"),
+                ("ended:recommendation", "Recommendations"), ("ended:denied", "Requests denied by the Policy Gate"),
+                ("model:calls", "Model calls"), ("model:tokens", "Model tokens"))
 
 
 # ----- settings -----
@@ -102,6 +116,7 @@ class Email:
     recipients: tuple[str, ...]
     user: str | None = None
     password_file: Path | None = None
+    reports: tuple[str, ...] = ()  # of REPORTS
 
 
 @dataclass(frozen=True)
@@ -207,10 +222,10 @@ def parse(table: Any, base: Path, private: Path) -> NotifySettings:
                           private_file(part["key_file"], base, "webhook key_file", private))
     if "email" in table:
         part = table["email"]
-        allowed = {"host", "port", "security", "sender", "recipients", "user", "password_file"}
+        allowed = {"host", "port", "security", "sender", "recipients", "user", "password_file", "reports"}
         if type(part) is not dict or set(part) - allowed or not {"host", "sender", "recipients"} <= set(part):
-            raise ValueError("[notify.email] has host, sender and recipients, and may have port, security, user and "
-                             "password_file.")
+            raise ValueError("[notify.email] has host, sender and recipients, and may have port, security, user, "
+                             "password_file and reports.")
         host = _host(part["host"], "email")
         security = part.get("security", "starttls")
         if security not in SECURITY:
@@ -229,10 +244,14 @@ def parse(table: Any, base: Path, private: Path) -> NotifySettings:
             raise ValueError("[notify.email] user must be a user name.")
         if (user is None) != ("password_file" not in part):
             raise ValueError("[notify.email] user and password_file come together.")
+        reports = part.get("reports", [])
+        if (type(reports) is not list or len(set(map(str, reports))) != len(reports)
+                or any(type(kind) is not str or kind not in REPORTS for kind in reports)):
+            raise ValueError("[notify.email] reports lists daily, weekly or monthly, each at most once.")
         email = Email(host, port, security, _address(part["sender"], "sender"),
                       tuple(_address(item, "recipients") for item in recipients), user,
                       private_file(part["password_file"], base, "email password_file", private)
-                      if "password_file" in part else None)
+                      if "password_file" in part else None, tuple(kind for kind in REPORTS if kind in reports))
     desktop = False
     if "desktop" in table:
         if table["desktop"] not in ({}, {"on": True}, {"on": False}):
@@ -302,6 +321,52 @@ def text(system: str, link: str | None, notes: list[Note], more: int) -> tuple[s
     return plain(subject, 200), "\n".join(lines)
 
 
+def period(kind: str, today: date) -> tuple[date, date]:
+    """The latest complete UTC period of a report's kind before `today`: its first day, and the day after its last.
+    A week runs Monday to Sunday; a month is a calendar month."""
+    if kind == "daily":
+        return today - timedelta(days=1), today
+    if kind == "weekly":
+        end = today - timedelta(days=today.weekday())
+        return end - timedelta(days=7), end
+    if kind == "monthly":
+        end = today.replace(day=1)
+        return (end - timedelta(days=1)).replace(day=1), end
+    raise ValueError("A report is daily, weekly or monthly.")
+
+
+def report_span(start: date, end: date) -> str:
+    """A period's UTC days as a report names them: one day, or its first and last."""
+    last = end - timedelta(days=1)
+    return start.isoformat() if start >= last else f"{start.isoformat()} to {last.isoformat()}"
+
+
+def report_text(system: str, link: str | None, kind: str, daily: Mapping[str, Mapping[str, int]], start: date,
+                end: date, *, test: bool = False, snapshot: datetime | None = None) -> tuple[str, str]:
+    """A report's subject and body: the period's counts, summed from each day's (product/trends.py's names), and
+    nothing else of the system. `test` marks one sent by hand (`notify <system> report`); `snapshot` one of the day so
+    far, which says so."""
+    totals: dict[str, int] = {}
+    for day, counts in daily.items():
+        if start.isoformat() <= day < end.isoformat():
+            for key, value in counts.items():
+                name = "flags" if key.startswith("flag:") else "anomalies" if key.startswith("anomaly:") else key
+                if type(value) is int and value > 0:
+                    totals[name] = totals.get(name, 0) + value
+    span = report_span(start, end)
+    subject = (("Test: " if test else "") + f"Bounded Response: {system}: {kind} report, {span} (UTC)")
+    lines = [f"What {system}'s instance recorded on {span} (UTC days)"
+             + (f", so far: the day isn't over (at {snapshot.astimezone(timezone.utc).isoformat(timespec='seconds')})."
+                if snapshot else "."), ""]
+    lines += [f"- {words}: {totals.get(name, 0)}" for name, words in REPORT_LINES]
+    lines += ["", "These are counts of what was recorded. A day the instance didn't run counts nothing, so a zero "
+              "doesn't prove that nothing happened."]
+    if test:
+        lines += ["This report was asked for by hand; the reports on their schedule are unchanged."]
+    lines += ["", f"Dashboard: {link}" if link else "Dashboard: bounded-agent dashboard", "", ANSWER_NOTE]
+    return plain(subject, 200), "\n".join(lines)
+
+
 def sign(key: bytes, body: bytes, at: int | None = None) -> str:
     """The webhook's signature header value: `t=<unix seconds>,v1=<hex HMAC-SHA256 of "<t>.<body>">`."""
     stamp = int(at if at is not None else time.time())
@@ -364,6 +429,7 @@ def send_webhook(channel: Webhook, body: bytes) -> None:
 def send_email(channel: Email, subject: str, body: str) -> None:
     message = EmailMessage()
     message["Subject"], message["From"], message["To"] = subject, channel.sender, ", ".join(channel.recipients)
+    message["Date"], message["Message-ID"] = formatdate(usegmt=True), make_msgid(domain="bounded-response.invalid")
     message.set_content(body)
     context = ssl.create_default_context()
     try:
@@ -422,6 +488,7 @@ def send_desktop(title: str, body: str) -> None:
 # ----- the notifier -----
 
 Sender = Callable[[str, list[Note], int], None]  # (channel, notes, how many more) -> None, or raises ValueError
+Mailer = Callable[[str, str], None]  # a report's (subject, body) -> None, or raises ValueError
 
 
 @dataclass
@@ -438,14 +505,17 @@ class Notifier:
     """One system's notifications: kept, batched, rate-limited and sent on a thread of its own.
 
     `notify` never blocks and never raises: a step that notifies goes on whatever becomes of the notification.
-    With no channel set up it keeps nothing. `send` replaces how the channels send, for tests."""
+    With no channel set up it keeps nothing. `send` replaces how the channels send, and `mail` how a report is sent,
+    for tests."""
 
     def __init__(self, settings: NotifySettings, system: str, link: str | None = None, *,
-                 send: Sender | None = None, clock: Callable[[], float] = time.monotonic,
+                 send: Sender | None = None, mail: Mailer | None = None, clock: Callable[[], float] = time.monotonic,
                  version: str | None = None) -> None:
         self.settings, self.system, self.link = settings, system, link
         self.clock, self.version = clock, version or _version()
         self._send = send or self._send_channel
+        self._mail = mail or self._send_report
+        self.reports: dict[str, dict[str, Any]] = {}  # each kind's last report: its period, and when it went or why not
         self._lock = threading.Lock()
         self._queue: list[Note] = []
         self._more = 0
@@ -534,7 +604,31 @@ class Notifier:
             queued = len(self._queue) + self._more
         held = max((len(notes) + more for notes, more, _tries in list(self._held.values())), default=0)
         return {"on": bool(self.channels), "channels": rows, "queued": queued + held, "events": list(self.settings.events),
-                "batch_seconds": self.settings.batch_seconds, "per_hour": self.settings.per_hour}
+                "batch_seconds": self.settings.batch_seconds, "per_hour": self.settings.per_hour,
+                "reports": [{"kind": kind, **self.reports.get(kind, {})} for kind in self.report_kinds()]}
+
+    # reports (the email channel only)
+    def report_kinds(self) -> tuple[str, ...]:
+        return self.settings.email.reports if self.settings.email is not None and "email" in self.channels else ()
+
+    def send_report(self, kind: str, subject: str, body: str, span: str, *, test: bool = False) -> tuple[str, str]:
+        """One report by email now: ("sent", ...), ("held", why) when the hour's messages are spent (nothing was
+        tried), or ("failed", why). A report counts against `per_hour`, as any message does; one sent by hand (`test`)
+        isn't kept as its kind's last."""
+        if self.settings.email is None or "email" not in self.channels:
+            return "failed", "No email channel is set up: see the [notify] table."
+        if not self._allowed("email"):
+            return "held", f"the email channel sent its {self.settings.per_hour} messages this hour"
+        outcome = self._attempt("email", lambda: self._mail(subject, body))
+        at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        if not test:
+            self.reports[kind] = ({"period": span, "sent_at": at} if outcome is None
+                                  else {"period": span, "failed_at": at, "error": outcome})
+        return ("sent", f"Sent the {kind} report for {span} by email.") if outcome is None else ("failed", outcome)
+
+    def _send_report(self, subject: str, body: str) -> None:
+        if self.settings.email is not None:
+            send_email(self.settings.email, subject, body)
 
     # the thread
     def _run(self) -> None:
@@ -592,10 +686,13 @@ class Notifier:
 
     def _deliver(self, channel: str, notes: list[Note], more: int) -> str | None:
         """One message to one channel; None once it went, else why not (never a secret)."""
+        return self._attempt(channel, lambda: self._send(channel, notes, more))
+
+    def _attempt(self, channel: str, send: Callable[[], None]) -> str | None:
         state = self.channels[channel]
         state.times.append(self.clock())
         try:
-            self._send(channel, notes, more)
+            send()
         except ValueError as error:
             state.failed += 1
             state.last_error = plain(error, 200)

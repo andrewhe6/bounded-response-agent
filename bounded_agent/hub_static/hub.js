@@ -176,8 +176,9 @@ function lifecycle(row, running) {
     h('button', { type: 'button', class: 'ghost', onclick: () => post('/api/autostart', { system: name, on: !row.autostart }) },
       row.autostart ? 'Don\u2019t start at log-in' : 'Start at log-in'),
     h('button', { type: 'button', class: 'ghost', onclick: () => check(name) }, 'Check'),
-    h('button', { type: 'button', class: 'ghost', onclick: () => post('/api/notify/test', { system: name }) }, 'Send test email'),
-    h('button', { type: 'button', class: 'ghost', onclick: () => post('/api/notify/status', { system: name }) }, 'Email delivery status'),
+    running ? h('button', { type: 'button', class: 'ghost', onclick: () => notifications(name) }, 'Notifications') : null,
+    running ? h('button', { type: 'button', class: 'ghost', onclick: () => post('/api/notify/test', { system: name }) },
+      'Send a test notification') : null,
     keptNode(`check-${name}`, () => h('pre', { class: 'check', hidden: '' })));
 }
 
@@ -197,6 +198,17 @@ async function check(name) {
   const box = kept.get(`check-${name}`);
   if (!box) return;
   box.textContent = reply.ok ? (data.lines || []).join('\n') : data.error || 'The check couldn\u2019t run.';
+  box.hidden = false;
+}
+
+// `notify <system>`: its channels, what each sent and failed, and each report's last, in the check's box.
+async function notifications(name) {
+  const reply = await fetch('/api/notify/status', { method: 'POST', headers: HEADERS, body: JSON.stringify({ system: name }) });
+  const data = await reply.json().catch(() => ({}));
+  signedOut(reply, data);
+  const box = kept.get(`check-${name}`);
+  if (!box) return;
+  box.textContent = reply.ok ? data.message || '' : data.error || 'The hub refused it.';
   box.hidden = false;
 }
 

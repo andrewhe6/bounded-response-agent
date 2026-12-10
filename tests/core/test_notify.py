@@ -271,4 +271,116 @@ def test_with_no_channel_nothing_is_kept_or_sent():
     assert not quiet.on() and not quiet.notify("stopped", "The instance stopped")
     assert quiet.test()["sent"] == [] and quiet.view() == {"on": False, "channels": [], "queued": 0,
                                                           "events": list(NotifySettings().events),
-                                                          "batch_seconds": 30, "per_hour": 12}
+                                                          "batch_seconds": 30, "per_hour": 12, "reports": []}
+    assert quiet.send_report("daily", "s", "b", "2026-12-09")[0] == "failed"
+
+
+# ----- the email channel's reports -----
+
+EMAIL = """
+[notify.email]
+host = "smtp.example.com"
+sender = "bounded@example.com"
+recipients = ["ops@example.com"]
+"""
+
+
+def test_reports_are_read_strictly_and_only_with_the_email_channel(tmp_path, monkeypatch):
+    folder = private(tmp_path, monkeypatch)
+    path = write_settings(folder, "[notify]\n" + EMAIL + 'reports = ["monthly", "daily"]\n')
+    settings = integration_settings.load_notify_settings(path)
+    assert settings.email.reports == ("daily", "monthly")  # in their own order, whatever the file's
+    assert Notifier(settings, "signin").report_kinds() == ("daily", "monthly")
+    assert Notifier(NotifySettings(desktop=True), "signin").report_kinds() == ()
+    for bad in ('["hourly"]', '["daily", "daily"]', '"daily"', '[1]'):
+        write_settings(folder, "[notify]\n" + EMAIL + f"reports = {bad}\n")
+        with pytest.raises(ValueError, match="reports lists daily, weekly or monthly"):
+            integration_settings.load_notify_settings(path)
+
+
+@pytest.mark.parametrize(("kind", "today", "start", "end"), [
+    ("daily", "2026-12-10", "2026-12-09", "2026-12-10"),
+    ("daily", "2027-01-01", "2026-12-31", "2027-01-01"),
+    ("weekly", "2026-12-10", "2026-11-30", "2026-12-07"),  # a Thursday: the Monday-to-Sunday week before this one
+    ("weekly", "2026-12-07", "2026-11-30", "2026-12-07"),  # a Monday: the week that just ended
+    ("monthly", "2026-12-10", "2026-11-01", "2026-12-01"),
+    ("monthly", "2027-01-01", "2026-12-01", "2027-01-01"),
+    ("monthly", "2026-03-15", "2026-02-01", "2026-03-01"),
+])
+def test_a_reports_period_is_the_latest_complete_one(kind, today, start, end):
+    from datetime import date
+    assert notify.period(kind, date.fromisoformat(today)) == (date.fromisoformat(start), date.fromisoformat(end))
+    with pytest.raises(ValueError):
+        notify.period("hourly", date.fromisoformat(today))
+
+
+def test_a_report_sums_the_counts_and_names_no_rule_target_or_event():
+    from datetime import date, datetime, timezone
+    from product import trends
+    daily = {"2026-11-29": {"flag:failed_logins": 50},  # before the period
+             "2026-11-30": {"flag:failed_logins": 3, "flag:bulk_export": 2, "anomaly:requests_per_minute": 1,
+                            "ended:approved": 2, "model:calls": 4, "model:tokens": 9000, "time:to_answer:ms": 1200},
+             "2026-12-06": {"ended:automatic": 1, "ended:rejected": 1, "flag:failed_logins": 1},
+             "2026-12-07": {"flag:failed_logins": 70}}  # after it
+    subject, body = notify.report_text("signin", "http://127.0.0.1:8001/", "weekly", daily, date(2026, 11, 30),
+                                       date(2026, 12, 7))
+    assert subject == "Bounded Response: signin: weekly report, 2026-11-30 to 2026-12-06 (UTC)"
+    assert "- Flags raised: 6" in body and "- Anomalies in the counters: 1" in body
+    assert "- Requests approved: 2" in body and "- Requests that ran automatically: 1" in body
+    assert "- Model calls: 4" in body and "- Model tokens: 9000" in body and "- Requests expired unanswered: 0" in body
+    assert "failed_logins" not in body and "bulk_export" not in body and "requests_per_minute" not in body
+    assert "doesn't prove that nothing happened" in body and notify.ANSWER_NOTE in body and "127.0.0.1:8001" in body
+    assert {name.split(":", 1)[1] for name, _ in notify.REPORT_LINES if name.startswith("ended:")} == set(trends.ENDINGS)
+    subject, body = notify.report_text("signin", None, "daily", daily, date(2026, 12, 6), date(2026, 12, 7), test=True,
+                                       snapshot=datetime(2026, 12, 6, 15, 30, tzinfo=timezone.utc))
+    assert subject.startswith("Test: ") and "2026-12-06 (UTC)" in subject and "- Flags raised: 1" in body
+    assert "the day isn't over (at 2026-12-06T15:30:00+00:00)" in body and "asked for by hand" in body
+
+
+def test_a_report_goes_by_email_counts_against_the_hour_and_the_view_keeps_each_kinds_last():
+    mailed: list[tuple[str, str]] = []
+    channel = Email("smtp.example.com", 587, "starttls", "bounded@example.com", ("ops@example.com",),
+                    reports=("daily",))
+    now = [0.0]
+    notifier = Notifier(NotifySettings(email=channel, per_hour=2), "signin", None, send=lambda *args: None,
+                        mail=lambda subject, body: mailed.append((subject, body)), clock=lambda: now[0])
+    assert notifier.send_report("daily", "the subject", "the body", "2026-12-09")[0] == "sent"
+    assert mailed == [("the subject", "the body")]
+    assert notifier.send_report("daily", "a test", "by hand", "2026-12-10", test=True)[0] == "sent"
+    view = notifier.view()
+    assert view["reports"][0]["period"] == "2026-12-09" and view["reports"][0]["sent_at"]  # the test isn't kept
+    assert view["channels"][0]["sent"] == 2
+    status, why = notifier.send_report("daily", "s", "b", "2026-12-10")
+    assert status == "held" and "2 messages this hour" in why and len(mailed) == 2  # nothing was tried
+    now[0] = 3700
+
+    def refused(subject, body):
+        raise ValueError("the mail server refused or can't be reached (SMTPDataError)")
+    notifier._mail = refused
+    assert notifier.send_report("daily", "s", "b", "2026-12-10") == (
+        "failed", "the mail server refused or can't be reached (SMTPDataError)")
+    assert notifier.view()["reports"][0]["error"].startswith("the mail server refused")
+
+
+def test_an_email_has_its_date_and_an_id_that_names_no_computer(monkeypatch):
+    seen = {}
+
+    class FakeSMTP:
+        def __init__(self, host, port, timeout):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def starttls(self, context):
+            pass
+
+        def send_message(self, message):
+            seen["message"] = message
+    monkeypatch.setattr(notify.smtplib, "SMTP", FakeSMTP)
+    notify.send_email(Email("smtp.example.com", 587, "starttls", "b@example.com", ("ops@example.com",)), "s", "b")
+    message = seen["message"]
+    assert message["Date"] and message["Message-ID"].endswith("@bounded-response.invalid>")

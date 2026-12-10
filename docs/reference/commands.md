@@ -17,11 +17,6 @@ Every command but `list` and `version` takes `--config-dir DIR` (the private fol
 
 ## Attach a system
 
-`notify test <system>` sends one fixed test email using the system's private SMTP settings. It reads no incident
-evidence and approves nothing. Exit code 0 means SMTP accepted it for every recipient; other outcomes return 1.
-`notify status <system>` shows the newest delivery outcomes, attempts and processing problems.
-See [SMTP settings](settings.md#smtp-test-emails) to enable decision emails and calendar reports.
-
 | Command | What it does |
 | --- | --- |
 | `attach [<location>]` | Attaches a system: a Compose project, its folder, a loopback contract URL, or an attached system to go on with. With no location, every labeled project. Before it starts or changes anything it asks whether the system's data is synthetic or real, and for a real one who owns it and whether they agree (REAL-1a, D78): a system attached with the manifest this build ships is synthetic unless you say otherwise; any other has no default, so `--yes` stops there. Options: `--yes`, `--synthetic` or `--real` (the answer to that question), `--name NAME`, `--port N`, `--container`, `--answers FILE` |
@@ -93,7 +88,7 @@ Each does what the dashboard's button does, over the same route, with the same c
 | `map <system>` | Maps the system again, and waits for the draft. Options: `--yes`, `--answers FILE`; `--show` only shows its flows, business functions and maps |
 | `watch <system> [on\|off]` | Whether its watch is on, or switches it |
 | `relearn <system>` | The detector learns the counters' rates again. Options: `--yes`, `--answers FILE` |
-| `notify <system> [test]` | The notification channels its `[notify]` table sets up (a webhook, email, the desktop), what each sent and what failed; `test` sends one test notification through each and says what each did (FINAL-03, [notifications](notifications.md)) |
+| `notify <system> [test]`, `notify <system> report daily\|weekly\|monthly [--current]` | The notification channels its `[notify]` table sets up (a webhook, email, the desktop), what each sent and what failed, and each email report's last; `test` sends one test notification through each and says what each did; `report` sends one report by email now, marked as a test, of the latest period of its kind that ended (`--current`: today so far, daily only), and leaves the schedule as it was ([notifications](notifications.md)) |
 
 ## Examples
 
@@ -116,11 +111,3 @@ matrix row's decision with and without precedents, with fake models or, capped, 
 
 [Settings](settings.md) · [Install](../guides/install.md) · [Attach](../guides/attach.md) ·
 [Answering requests](../parts/answering-requests.md)
-
-Manual report test: `bounded-agent notify report <system> daily|weekly|monthly` sends one email labeled TEST
-for the most recently completed UTC period, using the scheduled report format. It reads activity without
-changing the store or schedule, sends once without automatic retry, and is not listed in delivery status.
-SMTP must be enabled; the selected cadence need not be enabled in the automatic schedule.
-
-Use `bounded-agent notify report <system> daily --current` to email the current UTC day so far.
-The TEST email states its snapshot time and that the period is incomplete. `--current` applies only to daily reports.

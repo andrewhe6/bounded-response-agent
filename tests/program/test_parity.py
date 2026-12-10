@@ -295,8 +295,16 @@ def test_the_hub_asks_for_an_undo(s, page):
     assert waiting["where"] == "undo" and s.system.limits == {ATTACKER: 3}  # it waits for approval
 
 
+def test_the_hub_shows_the_notification_channels_and_tries_them_with_the_terminals_lines(s, page):
+    reply = page.post("/api/notify/status", json={"system": "alpha"})
+    assert reply.status_code == 200 and "no channel is set up" in reply.json()["message"]
+    reply = page.post("/api/notify/test", json={"system": "alpha"})
+    assert reply.status_code == 409 and "[notify]" in reply.json()["error"]
+    assert page.post("/api/notify/test", json={"system": "alpha", "channel": "all"}).status_code == 400
+
+
 @pytest.mark.parametrize("path", ["/api/mode", "/api/choose", "/api/undo", "/api/analyze", "/api/map", "/api/dismiss",
-                                  "/api/observe"])
+                                  "/api/observe", "/api/notify/test", "/api/notify/status"])
 def test_every_hub_route_needs_its_token_its_host_and_a_listed_system(s, page, path):
     body = {"system": "gamma", "mode": "approval_only", "proposal_id": "DEC-1", "action": "a", "target": "t", "key": "k", "id": "i",
             "end": "end_wait"}

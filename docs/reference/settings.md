@@ -23,58 +23,6 @@ which. A test (`tests/repository/test_docs.py`) checks that this page names ever
 The private folder is `~/.bounded-response-conf`, and must be outside every repository. Templates are in
 `config/`.
 
-## SMTP test emails
-
-SMTP settings live in `systems/<system>/notifications.toml` inside the private folder, outside every repository.
-Copy `config/notifications.example.toml` there and replace its example values. FINAL-03 supports test messages,
-notifications for actionable requests, and daily, weekly and monthly summaries.
-No SMTP listener is started; Bounded Response connects to the mail server you configure.
-
-| Key in `[smtp]` | Meaning | Default |
-| --- | --- | --- |
-| `enabled` | Opt in to sending | `false`; an absent file also sends nothing |
-| `host` | SMTP hostname or IPv4 address, without a URL or port | Required when enabled |
-| `security` | Mandatory STARTTLS (`starttls`) or TLS from connection start (`tls`), with certificate checks | `starttls` |
-| `port` | Server port, 1–65535 | 587 for STARTTLS; 465 for TLS |
-| `sender` | One plain ASCII sender mailbox | Required when enabled |
-| `recipients` | 1–20 plain ASCII mailboxes; duplicates removed | Required when enabled |
-| `username` | SMTP login; empty only for a relay that needs no authentication | Empty |
-| `timeout_seconds` | Socket timeout, 1–30 seconds | 10 |
-| `decisions` | Email when a request first becomes actionable | `false` |
-| `reports` | Enabled calendar summaries, any of `["daily", "weekly", "monthly"]` | `[]` |
-
-When `username` is set, put the password on one line in `systems/<system>/secrets/smtp_password.txt`, readable by
-your user only. Keep it out of commands, source files and version control. Neither file may resolve outside the private
-folder or into a repository. Settings are read again on each test and every five seconds by the running instance;
-malformed settings prevent sending.
-
-From the terminal, run `bounded-agent notify test <system>`; from the hub, use **Send test email** in the system's
-view. With sign-in enabled, the hub requires an admin. Only the configured recipients receive the fixed test message;
-the message contains no incident evidence, credentials or approval link. Its dashboard link uses loopback: open it on
-the same computer or use your SSH tunnel. The instance must have a dashboard port recorded by an earlier start.
-
-Success means the SMTP server accepted the message for all recipients, not that it reached their inboxes. Partial
-acceptance, refusal and interrupted submissions are reported separately. A manual test sends once.
-
-For automatic emails, add `decisions = true` and `reports = ["daily", "weekly", "monthly"]` inside `[smtp]`.
-Restart an older running instance with this version once. The background worker needs the instance running and its
-writer lease. Reports cover completed UTC days, Monday-to-Sunday weeks, and calendar months. Enrollment establishes a
-cursor; the first report is due at the next boundary. After downtime, only the latest completed period of each kind
-is scheduled. Counts describe recorded activity, with an explicit limitation about missing monitoring coverage.
-Reports include total flags, anomalies, decision outcomes and model calls/tokens. They contain no raw evidence or
-rule names. Decision emails contain system, request and incident IDs, expiry and the local dashboard link.
-
-The existing SQLite store keeps delivery state across restarts. One message is attempted per minute, with decision
-emails first. Clearly retryable failures get at most three attempts, with five and twenty-five minutes between them.
-Authentication failures, partial acceptance and uncertain submission are retained for review without retry. Pending
-decision emails are cancelled when their request is no longer actionable. An interrupted send is marked uncertain at
-restart. Each message has a stable Message-ID. At most 500 records are retained for up to 90 days; older settled records
-yield space first, preserving IDs of currently actionable requests. A queue full of pending records says so and admits
-no new messages until space becomes available. Secrets and email bodies are not stored in the delivery queue.
-
-`bounded-agent notify status <system>` and the hub's **Email delivery status** show the newest 20 delivery records and
-processing problems. Automated tests use synthetic SMTP responses and synthetic incidents.
-
 ## `overrides.toml`
 
 Every key is required but `aliases`.
@@ -181,7 +129,7 @@ And one table for each channel, each optional:
 | Table | Keys |
 | --- | --- |
 | `[notify.webhook]` | `url`: HTTPS, or HTTP on `127.0.0.1` only; no credentials in it. `key_file`: the file in the private folder that holds the signing key, one line of at least 16 characters, which the receiver holds too |
-| `[notify.email]` | `host`; `port` (587 for `starttls`, 465 for `tls`, 25 for `none`); `security`: `starttls` (the default), `tls`, or `none` only for a relay on `127.0.0.1`; `sender`; `recipients` (one to ten addresses); `user` and `password_file` (a file in the private folder) together, or neither |
+| `[notify.email]` | `host`; `port` (587 for `starttls`, 465 for `tls`, 25 for `none`); `security`: `starttls` (the default), `tls`, or `none` only for a relay on `127.0.0.1`; `sender`; `recipients` (one to ten addresses); `user` and `password_file` (a file in the private folder) together, or neither; `reports`: any of `daily`, `weekly` and `monthly`, a report of each complete UTC period by email ([reports](notifications.md#reports)), none by default |
 | `[notify.desktop]` | Empty, or `on = true` or `false`: a desktop notification on the computer the instance runs on (Windows, Linux with `notify-send`; macOS expected to work, untested) |
 
 A change takes effect when the instance starts again.
@@ -255,11 +203,3 @@ All on `127.0.0.1`.
 
 [Commands](commands.md) · [Install](../guides/install.md#where-the-files-are) ·
 [Storage](../parts/storage.md) · [Connectors](connectors.md)
-
-Manual report test: `bounded-agent notify report <system> daily|weekly|monthly` sends one email labeled TEST
-for the most recently completed UTC period, using the scheduled report format. It reads activity without
-changing the store or schedule, sends once without automatic retry, and is not listed in delivery status.
-SMTP must be enabled; the selected cadence need not be enabled in the automatic schedule.
-
-Use `bounded-agent notify report <system> daily --current` to email the current UTC day so far.
-The TEST email states its snapshot time and that the period is incomplete. `--current` applies only to daily reports.
