@@ -1,9 +1,9 @@
 # Notifications
 
-How an instance tells a person who isn't watching that something happened (FINAL-03, decision D60): by a webhook, by
+How an instance tells a person who isn't watching that something happened (FINAL-03): by a webhook, by
 email or on the desktop. A notification only tells. It answers nothing, holds no grant or token, and carries no
 evidence, secret, raw model trace or scenario label: a request is answered only from a dashboard, the terminal or the
-hub (D39).
+hub.
 
 ## What is said
 
@@ -96,7 +96,7 @@ A webhook never follows a redirect: it goes where it was set up to go, and a `3x
 An email's subject is `Bounded Response: <system>: <what happened>` (or how many notifications it holds), and its
 body lists each one with its time, then the dashboard's link and the same note. A desktop notification shows the first
 one and how many more. On Windows it is a toast through Windows PowerShell; on Linux, `notify-send`; on macOS,
-`osascript` (expected to work, untested, D86). Each is a fixed command: a notification's words reach it as data, never
+`osascript` (expected to work, untested). Each is a fixed command: a notification's words reach it as data, never
 as code. Neither can be signed, so the operator opens the dashboard themselves.
 
 ## Reports

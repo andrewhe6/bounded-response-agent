@@ -6,8 +6,8 @@ applies a control only after you approve it, or automatically where the policy y
 
 Attach it to your own Docker lab, another team's lab, or an off-the-shelf app with synthetic data. A real system
 only with its owner's consent, recorded when you attach it: it then observes only for a week, needs your approval
-for each change its owner agreed to after a review, and acts on its own only for a kind its owner opted into
-([0013](docs/decisions/0013-real-systems.md)). Never a firewall, account or host that a system doesn't declare.
+for each change its owner agreed to after a review, and acts on its own only for a kind its owner opted into.
+Never a firewall, account or host that a system doesn't declare.
 Real-system support is **experimental**: it is tested offline and on one drill on a copy, never on a real system
 ([real systems](docs/guides/real-systems.md)).
 
@@ -244,5 +244,6 @@ The [demos](docs/guides/demo.md) use the
 [bounded-response-docker](https://github.com/andrewhe6/bounded-response-docker) labs: a sign-in app, a
 warehouse and a document portal. The offline tests run from a clone with
 `.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider`: no model, no Docker, no private settings.
-[AGENTS.md](AGENTS.md) holds the rules for agents and reviewers, [the records](docs/releases/README.md) say what is
-built and what was checked, and [SECURITY.md](SECURITY.md) says how to report a vulnerability privately.
+[AGENTS.md](AGENTS.md) holds the rules for agents and reviewers, each
+[release](https://github.com/andrewhe6/bounded-response-agent/releases) says what changed and what was checked, and
+[SECURITY.md](SECURITY.md) says how to report a vulnerability privately.

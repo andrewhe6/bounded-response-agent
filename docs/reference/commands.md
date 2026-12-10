@@ -19,8 +19,8 @@ Every command but `list` and `version` takes `--config-dir DIR` (the private fol
 
 | Command | What it does |
 | --- | --- |
-| `attach [<location>]` | Attaches a system: a Compose project, its folder, a loopback contract URL, or an attached system to go on with. With no location, every labeled project. Before it starts or changes anything it asks whether the system's data is synthetic or real, and for a real one who owns it and whether they agree (REAL-1a, D78): a system attached with the manifest this build ships is synthetic unless you say otherwise; any other has no default, so `--yes` stops there. Options: `--yes`, `--synthetic` or `--real` (the answer to that question), `--name NAME`, `--port N`, `--container`, `--answers FILE` |
-| `consent <system> [record\|review\|automatic <kind>\|withdraw]` | Whether its data is synthetic or real, its owner's consent, and each step a real system earns (REAL-1, D78). With no step, where it stands (asked and recorded first when nothing is). `record` asks again (a real system starts observing anew); `review` records the review of a real system's observation period (at least 7 days, its manifest and baseline pinned, its flags reviewed) and the actions its owner agrees may change it, each after approval; `automatic rate_limit\|restrict_flow` opts one kind in to run automatically, within the stricter limits for real systems; `withdraw` makes it Observe only at once. Every step is signed in the private folder's `consent.json`. Option: `--answers FILE` |
+| `attach [<location>]` | Attaches a system: a Compose project, its folder, a loopback contract URL, or an attached system to go on with. With no location, every labeled project. Before it starts or changes anything it asks whether the system's data is synthetic or real, and for a real one who owns it and whether they agree (REAL-1a): a system attached with the manifest this build ships is synthetic unless you say otherwise; any other has no default, so `--yes` stops there. Options: `--yes`, `--synthetic` or `--real` (the answer to that question), `--name NAME`, `--port N`, `--container`, `--answers FILE` |
+| `consent <system> [record\|review\|automatic <kind>\|withdraw]` | Whether its data is synthetic or real, its owner's consent, and each step a real system earns (REAL-1). With no step, where it stands (asked and recorded first when nothing is). `record` asks again (a real system starts observing anew); `review` records the review of a real system's observation period (at least 7 days, its manifest and baseline pinned, its flags reviewed) and the actions its owner agrees may change it, each after approval; `automatic rate_limit\|restrict_flow` opts one kind in to run automatically, within the stricter limits for real systems; `withdraw` makes it Observe only at once. Every step is signed in the private folder's `consent.json`. Option: `--answers FILE` |
 | `review <system>` | Reviews the draft, pins it and lets Bounded Response act, with one confirmation. One line a part; options: `--details` (every line), `--parts` (confirm each part), `--edit` (open the files in an editor first), `--reviewer NAME` (default: this computer's user name), `--answers FILE` |
 | `detach <system>` | Stops its instance and, after asking, removes its folders; first it offers to keep a copy of its decision history. Option: `--answers FILE` |
 
@@ -43,7 +43,7 @@ Attach's steps, each a command of its own:
 | `serve [<system>]` | Runs an instance in this terminal. Options: `--port N`, `--runtime-dir DIR` |
 | `disable <system>`, `enable <system>` | Disables an instance in place (offering to undo what it left), or enables it. Option of `disable`: `--answers FILE` |
 | `autostart on <system>`, `autostart off <system>` | Whether its instance starts when you log in |
-| `operator list`, `operator add <name>`, `operator password <name>`, `operator local <name>`, `operator remove <name>` | The operators who sign in to every dashboard and the hub on this computer, and their roles (TRUST-1, D77). `add` takes `--role viewer\|approver\|admin` and `--local` (the terminal acts as them); a password is typed twice at a prompt that doesn't echo it. The first operator is an admin and turns sign-in on; removing the last turns it off |
+| `operator list`, `operator add <name>`, `operator password <name>`, `operator local <name>`, `operator remove <name>` | The operators who sign in to every dashboard and the hub on this computer, and their roles (TRUST-1). `add` takes `--role viewer\|approver\|admin` and `--local` (the terminal acts as them); a password is typed twice at a prompt that doesn't echo it. The first operator is an admin and turns sign-in on; removing the last turns it off |
 | `dashboard` | The hub: one page for every attached system. Option: `--port N` |
 
 ## Answer requests
@@ -51,14 +51,14 @@ Attach's steps, each a command of its own:
 | Command | What it does |
 | --- | --- |
 | `requests [<system>]` | What waits for you, and what expired unanswered. `--dismiss ID` takes one expired request off the list, or `all` of them; with a system, `--details` shows the waiting proposal's whole comparison |
-| `approve <id>` | Approves one request exactly, and waits for its real outcome. Options: `--yes`, `--answers FILE`, and `--no-undo`, which a change that can't be undone needs (D74): `--yes` alone leaves it waiting |
+| `approve <id>` | Approves one request exactly, and waits for its real outcome. Options: `--yes`, `--answers FILE`, and `--no-undo`, which a change that can't be undone needs: `--yes` alone leaves it waiting |
 | `reject <id>` | Rejects one. Options: `--reason TEXT` (at most 300 characters), `--yes`, `--answers FILE` |
 | `undo <id>` | Asks for the undo of a control in effect, a temporary one early included; it then waits for your approval |
 | `undo <system> [<event-id>]` | What can be undone or repaired there, whoever applied it, or asks for one of them |
 | `choose <system> [<action>]` | The other eligible options of the proposal that waits, or chooses one; it then waits for your approval. Option: `--target TARGET` |
-| `follow <system>` | One line for each stage of its loop, and an incident's stage times once it reaches a decision and a verified control; it asks when a request starts to wait. Options: `--no-ask`; `--steps`, each agent's steps as trusted code records them (D70) |
+| `follow <system>` | One line for each stage of its loop, and an incident's stage times once it reaches a decision and a verified control; it asks when a request starts to wait. Options: `--no-ask`; `--steps`, each agent's steps as trusted code records them |
 
-## Read what the page shows (D71)
+## Read what the page shows
 
 Each reads the route its dashboard tab reads; nothing changes.
 
@@ -84,7 +84,7 @@ Each does what the dashboard's button does, over the same route, with the same c
 | --- | --- |
 | `mode <system> [bounded\|approval\|observe]` | Its mode, or switches it to **Bounded autonomy**, **Approval only** or **Observe only**. Options: `--yes`, `--answers FILE` |
 | `analyze <system>` | Starts an analysis (*Analyze now*) and waits for how it ends. Option: `--no-wait` |
-| `observe <system>` | What it watches closer, waits for or escalated (D82), or ends one: `--end end_closer`, `--end end_wait` (the analysis runs again now) or `--end clear_escalation [--incident ID]` |
+| `observe <system>` | What it watches closer, waits for or escalated, or ends one: `--end end_closer`, `--end end_wait` (the analysis runs again now) or `--end clear_escalation [--incident ID]` |
 | `map <system>` | Maps the system again, and waits for the draft. Options: `--yes`, `--answers FILE`; `--show` only shows its flows, business functions and maps |
 | `watch <system> [on\|off]` | Whether its watch is on, or switches it |
 | `relearn <system>` | The detector learns the counters' rates again. Options: `--yes`, `--answers FILE` |

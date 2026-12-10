@@ -12,7 +12,7 @@ which. A test (`tests/repository/test_docs.py`) checks that this page names ever
 | The key file it names (`llm_gateway_key.txt`) | The model's API key, on one line |
 | `integrations.toml` | The connected system, for a clone; an attached system has its own in `systems/<system>/` |
 | `lock.json`, `lock.key` | The local lock, and the key that signs it |
-| `consent.json` | The consent record: whether each system's data is synthetic or real, and a real one's owner's consent and its steps, signed with `lock.key` (D78). Written by `attach` and `consent`, removed with its system by `detach` |
+| `consent.json` | The consent record: whether each system's data is synthetic or real, and a real one's owner's consent and its steps, signed with `lock.key`. Written by `attach` and `consent`, removed with its system by `detach` |
 | `records.key` | The key that seals the journals' and the decision history's chains (made at the first write) |
 | `systems/<system>/secrets/notify-webhook.key`, `smtp-password.txt` | The secrets `[notify]` names, when it sets up a webhook or email with a password (FINAL-03); any file name in the private folder will do |
 | `operators.json` | The operators who sign in, their roles and a scrypt hash of each password, never the password; written only by `bounded-agent operator` (TRUST-1). With no one listed, sign-in is off |
@@ -75,14 +75,13 @@ It holds exactly one connector table, and two optional tables of the core.
 | `window_minutes` | How much of a run an analysis compares, and an automatic action needs whole | 60 | 5–60 |
 | `parallel_analyses` | How many analyses may run at once (SPEED-4): one more starts, in an incident of its own, for separate activity flagged while one runs; `1` keeps one at a time | 2 | 1–3 |
 | `analyze_headless` | Analyses with no dashboard open | `false`; `true` for an attached system | `true`, `false` |
-| `model_calls_per_hour` | The last hour's model calls (analyses, follow-ups, re-thinks) at which the watch starts no analysis or follow-up (D64) | 60 | 5–1000 |
-| `model_calls_per_day` | Today's model calls, every agent's, whoever asked, at which no model is called until 00:00 UTC (FINAL-02, D85) | 100 | 10–10000 |
-| `model_tokens_per_day` | Today's model tokens, the same way: a call that would pass it isn't made (FINAL-02, D85) | 1000000 | 100000–100000000 |
+| `model_calls_per_hour` | The last hour's model calls (analyses, follow-ups, re-thinks) at which the watch starts no analysis or follow-up | 60 | 5–1000 |
+| `model_calls_per_day` | Today's model calls, every agent's, whoever asked, at which no model is called until 00:00 UTC (FINAL-02) | 100 | 10–10000 |
+| `model_tokens_per_day` | Today's model tokens, the same way: a call that would pass it isn't made (FINAL-02) | 1000000 | 100000–100000000 |
 
 `hourly_model_calls` is retired: an old file that still has it loads, with a warning, and the value is ignored;
 `model_calls_per_hour` is what bounds the watch now. `model_calls_per_day` and `model_tokens_per_day` bound every model
-call of the system's day, the watch's and a person's ([decision 0002](../decisions/0002-autonomy-policy.md), its
-seventh amendment); `bounded-agent usage <system>`, `status`, `check` and the dashboard's *Model use* show today's use.
+call of the system's day, the watch's and a person's ([the model budget](policy.md#the-model-budget)); `bounded-agent usage <system>`, `status`, `check` and the dashboard's *Model use* show today's use.
 A change takes effect when the instance starts again.
 
 ### `[detection]`
@@ -111,11 +110,11 @@ show each part's size.
 | `log_files` | Rotated logs kept (`agent.1.log` the newest) | 3 | 1–100 |
 
 The decision history keeps its own limits ([storage](../parts/storage.md#settings-and-limits)): a record that still
-counts against its option (D49) is never pruned.
+counts against its option is never pruned.
 
 ### `[notify]`
 
-Notifications that only notify (FINAL-03, D60): who hears that something happened, and how often. No table, no
+Notifications that only notify (FINAL-03): who hears that something happened, and how often. No table, no
 notification. [Notifications](notifications.md) says what each one says and how a receiver checks a webhook's.
 
 | Key | Meaning | Default | Range |

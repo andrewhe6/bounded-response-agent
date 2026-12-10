@@ -30,7 +30,7 @@ from bounded_agent.ask import Asker, NeedsAnswer
 from product import paths
 
 TEMPLATE = "config/overrides.example.toml"
-DEFAULT_MODEL = "gpt-6-luna"  # D89: the model every live check ran on (through a gateway; OpenAI's own API unchecked)
+DEFAULT_MODEL = "gpt-6-luna"  # the model every live check ran on (through a gateway; OpenAI's own API unchecked)
 ENV_KEY = "OPENAI_API_KEY"
 # H2a, in one line (EASE-1): what an analysis sends the model's provider, before the person chooses one.
 SENDS = ("With a model, each analysis sends its provider the system's events (client addresses and account names "

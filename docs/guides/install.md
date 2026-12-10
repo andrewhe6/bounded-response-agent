@@ -123,7 +123,7 @@ release check: wheel sha256 <the wheel's digest>, signature verified with ed2551
 ### Check a release by hand
 
 Each release from `v5.1.0` on carries `SHA256SUMS`, the digest of each of its files, and `SHA256SUMS.sig`, the
-signature of it by the project's release key (Ed25519, decision D77). The installers check the wheel; to check the
+signature of it by the project's release key (Ed25519). The installers check the wheel; to check the
 installers themselves, or a wheel you were given, download the files into one folder and, with Python 3.14:
 
 ```sh
@@ -206,9 +206,9 @@ A server that serves only Chat Completions (`/v1/chat/completions`), or that can
 schema, is **unsupported**: Bounded Response has no other client. Its replies are refused as malformed, so no analysis
 finishes ([when an analysis fails](../parts/investigation.md#when-an-analysis-fails)).
 
-**The default model.** `gpt-6-luna` is the model every live check in [the scorecard](../evaluation/scorecard.md) and
-the records ran on, through an OpenAI-compatible gateway. The same rows weren't run on OpenAI's own API or on a local
-server (D89). Setup doesn't call the model: if OpenAI's API doesn't serve it to your key, the first analysis fails
+**The default model.** `gpt-6-luna` is the model every live check, the [scorecard](../evaluation/scorecard.md)'s among
+them, ran on, through an OpenAI-compatible gateway. The same rows weren't run on OpenAI's own API or on a local
+server. Setup doesn't call the model: if OpenAI's API doesn't serve it to your key, the first analysis fails
 and says why ([when an analysis fails](../parts/investigation.md#when-an-analysis-fails)); `setup --model` names
 another, or edit the `model` line of `overrides.toml`.
 

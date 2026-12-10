@@ -1,4 +1,4 @@
-# Bounded Response as an installable program (plan tasks N8, Q1; decisions D17, D26).
+# Bounded Response as an installable program (plan tasks N8, Q1).
 #
 # Install it like a program from the wheel on Bounded Response's GitHub release (docs/guides/install.md): the
 # release's installer (install/install.ps1, install/install.sh) runs, after fetching uv if needed,

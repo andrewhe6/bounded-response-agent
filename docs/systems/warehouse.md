@@ -57,8 +57,8 @@ reaches `/control` and three probe steps only. A `[contract]` table then names `
 that URL, and `control_via = "exec"`. The warehouse connector is the default.
 
 Both connectors offer the course's six options and flag the same activity. The adapter (lab 3.5.0) also offers
-`rate_limit_flow` (which may run automatically, D81), `quarantine_export`, `end_sessions` and `wipe_staged_export` (no
-undo, D74), so through it the stager is answered with `quarantine_export` and the drop with `end_sessions`, where the
+`rate_limit_flow` (which may run automatically), `quarantine_export`, `end_sessions` and `wipe_staged_export` (no
+undo), so through it the stager is answered with `quarantine_export` and the drop with `end_sessions`, where the
 warehouse connector needs `block_one_destination` and `disable_account`; the
 [action catalog](../reference/action-catalog.md#through-the-agent-contract-lab-350) lists them. The gateway lifts its own
 rate limit after five minutes, and that `control_changed` event isn't flagged by R5.

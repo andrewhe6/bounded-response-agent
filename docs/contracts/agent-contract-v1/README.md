@@ -40,7 +40,7 @@ show the new shapes):
   A reversal lists none: lifting a control needs only a well-formed target.
 
 **What 1.3.0 adds**, optional too, so a 1.2.0 answer is still a valid 1.3.0 answer: four kinds, each for a
-targeted action with a reversal, that always need a person's approval (decision D52):
+targeted action with a reversal, that always need a person's approval:
 
 - *`block_client`*: refuse every request from one client, for a while (D3FEND's inbound traffic filtering).
 - *`end_sessions`*: end one account's open sessions and hold its sign-ins for a while (session termination).
@@ -51,7 +51,7 @@ targeted action with a reversal, that always need a person's approval (decision 
   the system lifts it and records a `control_changed` event with `in_effect` false, the operation that applied
   it and a short `reason` (`contract_kit`'s `end`), as an expiry does with `"reason": "expired"`.
 
-**What 1.4.0 adds**, optional too, so a 1.3.0 answer is still a valid 1.4.0 answer (decision D72):
+**What 1.4.0 adds**, optional too, so a 1.3.0 answer is still a valid 1.4.0 answer:
 
 - *A read of `/events` that waits.* `GET /events?after=N&wait=S` (S a whole number of seconds, 0 to 5) answers as
   soon as the system records an event after `N`, or after S seconds with none, so Bounded Response reads new
@@ -62,8 +62,8 @@ targeted action with a reversal, that always need a person's approval (decision 
   meanwhile; a system with its own `/events` may instead check for new events a few times a second until its
   wait is up.
 
-**What 1.5.0 adds**, optional too, so a 1.4.0 answer is still a valid 1.5.0 answer (decision D74,
-[0009](../../decisions/0009-permanent-changes.md)): a change with no undo, said so before it is sent.
+**What 1.5.0 adds**, optional too, so a 1.4.0 answer is still a valid 1.5.0 answer: a change with no undo,
+said so before it is sent.
 
 - *Permanent actions.* A forward action of kind `purge` (delete something for good) or `rotate_credential` (issue a
   new credential and destroy the old one) has no reversal and gives `permanent_reason`: why it can't be undone, at
@@ -74,7 +74,7 @@ targeted action with a reversal, that always need a person's approval (decision 
   checks it before the switch runs.
 - A permanent action with one exact target may have no state, as a repair has none; one with a state shows it in
   `/controls`, with no reversal to lift it. Bounded Response never runs one automatically, never as its own pick,
-  ranks it last, and asks the operator for one more acknowledgement (D74).
+  ranks it last, and asks the operator for one more acknowledgement.
 
 ## Listeners, identities and limits
 

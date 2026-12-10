@@ -173,7 +173,7 @@ def test_every_command_has_its_place_on_the_page_or_the_hub():
     assert set(commands) <= named, set(commands) - named
     for command, _what, dashboard, on_hub, _route in rows:
         places = f"{dashboard} {on_hub}"
-        assert "Pending" not in places, f"{command}: no plan is open (D87), so name its place"
+        assert "Pending" not in places, f"{command}: no plan is open, so name its place"
         assert dashboard or on_hub, command
         if "Terminal only" in places:
             assert command in {"`setup`", "`serve`", "`history --reseal`", "`demo attack`", "`operator`", "`consent`"}, \

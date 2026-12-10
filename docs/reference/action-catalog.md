@@ -28,7 +28,7 @@ narrower it widens (`same_as`). The warehouse and the portal offer one flow and 
 
 ## Choices that change nothing
 
-Every system's comparison also offers four choices that send nothing to it (OPT-5, [decision D82](../decisions/0015-more-options.md)):
+Every system's comparison also offers four choices that send nothing to it (OPT-5):
 gather evidence (a wider window or deeper paging, then the analysis again), watch closer (lower thresholds or a
 shorter scan for the flagged units, for a reviewed time), wait for evidence (until a deadline or new evidence), and
 escalate (mark the incident for a person and stop proposing). None needs a grant or waits for approval: each runs at
@@ -36,7 +36,7 @@ once within the pinned policy's `observe_limits`, and a policy that doesn't list
 
 ## Changes with no undo
 
-A purge or a key rotation (D74, [decision 0009](../decisions/0009-permanent-changes.md)) has no reversal; its manifest
+A purge or a key rotation has no reversal; its manifest
 says why (`permanent_reason`) and names the reversible step that must hold on the same target first
 (`required_step`). It ranks after every reversible option, is never automatic, contain first, trusted code's pick or a
 saved option's step, never runs on a real system, and needs your approval with one more acknowledgement (`--no-undo`
@@ -46,8 +46,8 @@ in the terminal). Each policy allows at most one per target a day. The rows belo
 
 Where a pinned manifest of a synthetic system names one service in `container_controls`, and its Compose file labels it
 `bounded-response.container: control`, the comparison also offers `disconnect_service` (from one network) and
-`pause_service`, each with its undo, and `restart_service` as a repair (D80,
-[decision 0015](../decisions/0015-more-options.md#d80-container-level-controls)). Each needs your approval. The
+`pause_service`, each with its undo, and `restart_service` as a repair.
+Each needs your approval. The
 warehouse names `workstation-07`'s container, on the `operations` network, for all three; the range names its own
 container, for a restart only.
 
@@ -171,6 +171,6 @@ It is knowledge beside the comparison: it changes no tier.
 | Per window | 3 in 15 minutes | 2 in 10 minutes | 5 in 15 minutes | 5 in 15 minutes |
 | Cooldown | 60 seconds | 30 seconds | none | none |
 
-A rate limit on one exact flow (D81) runs automatically only for at most 300 seconds, and the system lifts it by itself.
+A rate limit on one exact flow runs automatically only for at most 300 seconds, and the system lifts it by itself.
 A limit that is used up makes the next request wait for your approval. The policy's `review_due` date
 switches automatic actions off when it passes.

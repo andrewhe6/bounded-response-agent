@@ -37,7 +37,7 @@ flowchart LR
 
 ## A real system's standing
 
-A system's standing caps the mode (D78). Real-system support is experimental (D84). Synthetic data allows every
+A system's standing caps the mode. Real-system support is experimental. Synthetic data allows every
 mode; a real system earns its authority step by step, with its owner's agreement; your mode applies up to its cap:
 
 | Standing | Mode at most | How it gets here |
@@ -59,7 +59,7 @@ mode; a real system earns its authority step by step, with its owner's agreement
 
 ### Each kind of real system
 
-Every kind takes the same steps (D79, [the real-systems guide](../guides/real-systems.md)). Before its review can agree
+Every kind takes the same steps ([the real-systems guide](../guides/real-systems.md)). Before its review can agree
 to an action, that action ran on a copy with synthetic data, attached as its own system with the same actions, and
 was undone or ended there (the *drill*); the review names the copy. A control the system no longer shows in effect,
 when nothing lifted it, is named on the incident and counted as not in effect, never applied again by itself.

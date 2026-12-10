@@ -3,7 +3,7 @@
 How the warehouse lab's contract 3.1 maps onto agent contract 1.0.0, through the adapter the lab
 gains in `warehouse-v3.2.0`, and where the two differ. Written for 1.0.0: since `warehouse-v3.5.0` the
 adapter serves 1.5.0, whose additions are in [the contract's versions](README.md#versions). The orders
-platform it once planned for was retired (D57), and its skeleton left the labs. The warehouse keeps its own Python connector as well, so the lab's
+platform it once planned for was retired, and its skeleton left the labs. The warehouse keeps its own Python connector as well, so the lab's
 contract 3 doesn't change: the adapter translates.
 
 ## The warehouse lab, contract 3.1, through its adapter

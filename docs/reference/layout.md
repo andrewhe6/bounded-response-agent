@@ -18,8 +18,8 @@ missing. Two rules shape the layout:
 | `contract_kit/` | The agent contract's schemas and helper, which a Python system vendors |
 | `manifests/` | Shipped manifests, references and maps, pinned in `lock.json` |
 | `reference/` | The warehouse lab's reference and policy; `reference/attack/`, the vetted subset of ATT&CK and D3FEND |
-| `skills/` | The skills (D66): the reviewed instructions the agents that use a model read, pinned by digest |
-| `recipes/` | The reviewed attach recipes for well-known apps (USE-4, D76), pinned by digest in `bounded_agent/recipes.py` |
+| `skills/` | The skills: the reviewed instructions the agents that use a model read, pinned by digest |
+| `recipes/` | The reviewed attach recipes for well-known apps (USE-4), pinned by digest in `bounded_agent/recipes.py` |
 | `templates/adapter/` | The adapter: code, Dockerfile, override and examples |
 | `templates/host/` | The host helper for a Linux host without containers (REAL-3): code, its nftables table, its systemd unit, an example |
 | `templates/kubernetes/` | The Kubernetes helper for one namespace (REAL-5): code, its service account, Role and Deployment, its image |
@@ -72,13 +72,13 @@ missing. Two rules shape the layout:
 | `countermeasures.py` | Beside the comparison: what each option counters, the plans trusted code works out, and what is missing |
 | `response.py` | The Response agent: its run, its model calls and its tools |
 | `response_shape.py` | What a Response agent's reply may hold, and its schema |
-| `response_options.py` | The options trusted code writes itself: its own pick (D46), monitoring, and each option's words |
+| `response_options.py` | The options trusted code writes itself: its own pick, monitoring, and each option's words |
 | `option_kinds.py` | Each option's kind (observe, control, repair, escalate) and the core's own options, offered as the policy lists them (OPT-1) |
 | `response_rethink.py` | A re-think after a rejection: what it is shown, and the picks trusted code refuses |
 | `response_check.py` | The check of a reply: its fields, citations, and an own option's steps |
 | `gate.py` | The Policy Gate |
 | `autonomy.py` | The modes and the automatic checks |
-| `contain.py` | Contain first (D73): the record trusted code holds when a reviewed rule's flag contains first, before any model |
+| `contain.py` | Contain first: the record trusted code holds when a reviewed rule's flag contains first, before any model |
 | `approvals.py` | Approval requests, and the control desk |
 | `grants.py` | One-use grants |
 | `operations.py` | The operations journal, the writer lease and the system lock |
@@ -90,19 +90,19 @@ missing. Two rules shape the layout:
 | `chain.py` | The hash chains over the journals and the decision history, and their seals; a journal's rotation |
 | `storage.py` | What the runtime folder keeps and how much; `agent.log`'s rotation (RUN-1) |
 | `aliases.py` | Aliases for client addresses, account names and document names, in what a model reads |
-| `consent.py` | Synthetic or real, the owner's consent and the steps a real system earns: its standing, which caps the mode, the stricter policy it uses, and what a model reads of it (REAL-1, D78) |
+| `consent.py` | Synthetic or real, the owner's consent and the steps a real system earns: its standing, which caps the mode, the stricter policy it uses, and what a model reads of it (REAL-1) |
 | `redact.py` | Secrets, tokens and email addresses replaced in what a hosted model, a report or an export reads of a real system (REAL-1c) |
 | `reference_store.py` | Reads a reviewed reference |
 | `expected.py` | Flags marked expected, and the baseline additions they suggest (USE-5) |
 | `trends.py` | The trends over days, from each day's counts (USE-6) |
-| `operators.py` | Operators, their roles (viewer, approver, admin) and their sessions; who a request acts for, which every record it writes names (TRUST-1, D77) |
+| `operators.py` | Operators, their roles (viewer, approver, admin) and their sessions; who a request acts for, which every record it writes names (TRUST-1) |
 | `report.py` | An incident's report, as JSON or Markdown, from Bounded Response's own records (USE-3) |
 | `readiness.py` | What keeps an instance from watching, analyzing or acting, and the one command that fixes each (USE-2) |
 | `policy_draft.py` | The policy editor's draft: what can change, the code's limits, the difference (DASH-8) |
-| `steps.py` | The agents' steps in words, from what trusted code records (DASH-2, D70) |
+| `steps.py` | The agents' steps in words, from what trusted code records (DASH-2) |
 | `timing.py` | Stage times: each incident's spans, what they add up to, and their words (SPEED-1) |
 | `timeutil.py` | Timestamps |
-| `notify.py` | Notifications that only notify (FINAL-03, D60): the `[notify]` table, what a notification says, batched, rate-limited and sent by webhook (signed), email or the desktop |
+| `notify.py` | Notifications that only notify (FINAL-03): the `[notify]` table, what a notification says, batched, rate-limited and sent by webhook (signed), email or the desktop |
 | `records_out.py` | Records out (FINAL-06): the `[forward]` table, the audit journal's lines and closed incidents' reports with their chain, each destination's cursor, and the webhook (JSON lines, Splunk, Elastic), file and syslog shapes |
 
 ## `webapp/`: the dashboard and its API
@@ -118,7 +118,7 @@ missing. Two rules shape the layout:
 | `inbox.py` | The inbox |
 | `answers.py` | Answers taken at once (DASH-11): one given while a step runs runs as soon as it ends; a request the system moved on from is read again |
 | `autonomy_wiring.py` | The mode, the automatic checks and the policy grant |
-| `contain.py` | Contain first (D73): a named rule's flag answered at once with trusted code's pick, under the automatic checks |
+| `contain.py` | Contain first: a named rule's flag answered at once with trusted code's pick, under the automatic checks |
 | `side.py` | Analyses side by side (SPEED-4): separate activity, flagged while an analysis runs, analyzed beside it in an incident of its own |
 | `execution.py` | Runs an approved control |
 | `restore.py` | Undo and repair |
@@ -164,7 +164,7 @@ missing. Two rules shape the layout:
 | `pausing.py` | `disable` and `enable` |
 | `terminal.py` | `requests`, `approve`, `reject`, `undo`, `follow`, `status` |
 | `terminal_client.py` | Reaches one instance on loopback with its local API token |
-| `terminal_views.py` | `incidents`, `evidence`, `audit`, `usage`, `suggestions`, `map --show`, `requests --details` (D71) |
+| `terminal_views.py` | `incidents`, `evidence`, `audit`, `usage`, `suggestions`, `map --show`, `requests --details` |
 | `terminal_requests.py` | What waits in an instance, an answer sent and its real outcome, and an undo asked for |
 | `hub.py` | `dashboard`: the hub, which looks at every attached system's instance each minute (FINAL-04) |
 | `systems.py` | An attached system's folder and record |
@@ -192,7 +192,7 @@ missing. Two rules shape the layout:
 | `flows.py` | Its flows for the flow graph |
 | `executor.py` | One control, verified; the grant checks |
 | `runtime.py`, `docker_local.py` | Read-only container counters, on this computer's Docker only |
-| `containers.py` | Container-level controls on one opted-in service (D80), on this computer's Docker only |
+| `containers.py` | Container-level controls on one opted-in service, on this computer's Docker only |
 | `conformance.py` | The system check |
 
 ## `integrations/warehouse/`: the warehouse connector
@@ -234,13 +234,13 @@ missing. Two rules shape the layout:
 | `dev/attack_knowledge.py` | Checks the vetted subset of ATT&CK and D3FEND, or trims it again from the releases |
 | `dev/skills.py` | Checks the skills' digests, or writes them and the pin after a reviewed edit |
 | `dev/coverage.py` | Writes each shipped system's technique coverage to `docs/systems/coverage.md` (not the suite's: that is `dev/branch_coverage.py`) |
-| `dev/lock.py` | Writes the dependency lock, checks it offline, and audits it against known vulnerabilities: one with a fix holds a release (D77) |
+| `dev/lock.py` | Writes the dependency lock, checks it offline, and audits it against known vulnerabilities: one with a fix holds a release |
 | `dev/sbom.py` | The bill of materials: a CycloneDX 1.6 document from the lock alone (TRUST-3) |
 | `dev/release_assets.py` | A release's files from one commit: the wheel, both installers, the lock, the bill of materials and `SHA256SUMS` (TRUST-3), signed with `--sign` (TRUST-2) |
-| `dev/release_sign.py` | The release key (TRUST-2, D77): makes it, pins its public half and the installers' release check, signs a release's `SHA256SUMS` and checks one |
+| `dev/release_sign.py` | The release key (TRUST-2): makes it, pins its public half and the installers' release check, signs a release's `SHA256SUMS` and checks one |
 | `dev/linux_suite.py` | The offline suite on Linux, in a throwaway `python:3.14` container, with no network and as an ordinary user (CODE-3) |
 | `dev/branch_coverage.py` | The suite's branch coverage by area, and every branch of the trusted code that decides run or explained (CODE-2) |
-| `dev/release_check.py` | The release gate (D62): the suite and its coverage (CODE-2), ruff, the types (CODE-1), the lock, its bill of materials, its audit, the wheel installed in a scratch folder, and each lab's checks |
+| `dev/release_check.py` | The release gate: the suite and its coverage (CODE-2), ruff, the types (CODE-1), the lock, its bill of materials, its audit, the wheel installed in a scratch folder, and each lab's checks |
 | `dev/resilience.py` | An instance with one fault, for live runs |
 | `dev/timing.py` | Each stage's time on the vendored labs in process, with scripted or live models (SPEED-1) |
 | `dev/preview.py` | The dashboard over the vendored warehouse lab in process, with scripted agents and a lab console of its own, for working on the page (DASH-12) |

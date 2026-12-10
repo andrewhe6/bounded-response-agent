@@ -24,7 +24,7 @@ flowchart LR
 
 - It compares the options with the evidence, the baseline, the mission and the pinned map.
 - It proposes the **least disruptive** option that stops every suspicious unit, and whose preconditions hold.
-- Each option has a kind (D82): **observe** (keep monitoring, gather evidence, watch closer, wait) and **escalate**
+- Each option has a kind: **observe** (keep monitoring, gather evidence, watch closer, wait) and **escalate**
   change nothing and run on the pick within the policy's limits; a **control** or a **repair** changes the system.
 - After a rejection, it re-thinks without the options you rejected.
 
@@ -102,7 +102,7 @@ can't be reached is another case: the flags wait for [the next try](investigatio
 
 1. The Response agent re-thinks on the same capture if it is current, or after a fresh analysis.
 2. It may not repeat a rejected option, nor pick one more disruptive than the least disruptive one rejected,
-   whatever it says (D65). A pick as disruptive must say why.
+   whatever it says. A pick as disruptive must say why.
 3. Your reason (at most 300 characters) reaches it only as data in its input, a preference and never an order.
 4. The new proposal passes the Policy Gate like any other; within the automatic limits it runs on its own.
 5. At most two re-thinks an incident. After the third rejection, Bounded Response stops proposing, and watches.

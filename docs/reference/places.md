@@ -1,6 +1,6 @@
 # Every action in both places
 
-Decision D71 (task DASH-6): every per-system command has a dashboard control, every cross-system one a hub control,
+Every per-system command has a dashboard control, every cross-system one a hub control,
 and every view a command, over the same route with the same checks and record. Five stay in the terminal, and the
 page shows each one's exact command with the reason. `tests/repository/test_docs.py` fails when a command is missing
 here, or a row has no place.

@@ -46,7 +46,7 @@ DOCS_ONLY = {"integration", "candidate, alternative", "alert", "snapshot", "cont
              "autonomous, autonomously"}
 # A system's own word, where a page is about that system (none today).
 ALLOWED: dict[str, set[str]] = {}
-HISTORY = ("docs/releases/", "docs/decisions/", "tests/", "integrations/warehouse/contract/")
+HISTORY = ("tests/", "integrations/warehouse/contract/")
 
 
 def tracked(*patterns):

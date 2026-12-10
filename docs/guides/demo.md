@@ -138,8 +138,7 @@ missed. `bounded-agent dashboard` shows both systems on one page. Then
 `bounded-agent detach signin` and `bounded-agent detach bastion`, and `docker compose down -v` in both
 folders.
 
-The same claims run offline (`tests/systems/test_usbc_demo.py` names the test for each), and the live
-record is in [releases/Q-attach.md](../releases/Q-attach.md#attach-like-usb-c-q8-q16).
+The same claims run offline (`tests/systems/test_usbc_demo.py` names the test for each).
 
 ## The warehouse lab
 
@@ -254,8 +253,7 @@ Switch the **Mode** in the bar at any time. Turn on **Explain**, in the sidebar,
 
 About 25 minutes, for an audience. The model's wording varies from run to run; trusted code's checks don't, and
 the offline suite runs every step without Docker or a model (`tests/warehouse/test_matrix.py`). A 10-minute version
-(`exfil`, `stager` and `drop`, with their undos) was rehearsed live on 2026-11-29: its timings and what it found are
-in [the record](../releases/DEMO-rehearsal.md).
+(`exfil`, `stager` and `drop`, with their undos) was rehearsed live on 2026-11-29.
 
 **Before the audience arrives.** Put the dashboard and the lab console side by side, and check: **Healthy** in the
 sidebar, **Active controls** none on the **System panel**, **Mode** Bounded autonomy in the bar. Let ordinary traffic run for two
@@ -306,7 +304,7 @@ Then, in this order:
     quarantine holds, the comparison offers wiping the export, marked *Permanent · no undo* and ranked last; its
     approval asks for one more tick. On the portal, `link-leak` proposes suspending one document's share link, and
     `rogue-upload`'s options include rate-limiting the partner uploads for five minutes, a kind that may run
-    automatically (D81) and that the portal lifts by itself.
+    automatically and that the portal lifts by itself.
 
 Finish on **History**, **Audit**, **Evidence** and **Connection**.
 

@@ -18,7 +18,7 @@ the decision history's filters: a value that looks like a secret, or names a sce
 `[removed]`, and a key that would hold a token, a grant's value or a trace is dropped. A report is built from Bounded
 Response's own records only, with the same filters.
 
-A real system's records (any not known to be synthetic, D78) leave redacted: every secret, token and email address
+A real system's records (any not known to be synthetic) leave redacted: every secret, token and email address
 becomes a mark (`[redacted-secret]`, `[redacted-email]`) that can't be mapped back, and the line says
 `"redacted": true`. [Model inputs](model-inputs.md) says what redaction doesn't catch.
 

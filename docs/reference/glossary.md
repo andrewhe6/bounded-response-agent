@@ -6,8 +6,6 @@ hub, the model's instructions and the code's comments use these words.
 - **Use** the word in the first column, written the way it's shown.
 - **Retired words** are listed [at the end](#retired-words). A test
   (`tests/repository/test_terms.py`) fails when one comes back.
-- **History keeps its words.** The release records (`docs/releases/`), the decisions
-  (`docs/decisions/`) and the retired checklists' decisions use the words of their time.
 - **Names stay.** A name that code, a file, a route or another repository uses doesn't change when
   a word does. [Names that stay](#names-that-stay) lists them.
 
@@ -26,7 +24,7 @@ hub, the model's instructions and the code's comments use these words.
 | **Policy Gate** | The check that every action request passes. It is trusted code, not an agent. |
 | **trusted code** | Deterministic code in this repository, with no model, that checks and decides. |
 | **model** | The language model that three agents call, through an API you choose. |
-| **operator** | The person who runs Bounded Response and answers its requests. Guides, commands and the dashboard say "you". With several, each is listed by name with a **role**: a viewer reads, an approver also answers, an admin also changes the mode and the settings (D77). |
+| **operator** | The person who runs Bounded Response and answers its requests. Guides, commands and the dashboard say "you". With several, each is listed by name with a **role**: a viewer reads, an approver also answers, an admin also changes the mode and the settings. |
 | **session** | An operator's sign-in on one dashboard or the hub: a cookie for its port, which ends when idle, after 12 hours, at sign-out or at a restart. |
 | **lab operator** | The person who runs a lab system and starts its attacks. Never Bounded Response. |
 
@@ -66,7 +64,7 @@ An instance runs one loop. Each part of it is a **stage**.
 | **catalogue** | The range's simulated techniques, lookalikes and entries aimed at a protected target: the lab operator's ground truth, never evidence. |
 | **target** | What an action acts on: one flow, one client, one account, one host. |
 | **unit** | One piece of activity a control can stop. For the warehouse lab: a flow of host, process, account and destination. |
-| **synthetic**, **real** | Whether a system's data is made up (a lab, a test copy) or someone's own. Attach asks, and records the answer; with no record, only a manifest that says `"data": "synthetic"` is (D78). |
+| **synthetic**, **real** | Whether a system's data is made up (a lab, a test copy) or someone's own. Attach asks, and records the answer; with no record, only a manifest that says `"data": "synthetic"` is. |
 | **consent record** | `consent.json` in the private folder: each system's kind and, for a real one, its owner, what may be read and each step their consent took. Signed with the local lock's key. |
 
 ## Detection
@@ -100,9 +98,9 @@ An instance runs one loop. Each part of it is a **stage**.
 | **report** | What the Investigation agent writes. |
 | **comparison** | Trusted code's account of every option: what it would stop, and what it would cost. |
 | **option** | One choice in the comparison. |
-| **kind** (of an option) | What an option is, from the registry or the core, never the model: **observe** (continued monitoring, gather evidence, watch closer, wait with a deadline), **control**, **repair** or **escalate**. An observe option or escalation changes nothing in the system (D82). |
-| **escalation** | The core's option that marks an incident for a person, with the reason: Bounded Response stops proposing for it, and its flags wait, until a person clears it (D82). |
-| **watch closer** | The core's observe option that, for a reviewed time, lowers the flagged units' rule thresholds and shortens the scan interval; it ends by itself (D82). |
+| **kind** (of an option) | What an option is, from the registry or the core, never the model: **observe** (continued monitoring, gather evidence, watch closer, wait with a deadline), **control**, **repair** or **escalate**. An observe option or escalation changes nothing in the system. |
+| **escalation** | The core's option that marks an incident for a person, with the reason: Bounded Response stops proposing for it, and its flags wait, until a person clears it. |
+| **watch closer** | The core's observe option that, for a reviewed time, lowers the flagged units' rule thresholds and shortens the scan interval; it ends by itself. |
 | **scope** | How much one control covers, where a system offers the same control at more than one (one flow, a whole destination). The comparison lists the narrowest first. |
 | **proposal** | The option the Response agent picks. |
 | **recommendation** | An option no connector can send. It is saved for you, and never sent. |
@@ -145,8 +143,8 @@ An instance runs one loop. Each part of it is a **stage**.
 | **tier** | Who must authorize an action. It comes from the policy, never from a model. |
 | **mode** | How far Bounded Response may go: **Bounded autonomy**, **Approval only** or **Observe only**. Capitalized, and bold in the docs. |
 | **mode check** | The last look at the mode, just before a control is sent. |
-| **standing** | Where a system stands from its consent record: the highest mode it allows. A real system's caps your mode until it has earned more (D78). |
-| **drill** | Each action a real system's owner agrees to, applied and undone first on a copy of the system with synthetic data; its review names the copy (D79). |
+| **standing** | Where a system stands from its consent record: the highest mode it allows. A real system's caps your mode until it has earned more. |
+| **drill** | Each action a real system's owner agrees to, applied and undone first on a copy of the system with synthetic data; its review names the copy. |
 | **observation period** | A real system's first seven days, in **Observe only**, before its review names the actions its owner agreed may change it. |
 | **redaction** | Secrets, tokens and email addresses replaced by marks before a real system's evidence reaches a hosted model, a report or an export. |
 | **disabled**, **enabled** | An instance that does nothing until you enable it, and one that works. |
@@ -164,7 +162,7 @@ An instance runs one loop. Each part of it is a **stage**.
 | **undo** | A reversal you approve later. |
 | **reversal** | The opposite action that an action declares. |
 | **repair** | Restarting a failed service, after your approval. |
-| **change with no undo** | A purge or a rotation (D74): it has no reversal and says why, runs only once its reversible step holds on the same target, and takes your approval and one more acknowledgement. The dashboard marks it *Permanent*. |
+| **change with no undo** | A purge or a rotation: it has no reversal and says why, runs only once its reversible step holds on the same target, and takes your approval and one more acknowledgement. The dashboard marks it *Permanent*. |
 | **finding** | The follow-up's result, and only that: contained, continuing, or a side effect. |
 | **writer lease** | What lets one instance, and no other, send operations to a system. |
 
@@ -189,7 +187,7 @@ An instance runs one loop. Each part of it is a **stage**.
 | **dashboard** | One system's page. |
 | **hub** | The page for every attached system: `bounded-agent dashboard`. |
 | **terminal** | The `bounded-agent` command. |
-| **notification** | A message by webhook, email or the desktop that something happened, with the dashboard's link (FINAL-03, D60). It only tells: it answers nothing, and carries no evidence or secret. |
+| **notification** | A message by webhook, email or the desktop that something happened, with the dashboard's link (FINAL-03). It only tells: it answers nothing, and carries no evidence or secret. |
 | **records out** | The audit journal and each closed incident's report, sent where an organization keeps its records: a webhook, a file or syslog (FINAL-06). |
 | **sign in**, **log in** | You sign in to an app; you log in to your computer. |
 | **private folder** | `~/.bounded-response-conf`: settings, keys and tokens. |

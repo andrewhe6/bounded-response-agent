@@ -10,8 +10,8 @@ Code session needs to work here; where they seem to differ, AGENTS.md wins.
 ### Before a task
 
 - Read the docs the task touches ([docs/README.md](docs/README.md) is the index), by heading or line range for a
-  long one. What is built, what was checked, and where each old task ID (such as `RUN-1`) went, is in
-  [docs/releases/README.md](docs/releases/README.md).
+  long one. A decision number (D11, D78, ...) or a task ID (such as `RUN-1`) names a record the repository's
+  history keeps ([AGENTS.md](AGENTS.md) links it).
 - Write with the words of [docs/reference/glossary.md](docs/reference/glossary.md).
 - Ask before anything outward-facing: pushing, opening or merging a pull request, tagging, creating a
   release, live model calls. Approval for one of them doesn't carry over to the next task.
@@ -83,4 +83,4 @@ the tests in `tests/js/`. Playwright is too (DASH-1): with it and its Chromium
   answers stay out of evidence, prompts and traces.
 - Write commit messages and pull request descriptions without AI-tool attribution lines.
 - Live model calls need the user's explicit go-ahead and a cap; record each live check, its model
-  usage and its real outcome under `docs/releases/`.
+  usage and its real outcome in the pull request's description.

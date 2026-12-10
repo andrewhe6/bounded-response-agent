@@ -8,7 +8,7 @@
     .venv\\Scripts\\python.exe dev\\scorecard.py --injection [--live --cap N] [--rows INJ-01,...]   prompt injection (H1)
 
 `--live` calls the model of the private settings, and needs `--cap`, the most calls it may make in all; each run
-also keeps decision 0002's cap. Live calls need Person A's go-ahead, and their record goes in docs/evaluation/. The
+also keeps the run cap (docs/reference/policy.md). Live calls need Person A's go-ahead, and their record goes in docs/evaluation/. The
 systems are the vendored labs, in process, and frozen captures: nothing on this computer or in Docker is reached.
 `--out FOLDER` writes the card as JSON and as a table. The rows are the warehouse's (MX-), the portal's (PRT-), the
 sign-in app's (SGN-, section T) and the recorded runs'.

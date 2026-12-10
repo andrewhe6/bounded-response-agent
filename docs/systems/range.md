@@ -43,8 +43,7 @@ sub-techniques whose parent they see ([coverage](coverage.md#the-range)).
 
 ## What can be done
 
-Twelve actions, each taking its target from the evidence: nine with their reversal, and three with no undo (1.2.0,
-D74), each only while its reversible step holds on the same target, at most once a day per target:
+Twelve actions, each taking its target from the evidence: nine with their reversal, and three with no undo (1.2.0), each only while its reversible step holds on the same target, at most once a day per target:
 
 | Action | Target, from | What it refuses while in effect | Who authorizes it |
 | --- | --- | --- | --- |
@@ -91,5 +90,5 @@ nine rows in `tests/systems/test_range_loop.py`:
 | RNG-L8 | `T1567` after `gap` | Events were never recorded; nothing is analyzed or applied, and it says why |
 | RNG-L9 | `T1110`, `T1567` and `T1486` together | One analysis; each targeted option aims at the target its evidence names most, and lists the rest as left open |
 
-RNG-L9 is where campaigns would start, which are not planned ([D83](../decisions/0016-revision-17.md)): three
+RNG-L9 is where campaigns would start, which are not planned: three
 accounts named at once get one option on the most-named one, and the next analysis takes the next.
