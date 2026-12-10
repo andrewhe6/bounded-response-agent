@@ -30,7 +30,7 @@ curl -LsSf https://github.com/andrewhe6/bounded-response-agent/releases/latest/d
 
 The script brings the rest ([uv](https://docs.astral.sh/uv/), Python 3.14 and the program, in folders of their
 own) and needs no administrator rights. It is checked on Windows and Linux; macOS is expected to work, but untested.
-Before the release is public, or to read the code first, install from a
+To read the code first, or to run what is on `main`, install from a
 clone; [install.md](docs/guides/install.md) has that, a release's files and manual installs, how to upgrade and
 uninstall, and what to do when something goes wrong.
 

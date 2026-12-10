@@ -40,7 +40,7 @@ curl -LsSf https://github.com/andrewhe6/bounded-response-agent/releases/latest/d
 
 ### From a clone
 
-Use this before the release is public, or to read the code first. You also need git.
+Use this to read the code first, or to run what is on `main`. You also need git.
 
 **Windows:**
 

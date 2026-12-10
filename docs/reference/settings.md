@@ -16,7 +16,7 @@ which. A test (`tests/repository/test_docs.py`) checks that this page names ever
 | `records.key` | The key that seals the journals' and the decision history's chains (made at the first write) |
 | `systems/<system>/secrets/notify-webhook.key`, `smtp-password.txt` | The secrets `[notify]` names, when it sets up a webhook or email with a password (FINAL-03); any file name in the private folder will do |
 | `operators.json` | The operators who sign in, their roles and a scrypt hash of each password, never the password; written only by `bounded-agent operator` (TRUST-1). With no one listed, sign-in is off |
-| `release/signing-key.pem`, `signing-key.pub` | Person A's release key, encrypted, and its public half, on the computer that makes releases only (TRUST-2) |
+| `release/signing-key.pem`, `signing-key.pub` | The maintainer's release key, encrypted, and its public half, on the computer that makes releases only (TRUST-2) |
 | `systems/<system>/` | One attached system: `attach.json`, `integrations.toml`, `secrets/`, overrides, `manifest.json`, `reference.json`, `TODO.md`, `map.json` |
 | `drafts/<system>/` | Drafts that aren't pinned |
 

@@ -121,13 +121,13 @@ def parser() -> argparse.ArgumentParser:
                            help="ask nothing: take every default, and stop at a question that has none")
     data = attaching.add_mutually_exclusive_group()
     data.add_argument("--synthetic", dest="data", action="store_const", const="synthetic",
-                      help="the system's data is synthetic: a lab, a test copy or a demo (REAL-1a)")
+                      help="the system's data is synthetic: a lab, a test copy or a demo")
     data.add_argument("--real", dest="data", action="store_const", const="real",
-                      help="the system is real: attach asks who owns it and records their consent (REAL-1a)")
+                      help="the system is real: attach asks who owns it and records their consent")
     answers_option(attaching)
     folder_options(attaching, runtime=False)
     consenting = commands.add_parser("consent", help="whether a system's data is synthetic or real, its owner's consent, "
-                                                     "and each step a real system earns (REAL-1)")
+                                                     "and each step a real system earns")
     consenting.add_argument("system")
     consenting.add_argument("action", nargs="?", default="show",
                             choices=["show", "record", "review", "automatic", "withdraw"])
@@ -136,7 +136,7 @@ def parser() -> argparse.ArgumentParser:
     folder_options(consenting, runtime=False)
 
     trying = commands.add_parser("demo", help="try it with no Docker: a synthetic sign-in app on loopback, attached "
-                                              "with its shipped manifest (USE-1)")
+                                              "with its shipped manifest")
     trying.add_argument("step", nargs="?", choices=["start", "attack", "stop"], default="start",
                         help="start it (the default), send failed sign-ins from a test client, or stop it and remove "
                              "what it wrote")
@@ -182,7 +182,7 @@ def parser() -> argparse.ArgumentParser:
             answers_option(command)
         folder_options(command, runtime=False)
     operating = commands.add_parser("operator", help="the operators who sign in to the dashboards and the hub, and their "
-                                                    "roles (TRUST-1)")
+                                                    "roles")
     operating.add_argument("action", choices=["list", "add", "password", "local", "remove"])
     operating.add_argument("name", nargs="?")
     operating.add_argument("--role", choices=["viewer", "approver", "admin"])
@@ -233,7 +233,7 @@ def parser() -> argparse.ArgumentParser:
         command = commands.add_parser(verb, help=text)
         command.add_argument("system")
         if verb == "map":
-            command.add_argument("--show", action="store_true", help="only show its flows, functions and maps (D71)")
+            command.add_argument("--show", action="store_true", help="only show its flows, functions and maps")
         command.add_argument("--yes", action="store_true", help="answer without asking to confirm (for scripts)")
         answers_option(command)
         folder_options(command, runtime=False)
